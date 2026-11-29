@@ -330,7 +330,7 @@ The agent still needs:
 Never commit Telegram, Codex, Claude or Antigravity credentials.
 
 Jobs default to Claude Code (`LOYLEX_AGENT_PROVIDER=claude`, or `codex`/`antigravity`), with
-automatic fallback from Claude Code to Codex and then to Antigravity (`agy`) when a provider hits
+automatic fallback from Claude Code to Codex (never to Antigravity) when a provider hits
 rate/usage limits. Each thread otherwise resumes on the provider that created it. Claude Code
 reaches Anthropic through the host proxy in [`deploy/host/squid.conf`](deploy/host/squid.conf);
 see [`deploy/host/claude-code-2.1.311-audit.md`](deploy/host/claude-code-2.1.311-audit.md).

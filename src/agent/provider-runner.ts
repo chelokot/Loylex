@@ -33,8 +33,8 @@ const providerLabels: Record<AgentProvider, string> = {
 };
 
 const fallbackChain: Record<AgentProvider, readonly AgentProvider[]> = {
-  claude: ["codex", "antigravity"],
-  codex: ["antigravity"],
+  claude: ["codex"],
+  codex: [],
   antigravity: [],
 };
 
