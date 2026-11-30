@@ -103,6 +103,9 @@ describe("detectTrigger", () => {
 
     input.reply_to_message.from = { id: 8, is_bot: true, first_name: "Other bot" };
     expect(isStopCommand(input, 42, "LoylexBot")).toBe(false);
+
+    input.reply_to_message.from = { id: 7, is_bot: false, first_name: "Human" };
+    expect(isStopCommand(input, 42, "LoylexBot")).toBe(true);
   });
 
   test("recognizes standalone /stop and rejects arguments or another bot", () => {

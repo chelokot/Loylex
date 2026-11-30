@@ -65,7 +65,8 @@ export function isStopCommand(
   botUserId: number,
   botUsername?: string,
 ): boolean {
-  if (message.reply_to_message && message.reply_to_message.from?.id !== botUserId) {
+  const target = message.reply_to_message?.from;
+  if (target && target.id !== botUserId && target.is_bot) {
     return false;
   }
   const text = messageText(message).trim();
