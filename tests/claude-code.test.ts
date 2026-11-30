@@ -148,6 +148,15 @@ test("uses the follow-up effort only when a run resumes its session", async () =
   });
 });
 
+test("raises the effort for complex runs", async () => {
+  await withConfig({ claudeEffort: "medium", claudeComplexEffort: "high" }, async (config) => {
+    expect((await runClaudeCode(config, run({ prompt: "effort", complex: true }))).answer).toBe(
+      "high",
+    );
+    expect((await runClaudeCode(config, run({ prompt: "effort" }))).answer).toBe("medium");
+  });
+});
+
 test("fails closed on interactive requests and reports failed turns", async () => {
   await withConfig({}, async (config) => {
     expect((await runClaudeCode(config, run({ prompt: "ask me" }))).answer).toBe("denied: error");

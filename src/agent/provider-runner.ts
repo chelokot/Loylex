@@ -10,6 +10,7 @@ import {
 } from "./agent-run.ts";
 import type { StagedAttachment } from "./attachments.ts";
 import { loadBuckets } from "./buckets.ts";
+import { isComplexRequest } from "./complexity.ts";
 import type { AgentConfig } from "./config.ts";
 import { agentInstructions, buildPrompt, type PromptFallbackContext } from "./prompt.ts";
 import { readThreadState, type ThreadState, writeThreadState } from "./thread-state.ts";
@@ -228,6 +229,7 @@ export async function executeJobWithFallback(
         instructions: agentInstructions(provider),
         prompt,
         resumeThreadId,
+        complex: isComplexRequest(attemptJob.prompt),
         signal,
         onEvent: async (event) => {
           const summary = summarizeActivity(event);

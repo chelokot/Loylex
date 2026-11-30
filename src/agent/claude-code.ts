@@ -7,6 +7,7 @@ import {
   type AgentRun,
   type AgentRunResult,
 } from "./agent-run.ts";
+import { effortForRun } from "./complexity.ts";
 import type { AgentConfig } from "./config.ts";
 import { toolActivity } from "./tool-activity.ts";
 
@@ -118,11 +119,15 @@ export function isClaudeLimitMessage(text: string): boolean {
 // usage record, and failure is attributable before the model answers.
 export async function runClaudeCode(
   config: AgentConfig,
-  { instructions, prompt, resumeThreadId, signal, onEvent, onUsage, onReady }: AgentRun,
+  { instructions, prompt, resumeThreadId, complex, signal, onEvent, onUsage, onReady }: AgentRun,
 ): Promise<AgentRunResult> {
   if (signal.aborted) throw new AgentCancelledError();
   const threadId = resumeThreadId ?? crypto.randomUUID();
-  const effort = resumeThreadId ? config.claudeFollowUpEffort : config.claudeEffort;
+  const effort = effortForRun(
+    resumeThreadId ? config.claudeFollowUpEffort : config.claudeEffort,
+    config.claudeComplexEffort,
+    complex === true,
+  );
   const child = Bun.spawn(
     [
       config.claudeBinary,

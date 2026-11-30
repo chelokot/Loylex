@@ -13,6 +13,7 @@ export type AgentConfig = {
   claudeBinary: string;
   claudeModel: string;
   claudeEffort: string;
+  claudeComplexEffort: string;
   claudeFollowUpEffort: string;
   claudeProxy: string | null;
   antigravityBinary: string;
@@ -58,6 +59,7 @@ export function loadAgentConfig(): AgentConfig {
     claudeModel: process.env.CLAUDE_MODEL ?? "claude-haiku-5-5",
     claudeEffort: process.env.CLAUDE_EFFORT ?? "max",
     // A resumed session already holds its context; max effort makes each step think for minutes.
+    claudeComplexEffort: process.env.CLAUDE_COMPLEX_EFFORT ?? "high",
     claudeFollowUpEffort: process.env.CLAUDE_FOLLOWUP_EFFORT ?? "high",
     claudeProxy: process.env.CLAUDE_HTTPS_PROXY ?? null,
     antigravityBinary: process.env.ANTIGRAVITY_BINARY ?? "agy",

@@ -12,6 +12,7 @@ export type AgentRun = {
   instructions: string;
   prompt: string;
   resumeThreadId: string | null;
+  complex?: boolean;
   signal: AbortSignal;
   onEvent(event: AgentEvent): Promise<void>;
   onUsage(usage: AgentTokenUsage, threadId: string): Promise<void>;
