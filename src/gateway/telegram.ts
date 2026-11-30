@@ -57,6 +57,8 @@ export class TelegramClient {
     this.#fileBaseUrl = `https://api.telegram.org/file/bot${token}`;
   }
 
+  onSent?: (message: TelegramMessage, markdown: string) => void;
+
   async call<T>(method: string, body: JsonObject = {}): Promise<T> {
     if (!isTelegramApiMethod(method)) {
       throw new Error("invalid Telegram API method");
@@ -178,11 +180,17 @@ export class TelegramClient {
     if (options.disableLinkPreview) {
       body.link_preview_options = { is_disabled: true };
     }
-    return photo
-      ? this.callMultipart<TelegramMessage>("sendRichMessage", body, [
+    const message = photo
+      ? await this.callMultipart<TelegramMessage>("sendRichMessage", body, [
           { field: "photo", file: photo },
         ])
-      : this.call<TelegramMessage>("sendRichMessage", body);
+      : await this.call<TelegramMessage>("sendRichMessage", body);
+    try {
+      this.onSent?.(message, markdown);
+    } catch {
+      // Archiving must never fail a delivered reply.
+    }
+    return message;
   }
 
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<boolean> {

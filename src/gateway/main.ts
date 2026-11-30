@@ -47,6 +47,9 @@ const audit = new InboundAuditLog(config.auditPath);
 await audit.assertReady();
 const database = new LoylexDatabase(config.databasePath);
 const telegram = new TelegramClient(config.botToken);
+// Telegram no longer echoes the bot's own messages as updates, so archive them on send.
+telegram.onSent = (message, markdown) =>
+  database.archiveMessage({ ...message, text: messageText(message) || markdown }, "bot_api");
 const approvals = ApprovalClient.fromEnvironment();
 const bot = await telegram.getMe();
 const mines = new MinesGame(config.databasePath, telegram);
