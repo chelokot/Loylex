@@ -87,7 +87,17 @@ export class Router {
     const cached = update.message ?? update.edited_message;
     if (cached) this.state.cacheMessage(cached, event.seq);
     if (event.seq % messageRetentionCheckEvery === 0) this.state.pruneMessages(Date.now());
-    await this.#update(update, event.seq);
+    await this.#update(update, event.seq).catch((error: unknown) =>
+      console.error(
+        JSON.stringify({
+          level: "error",
+          component: "router",
+          event: "update_failed",
+          seq: event.seq,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
     this.state.commitEvent(event.seq, () => {});
   }
 

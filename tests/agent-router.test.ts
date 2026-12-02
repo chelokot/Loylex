@@ -70,6 +70,20 @@ test("a reply chain with another bot stops after 10 exchanges and sessions see t
   expect(harness.runs[9]?.prompt).toContain('"bot_exchanges_left": 0');
 });
 
+test("a Telegram error while answering a command does not stall the event stream", async () => {
+  harness = new AgentHarness();
+  harness.bridge.telegramResponder = (call) =>
+    call.method === "sendRichMessage"
+      ? { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" }
+      : null;
+  await harness.start();
+  harness.bridge.message(group, alice, "/help");
+  await until(() => harness.bridge.cursor === 1);
+  harness.bridge.message(group, alice, "loylex still there?");
+  await until(() => harness.runs.length === 1);
+  expect(harness.bridge.hellos).toHaveLength(1);
+});
+
 test("v1 state is imported once on first start", async () => {
   harness = new AgentHarness();
   const legacy = Object.fromEntries(
