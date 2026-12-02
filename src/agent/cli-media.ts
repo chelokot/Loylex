@@ -1,17 +1,61 @@
 import { rename, rm } from "node:fs/promises";
 import { basename, extname } from "node:path";
+import type { JsonObject } from "../shared/types.ts";
 import { prepareAnimationFile } from "./animation.ts";
+import {
+  chatIdArgument,
+  deliveryFlags,
+  deliveryParams,
+  printJson,
+  routerFetch,
+  splitTrailingFlags,
+  telegramCall,
+} from "./cli-router.ts";
 import { retryTransient } from "./retry.ts";
-import type { T3BridgeRequest } from "./t3.ts";
 
-type MediaRequest = (path: string, init?: RequestInit, retry?: boolean) => Promise<Response>;
+const captionLimit = 1_024;
+const deliveryUsage = "[--reply-to MESSAGE_ID] [--thread THREAD_ID]";
+const videoExtensions = new Set([
+  "3gp",
+  "avi",
+  "gif",
+  "m4v",
+  "mkv",
+  "mov",
+  "mp4",
+  "mpeg",
+  "mpg",
+  "ogv",
+  "webm",
+]);
 
-async function downloadMedia(fileId: string, output: string, request: MediaRequest): Promise<void> {
+type SingleUpload = { method: string; field: string };
+
+const document: SingleUpload = { method: "sendDocument", field: "document" };
+const animation: SingleUpload = { method: "sendAnimation", field: "animation" };
+const voice: SingleUpload = { method: "sendVoice", field: "voice" };
+
+const singleUploads = new Map<string, (path: string) => SingleUpload>([
+  ["upload", (path) => (extname(path).toLowerCase() === ".gif" ? animation : document)],
+  ["upload-animation", () => animation],
+  ["upload-voice", () => voice],
+]);
+
+function mediaGroupType(path: string): "photo" | "video" {
+  if (Bun.file(path).type.toLowerCase().startsWith("video/")) return "video";
+  return videoExtensions.has(extname(path).slice(1).toLowerCase()) ? "video" : "photo";
+}
+
+function captionParams(caption: string | undefined): JsonObject {
+  return caption ? { caption: caption.slice(0, captionLimit) } : {};
+}
+
+async function downloadMedia(fileId: string, output: string): Promise<void> {
   const temporary = `${output}.loylex-part`;
   try {
     await retryTransient(async () => {
       await rm(temporary, { force: true });
-      const response = await request(`/v1/media?file_id=${encodeURIComponent(fileId)}`);
+      const response = await routerFetch(`/v1/media?file_id=${encodeURIComponent(fileId)}`);
       await Bun.write(temporary, response);
       await rename(temporary, output);
     });
@@ -20,135 +64,68 @@ async function downloadMedia(fileId: string, output: string, request: MediaReque
   }
 }
 
-async function uploadLocalFile(
-  chatId: string,
-  path: string,
-  caption: string[],
-  endpoint: string,
-  requestJson: T3BridgeRequest,
+async function uploadSingle(
+  command: string,
+  target: (path: string) => SingleUpload,
+  arguments_: string[],
 ): Promise<unknown> {
+  const usage = `Usage: loylex ${command} CHAT_ID FILE [CAPTION] ${deliveryUsage}`;
+  const { positional, values } = splitTrailingFlags(arguments_, deliveryFlags);
+  const [rawChatId, path, ...caption] = positional;
+  if (path === undefined) throw new Error(usage);
+  const params = {
+    chat_id: chatIdArgument(rawChatId, usage),
+    ...captionParams(caption.join(" ")),
+    ...deliveryParams(values, usage),
+  };
+  const upload = target(path);
   const prepared = await prepareAnimationFile(path);
   try {
-    const form = new FormData();
-    form.set("chat_id", chatId);
-    form.set("file", Bun.file(prepared.path), prepared.filename);
-    if (caption.length > 0) {
-      form.set("caption", caption.join(" "));
-    }
-    return await requestJson(endpoint, { method: "POST", body: form }, false);
+    return await telegramCall(upload.method, params, [
+      { field: upload.field, path: prepared.path, filename: prepared.filename },
+    ]);
   } finally {
     await prepared.cleanup();
   }
 }
 
-export async function runMediaCommand(
-  command: string | undefined,
-  arguments_: string[],
-  request: MediaRequest,
-  requestJson: T3BridgeRequest,
-): Promise<boolean> {
+function uploadAlbum(arguments_: string[]): Promise<unknown> {
+  const usage = `Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION] ${deliveryUsage}`;
+  const { positional, values } = splitTrailingFlags(arguments_, ["--caption", ...deliveryFlags]);
+  const [rawChatId, ...paths] = positional;
+  if (paths.length < 2 || paths.length > 10) throw new Error(usage);
+  const caption = captionParams(values.get("--caption"));
+  return telegramCall(
+    "sendMediaGroup",
+    {
+      chat_id: chatIdArgument(rawChatId, usage),
+      media: paths.map((path, index) => ({
+        type: mediaGroupType(path),
+        media: `attach://file${index}`,
+        ...(index === 0 ? caption : {}),
+      })),
+      ...deliveryParams(values, usage),
+    },
+    paths.map((path, index) => ({ field: `file${index}`, path, filename: basename(path) })),
+  );
+}
+
+export async function runMediaCommand(command: string, arguments_: string[]): Promise<boolean> {
   if (command === "media") {
     const [fileId, output] = arguments_;
-    if (!fileId || !output) {
+    if (!fileId || !output || arguments_.length !== 2) {
       throw new Error("Usage: loylex media FILE_ID OUTPUT_PATH");
     }
-    await downloadMedia(fileId, output, request);
+    await downloadMedia(fileId, output);
     console.log(output);
     return true;
   }
-  if (command === "upload") {
-    const [chatId, path, ...caption] = arguments_;
-    if (!chatId || !path) {
-      throw new Error("Usage: loylex upload CHAT_ID FILE [CAPTION]");
-    }
-    const endpoint =
-      extname(path).toLowerCase() === ".gif"
-        ? "/v1/telegram/upload-animation"
-        : "/v1/telegram/upload";
-    const result = await uploadLocalFile(chatId, path, caption, endpoint, requestJson);
-    console.log(JSON.stringify(result, null, 2));
-    return true;
-  }
-  if (command === "upload-animation") {
-    const [chatId, path, ...caption] = arguments_;
-    if (!chatId || !path) {
-      throw new Error("Usage: loylex upload-animation CHAT_ID FILE [CAPTION]");
-    }
-    const result = await uploadLocalFile(
-      chatId,
-      path,
-      caption,
-      "/v1/telegram/upload-animation",
-      requestJson,
-    );
-    console.log(JSON.stringify(result, null, 2));
-    return true;
-  }
-  if (command === "upload-voice") {
-    const [chatId, path, ...caption] = arguments_;
-    if (!chatId || !path) {
-      throw new Error("Usage: loylex upload-voice CHAT_ID FILE [CAPTION]");
-    }
-    const form = new FormData();
-    form.set("chat_id", chatId);
-    form.set("file", Bun.file(path), basename(path));
-    if (caption.length > 0) {
-      form.set("caption", caption.join(" "));
-    }
-    const result = await requestJson(
-      "/v1/telegram/upload-voice",
-      { method: "POST", body: form },
-      false,
-    );
-    console.log(JSON.stringify(result, null, 2));
-    return true;
-  }
   if (command === "upload-album") {
-    let paths = arguments_;
-    let caption: string | undefined;
-    const captionIndex = arguments_.findIndex(
-      (argument) => argument === "--caption" || argument.startsWith("--caption="),
-    );
-    if (captionIndex >= 0) {
-      const argument = arguments_[captionIndex];
-      if (argument === undefined) {
-        throw new Error("Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION]");
-      }
-      if (argument === "--caption") {
-        if (captionIndex !== arguments_.length - 2) {
-          throw new Error("Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION]");
-        }
-        caption = arguments_[captionIndex + 1];
-      } else {
-        caption = argument.slice("--caption=".length);
-        if (captionIndex !== arguments_.length - 1) {
-          throw new Error("Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION]");
-        }
-      }
-      paths = arguments_.slice(0, captionIndex);
-    }
-    const [chatId, ...files] = paths;
-    if (!chatId || files.length < 2 || files.length > 10) {
-      throw new Error("Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION]");
-    }
-    const form = new FormData();
-    form.set("chat_id", chatId);
-    for (const path of files) {
-      form.append("file", Bun.file(path), basename(path));
-    }
-    if (caption !== undefined) {
-      form.set("caption", caption);
-    }
-    const result = await requestJson(
-      "/v1/telegram/upload-album",
-      {
-        method: "POST",
-        body: form,
-      },
-      false,
-    );
-    console.log(JSON.stringify(result, null, 2));
+    printJson(await uploadAlbum(arguments_));
     return true;
   }
-  return false;
+  const target = singleUploads.get(command);
+  if (target === undefined) return false;
+  printJson(await uploadSingle(command, target, arguments_));
+  return true;
 }

@@ -4,6 +4,9 @@ import type {
   BridgeNotice,
   EventClientMessage,
   LegacyExport,
+  StatusCreate,
+  StatusFinish,
+  StatusUpdate,
 } from "../../src/shared/protocol.ts";
 import type {
   JsonObject,
@@ -14,6 +17,8 @@ import type {
 } from "../../src/shared/types.ts";
 
 export type TelegramCall = { method: string; params: JsonObject; files: string[] };
+
+export type FakeUpload = { method: string; field: string; name: string; bytes: Uint8Array };
 
 export type FakeStatus = {
   id: string;
@@ -36,6 +41,9 @@ export const fakeBot: TelegramUser = {
 export class FakeBridge {
   readonly token = "bridge-token";
   readonly calls: TelegramCall[] = [];
+  readonly sent: TelegramMessage[] = [];
+  readonly uploads: FakeUpload[] = [];
+  readonly approvals: JsonObject[] = [];
   readonly statuses = new Map<string, FakeStatus>();
   readonly acks: number[] = [];
   readonly hellos: Array<{ generation: number; after: number | null }> = [];
@@ -68,6 +76,10 @@ export class FakeBridge {
 
   get cursor(): number {
     return this.#cursor;
+  }
+
+  dropConnections(): void {
+    for (const connection of this.#connections) connection.socket.close(1011, "dropped");
   }
 
   stop(): void {
@@ -159,7 +171,9 @@ export class FakeBridge {
     }
     const url = new URL(request.url);
     if (url.pathname === "/v1/events") {
-      return server.upgrade(request, { data: undefined }) ? undefined : new Response("upgrade failed", { status: 400 });
+      return server.upgrade(request, { data: undefined })
+        ? undefined
+        : new Response("upgrade failed", { status: 400 });
     }
     const telegram = url.pathname.match(/^\/v1\/telegram\/(\w+)$/);
     if (telegram?.[1]) return this.#telegram(telegram[1], request);
@@ -167,6 +181,13 @@ export class FakeBridge {
     if (status) return this.#status(request, status[1]);
     if (url.pathname === "/v1/media")
       return new Response(`media:${url.searchParams.get("file_id")}`);
+    if (request.method === "POST" && url.pathname === "/v1/approvals") {
+      this.approvals.push((await request.json()) as JsonObject);
+      return Response.json({ id: String(this.approvals.length).padStart(32, "0") });
+    }
+    const approval = url.pathname.match(/^\/v1\/approvals\/([a-f0-9]{32})$/);
+    if (approval?.[1]) return Response.json({ id: approval[1], state: "pending", result: null });
+    if (url.pathname === "/v1/metrics") return Response.json({ routes: {} });
     if (url.pathname === "/v1/legacy/export") {
       return this.legacyExport
         ? Response.json(this.legacyExport)
@@ -182,7 +203,15 @@ export class FakeBridge {
       const form = await request.formData();
       params = JSON.parse(String(form.get("params") ?? "{}")) as JsonObject;
       for (const [field, value] of form.entries())
-        if (field !== "params" && value instanceof File) files.push(field);
+        if (field !== "params" && value instanceof File) {
+          files.push(field);
+          this.uploads.push({
+            method,
+            field,
+            name: value.name,
+            bytes: new Uint8Array(await value.arrayBuffer()),
+          });
+        }
     } else {
       params = (await request.json()) as JsonObject;
     }
@@ -202,40 +231,44 @@ export class FakeBridge {
       date: Math.floor(Date.now() / 1000),
       chat: { id: chatId, type: chatId > 0 ? "private" : "supergroup" },
       from: fakeBot,
-      text:
-        typeof params.text === "string"
-          ? params.text
-          : JSON.stringify(params.rich_message ?? params.caption ?? ""),
+      text: String(
+        (params.rich_message as { markdown?: string } | undefined)?.markdown ??
+          params.text ??
+          params.caption ??
+          "",
+      ),
     };
+    this.sent.push(sent);
     this.#emit("sent", sent);
     return Response.json({ ok: true, result: sent });
   }
 
   async #status(request: Request, id: string | undefined): Promise<Response> {
-    const body = (await request.json()) as JsonObject;
     if (request.method === "POST" && id === undefined) {
+      const create = (await request.json()) as StatusCreate;
       const statusId = String(this.#nextStatusId++);
       this.statuses.set(statusId, {
         id: statusId,
-        chatId: Number(body.chat_id),
-        replyTo: typeof body.reply_to === "number" ? body.reply_to : null,
-        markdown: String(body.markdown),
-        leaseSeconds: Number(body.lease_seconds),
+        chatId: create.chatId,
+        replyTo: create.replyTo,
+        markdown: create.markdown,
+        leaseSeconds: create.leaseSeconds,
         finished: null,
       });
-      return Response.json({ status_id: statusId });
+      return Response.json({ statusId });
     }
     const status = id === undefined ? undefined : this.statuses.get(id);
     if (!status) return Response.json({ error: "unknown status" }, { status: 404 });
     if (request.method === "PATCH") {
-      if (typeof body.markdown === "string") status.markdown = body.markdown;
-      if (typeof body.lease_seconds === "number") status.leaseSeconds = body.lease_seconds;
+      const update = (await request.json()) as StatusUpdate;
+      if (update.markdown !== null) status.markdown = update.markdown;
+      if (update.leaseSeconds !== null) status.leaseSeconds = update.leaseSeconds;
       return Response.json({ ok: true });
     }
-    status.finished = {
-      keep: body.keep === true,
-      markdown: typeof body.markdown === "string" ? body.markdown : null,
-    };
+    const finish = (await request.json()) as StatusFinish;
+    status.finished = finish.keep
+      ? { keep: true, markdown: finish.markdown }
+      : { keep: false, markdown: null };
     return Response.json({ ok: true });
   }
 }

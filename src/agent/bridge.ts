@@ -42,26 +42,17 @@ export class BridgeClient {
   }
 
   async createStatus(status: StatusCreate): Promise<string> {
-    const created = await this.json<{ status_id: string }>("/v1/status", {
+    const created = await this.json<{ statusId: string }>("/v1/status", {
       method: "POST",
-      body: JSON.stringify({
-        chat_id: status.chatId,
-        reply_to: status.replyTo,
-        message_thread_id: status.messageThreadId,
-        markdown: status.markdown,
-        lease_seconds: status.leaseSeconds,
-      }),
+      body: JSON.stringify(status),
     });
-    return created.status_id;
+    return created.statusId;
   }
 
   async updateStatus(statusId: string, update: StatusUpdate): Promise<void> {
     await this.json(`/v1/status/${encodeURIComponent(statusId)}`, {
       method: "PATCH",
-      body: JSON.stringify({
-        ...(update.markdown === null ? {} : { markdown: update.markdown }),
-        ...(update.leaseSeconds === null ? {} : { lease_seconds: update.leaseSeconds }),
-      }),
+      body: JSON.stringify(update),
     });
   }
 
