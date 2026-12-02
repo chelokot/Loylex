@@ -53,21 +53,11 @@ describe("detectTrigger", () => {
     expect(detectTrigger(message("чмохов"), 42)).toBeNull();
   });
 
-  test("accepts Лейло without an expiry and rejects longer words", () => {
-    expect(detectTrigger(message("Лейло это правда?"), 42)).toEqual({
-      kind: "prefix",
-      prompt: "это правда?",
-    });
-    expect(detectTrigger(message("лейло"), 42)).toEqual({
-      kind: "prefix",
-      prompt: "Ответь на это сообщение.",
-    });
-    expect(detectTrigger(message("ЛЕЙЛО: привет"), 42)).toEqual({
-      kind: "prefix",
-      prompt: "привет",
-    });
+  test("ignores Лейло, which belongs to the other bot", () => {
+    expect(detectTrigger(message("Лейло это правда?"), 42)).toBeNull();
+    expect(detectTrigger(message("лейло"), 42)).toBeNull();
+    expect(detectTrigger(message("ЛЕЙЛО: привет"), 42)).toBeNull();
     expect(detectTrigger(message("Лейлон это правда?"), 42)).toBeNull();
-    expect(detectTrigger(message("я сказал лейло"), 42)).toBeNull();
   });
 
   test("accepts plain messages in private chats", () => {

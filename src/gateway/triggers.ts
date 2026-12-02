@@ -2,7 +2,7 @@ import { messageText } from "../shared/message-text.ts";
 import type { TelegramMessage } from "../shared/types.ts";
 
 const prefixPattern =
-  /^\s*(?:loylex|лойлекс|лойликс|чмох|чипа|сипа|лилс|лейлоекс|лейлодекс|лойдекс|лейдекс|лейло)(?=$|[\s:;,—–-])[\s:;,—–-]*/iu;
+  /^\s*(?:loylex|лойлекс|лойликс|чмох|чипа|сипа|лилс|лейлоекс|лейлодекс|лойдекс|лейдекс)(?=$|[\s:;,—–-])[\s:;,—–-]*/iu;
 const stopPattern = /^\/stop(?:@[a-z0-9_]+)?$/iu;
 const tasksPattern = /^\/tasks(?:@[a-z0-9_]+)?$/iu;
 const cancelPattern = /^\/cancel_(\d+)(?:@([a-z0-9_]+))?$/iu;
