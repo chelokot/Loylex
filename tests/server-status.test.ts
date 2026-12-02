@@ -1,0 +1,152 @@
+import { afterEach, expect, test } from "bun:test";
+import type { BridgeEvent } from "../src/shared/protocol.ts";
+import { eventually, TestBridge } from "./support/bridge.ts";
+import type { RecordedCall } from "./support/fake-telegram.ts";
+
+let bridge: TestBridge;
+
+afterEach(async () => {
+  await bridge.stop();
+});
+
+function send(method: "POST" | "PATCH" | "DELETE", path: string, body: unknown) {
+  return bridge.fetch(path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function createStatus(chatId: number, leaseSeconds = 30): Promise<string> {
+  const response = await send("POST", "/v1/status", {
+    chatId,
+    replyTo: 5,
+    messageThreadId: null,
+    markdown: "working",
+    leaseSeconds,
+  });
+  expect(response.status).toBe(201);
+  return ((await response.json()) as { statusId: string }).statusId;
+}
+
+const markdownOf = (call: RecordedCall) =>
+  (call.params.rich_message as { markdown: string }).markdown;
+
+test("a group status is one message whose edits are coalesced and which keeps a final version", async () => {
+  bridge = await new TestBridge().start();
+  const router = await bridge.router({ generation: 1, after: null });
+  const statusId = await createStatus(-100);
+  const [sent] = await eventually(() => {
+    const calls = bridge.telegram.callsOf("sendRichMessage");
+    expect(calls).toHaveLength(1);
+    return calls;
+  });
+  expect(sent?.params).toMatchObject({
+    chat_id: -100,
+    reply_parameters: { message_id: 5, allow_sending_without_reply: true },
+    rich_message: { markdown: "working" },
+  });
+  const { payload } = (await router.waitFor((event) => event.kind === "sent")) as Extract<
+    BridgeEvent,
+    { kind: "sent" }
+  >;
+
+  for (const step of ["step 1", "step 2", "step 3"])
+    expect((await send("PATCH", `/v1/status/${statusId}`, { markdown: step })).status).toBe(200);
+  await eventually(() =>
+    expect(bridge.telegram.callsOf("editMessageText").map(markdownOf).at(-1)).toBe("step 3"),
+  );
+  expect(bridge.telegram.callsOf("editMessageText").length).toBeLessThan(3);
+  expect(
+    bridge.telegram
+      .callsOf("editMessageText")
+      .every((call) => call.params.message_id === payload.message_id),
+  ).toBe(true);
+
+  const finished = await send("DELETE", `/v1/status/${statusId}`, { keep: true, markdown: "done" });
+  expect(await finished.json()).toEqual({ messageId: payload.message_id });
+  expect(markdownOf(bridge.telegram.callsOf("editMessageText").at(-1) as RecordedCall)).toBe(
+    "done",
+  );
+  await router.waitFor((event) => event.kind === "sent" && event.payload.text === "done");
+  expect((await send("PATCH", `/v1/status/${statusId}`, { markdown: "late" })).status).toBe(404);
+  expect((await send("DELETE", `/v1/status/${statusId}`, { keep: false })).status).toBe(404);
+});
+
+test("deleting a group status removes its message", async () => {
+  bridge = await new TestBridge().start();
+  const statusId = await createStatus(-100);
+  await eventually(() => expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1));
+  expect(await (await send("DELETE", `/v1/status/${statusId}`, { keep: false })).json()).toEqual({
+    messageId: null,
+  });
+  expect(bridge.telegram.callsOf("deleteMessage")).toHaveLength(1);
+});
+
+test("a private status streams a stoppable draft and leaves either a final message or nothing", async () => {
+  bridge = await new TestBridge().start();
+  const kept = await createStatus(5);
+  await eventually(() =>
+    expect(bridge.telegram.callsOf("sendRichMessageDraft")[0]?.params).toEqual({
+      chat_id: 5,
+      draft_id: Number(kept),
+      rich_message: { markdown: "working" },
+      can_stop: true,
+    }),
+  );
+  const final = await send("DELETE", `/v1/status/${kept}`, { keep: true, markdown: "answer" });
+  expect(await final.json()).toMatchObject({ messageId: expect.any(Number) });
+  expect(bridge.telegram.callsOf("sendRichMessage").map(markdownOf)).toEqual(["answer"]);
+
+  const dropped = await createStatus(5);
+  await eventually(() => expect(bridge.telegram.callsOf("sendRichMessageDraft")).toHaveLength(2));
+  await send("DELETE", `/v1/status/${dropped}`, { keep: false });
+  expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1);
+  expect(bridge.telegram.callsOf("deleteMessage")).toHaveLength(0);
+});
+
+test("an expired lease leaves a failure notice and emits status_expired", async () => {
+  bridge = await new TestBridge().start();
+  const router = await bridge.router({ generation: 1, after: null });
+  const statusId = await createStatus(-100, 0.4);
+  const sent = await router.waitFor((event) => event.kind === "sent");
+  const expired = await router.waitFor((event) => event.kind === "bridge");
+  expect(expired.payload).toEqual({
+    notice: "status_expired",
+    statusId,
+    chatId: -100,
+    messageId: sent.kind === "sent" ? sent.payload.message_id : -1,
+  });
+  expect(markdownOf(bridge.telegram.callsOf("editMessageText").at(-1) as RecordedCall)).toContain(
+    "Работа прервалась",
+  );
+  expect((await send("PATCH", `/v1/status/${statusId}`, { leaseSeconds: 30 })).status).toBe(404);
+});
+
+test("a renewed lease keeps the status alive", async () => {
+  bridge = await new TestBridge().start();
+  const statusId = await createStatus(-100, 0.4);
+  for (let renewal = 0; renewal < 4; renewal++) {
+    await Bun.sleep(200);
+    expect((await send("PATCH", `/v1/status/${statusId}`, { leaseSeconds: 0.4 })).status).toBe(200);
+  }
+  expect(bridge.telegram.callsOf("editMessageText")).toHaveLength(0);
+});
+
+test("statuses survive a bridge restart, including edits not yet shown", async () => {
+  bridge = await new TestBridge({ timings: { statusEditIntervalMs: 400 } }).start();
+  const statusId = await createStatus(-100);
+  const first = await eventually(() => {
+    const [call] = bridge.telegram.callsOf("sendRichMessage");
+    expect(call).toBeDefined();
+    return call as RecordedCall;
+  });
+  await send("PATCH", `/v1/status/${statusId}`, { markdown: "before restart" });
+  await bridge.restart();
+  await eventually(() =>
+    expect(bridge.telegram.callsOf("editMessageText").map(markdownOf)).toEqual(["before restart"]),
+  );
+  const finished = await send("DELETE", `/v1/status/${statusId}`, { keep: true, markdown: "done" });
+  expect(finished.status).toBe(200);
+  expect(bridge.telegram.callsOf("sendRichMessage")).toEqual([first]);
+});

@@ -149,3 +149,32 @@ test("media downloads go through getFile with the bot token", async () => {
   expect(await response.text()).toBe("image bytes");
   expect(bridge.telegram.callsOf("getFile")[0]?.params).toEqual({ file_id: "photo-1" });
 });
+
+test("metrics summarize routes, Bot API calls, event lag and dreamdb writes since start", async () => {
+  bridge.telegram.respond("sendMessage", () => ({
+    status: 400,
+    body: { ok: false, error_code: 400, description: "Bad Request" },
+  }));
+  await post("sendMessage", { chat_id: -100, text: "refused" });
+  await post("sendPoll", { chat_id: -100, question: "?" });
+  bridge.telegram.push({ message: bridge.telegram.message(-100, "lag") });
+  await router.waitFor((event) => event.kind === "update");
+  await eventually(() => expect(bridge.dreamdb.upserts.length).toBeGreaterThan(0));
+
+  const metrics = (await (await bridge.fetch("/v1/metrics")).json()) as {
+    since: string;
+    groups: Record<string, Record<string, { count: number; errors: number; p99: number }>>;
+    slowest: Array<{ group: string; name: string }>;
+  };
+  expect(metrics.groups.route?.["POST /v1/telegram/:method"]).toMatchObject({
+    count: 2,
+    errors: 0,
+  });
+  expect(metrics.groups.telegram?.sendMessage).toMatchObject({ count: 1 });
+  expect(metrics.groups.telegram?.sendPoll).toMatchObject({ count: 1 });
+  expect(metrics.groups.ingest?.getUpdates?.count).toBeGreaterThan(0);
+  expect(metrics.groups.event_lag?.update).toMatchObject({ count: 1 });
+  expect(metrics.groups.dreamdb?.["upsert messages"]).toMatchObject({ errors: 0 });
+  expect(metrics.slowest.map((slow) => slow.group)).not.toContain("ingest");
+  expect(Date.parse(metrics.since)).toBeLessThanOrEqual(Date.now());
+});
