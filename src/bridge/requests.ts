@@ -1,10 +1,10 @@
 import type {
   ApprovalRequest,
+  ApprovalSubmission,
   StatusCreate,
   StatusFinish,
   StatusUpdate,
 } from "../shared/protocol.ts";
-import type { ApprovalAddress } from "./supervisor.ts";
 
 type Fields = Record<string, unknown>;
 
@@ -107,17 +107,26 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
             arguments: request.arguments ?? null,
           }
         : null;
+    case "t3-status":
+      return isText(request.machine) && isText(request.threadId)
+        ? { kind: "t3-status", machine: request.machine, threadId: request.threadId }
+        : null;
+    case "t3-connection":
+      return isText(request.machine) ? { kind: "t3-connection", machine: request.machine } : null;
     default:
       return null;
   }
 }
 
-export function approvalSubmission(
-  body: Fields,
-): { address: ApprovalAddress; request: ApprovalRequest } | null {
-  const threadId = idOrNull(body.messageThreadId);
+export function approvalSubmission(body: Fields): ApprovalSubmission | null {
+  const messageThreadId = idOrNull(body.messageThreadId);
   const request = approvalRequest(body.request);
-  if (!isId(body.chatId) || !isId(body.replyTo) || threadId === undefined || request === null)
+  if (
+    !isId(body.chatId) ||
+    !isId(body.replyTo) ||
+    messageThreadId === undefined ||
+    request === null
+  )
     return null;
-  return { address: { chatId: body.chatId, messageId: body.replyTo, threadId }, request };
+  return { chatId: body.chatId, replyTo: body.replyTo, messageThreadId, request };
 }

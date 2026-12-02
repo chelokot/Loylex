@@ -4,9 +4,18 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportBytes, runT3, saveExport, t3Request } from "../src/agent/t3.ts";
+import type { ApprovalStatus } from "../src/shared/protocol.ts";
 
-function exportApproval(text: string, textTruncated = false) {
-  return { state: "succeeded", result: JSON.stringify({ items: [{ text, textTruncated }] }) };
+function readApproval(items: { text: string; textTruncated?: boolean }[]): ApprovalStatus {
+  return {
+    id: "a".repeat(32),
+    state: "done",
+    result: { exitCode: null, output: JSON.stringify({ items }) },
+  };
+}
+
+function exportApproval(text: string, textTruncated = false): ApprovalStatus {
+  return readApproval([{ text, textTruncated }]);
 }
 function manifest(data = Buffer.from("hello\n")) {
   return {
@@ -20,56 +29,48 @@ function manifest(data = Buffer.from("hello\n")) {
 
 describe("T3 CLI approval routing", () => {
   test("connect is an ordinary immutable operation and status exposes no read tool", () => {
-    expect(t3Request(["connect", "1811", "home", "https://home.example/mcp"])).toEqual({
-      jobId: 1811,
-      operation: {
-        kind: "t3",
-        machine: "home",
-        action: "connect",
-        arguments: { endpoint: "https://home.example/mcp" },
-      },
+    expect(t3Request(["connect", "home", "https://home.example/mcp"])).toEqual({
+      kind: "t3",
+      machine: "home",
+      action: "connect",
+      arguments: { endpoint: "https://home.example/mcp" },
     });
-    expect(t3Request(["device-connect", "1819", "home", "laptop-fedora"]).operation).toMatchObject({
+    expect(t3Request(["device-connect", "home", "laptop-fedora"])).toMatchObject({
       action: "connect",
       arguments: { environmentName: "laptop-fedora" },
     });
-    expect(t3Request(["status", "1811", "home", "mcp:t"]).operation).toEqual({
+    expect(t3Request(["status", "home", "mcp:t"])).toEqual({
       kind: "t3-status",
       machine: "home",
       threadId: "mcp:t",
     });
-    expect(t3Request(["connection", "1811", "home"]).operation).toEqual({
-      kind: "t3-connection",
-      machine: "home",
-    });
+    expect(t3Request(["connection", "home"])).toEqual({ kind: "t3-connection", machine: "home" });
   });
   test("messages and paths remain literal data", () => {
     const message = "Don't run this locally: $(echo example)\n`literal`";
-    expect(t3Request(["run", "1811", "home", "p", message]).operation).toMatchObject({
+    expect(t3Request(["run", "home", "p", message])).toMatchObject({
       action: "launch",
       arguments: { projectId: "p", message },
     });
-    expect(
-      t3Request(["use", "1811", "home", "p", "C:\\Users\\Andrey\\project"]).operation,
-    ).toMatchObject({
+    expect(t3Request(["use", "home", "p", "C:\\Users\\Andrey\\project"])).toMatchObject({
       action: "register",
       arguments: { workspaceRoot: "C:\\Users\\Andrey\\project" },
     });
   });
-  test("bad arity, aliases, job IDs and pagination fail locally", () => {
+  test("bad arity, aliases and pagination fail locally", () => {
     for (const args of [
-      ["run", "1811", "home"],
-      ["connection", "0", "home"],
-      ["connection", "1.5", "home"],
-      ["connection", "1", "../home"],
-      ["read", "1", "home", "t", "-1"],
-      ["projects", "1", "home", "no"],
+      ["run", "home"],
+      ["status", "home"],
+      ["connection", "home", "extra"],
+      ["connection", "../home"],
+      ["read", "home", "t", "-1"],
+      ["projects", "home", "no"],
     ]) {
       expect(() => t3Request(args)).toThrow();
     }
   });
   test("long item continuation asks for a new bounded read approval", () => {
-    expect(t3Request(["continue", "1811", "home", "mcp:t", "item", "50000"]).operation).toEqual({
+    expect(t3Request(["continue", "home", "mcp:t", "item", "50000"])).toEqual({
       kind: "t3",
       machine: "home",
       action: "read",
@@ -79,7 +80,7 @@ describe("T3 CLI approval routing", () => {
   test("command sends a single request without retrying mutations", async () => {
     const calls: [string, RequestInit | undefined, boolean | undefined][] = [];
     await runT3(
-      ["stop", "1811", "home", "mcp:t"],
+      ["stop", "home", "mcp:t"],
       async <T>(path: string, init?: RequestInit, retry?: boolean) => {
         calls.push([path, init, retry]);
         return { state: "pending" } as T;
@@ -106,20 +107,22 @@ describe("approved file export", () => {
     ]) {
       expect(() => exportBytes(exportApproval(JSON.stringify(value)), "out.txt")).toThrow();
     }
-    expect(() => exportBytes({ state: "pending" }, "out.txt")).toThrow();
+    expect(() =>
+      exportBytes({ id: "a".repeat(32), state: "pending", result: null }, "out.txt"),
+    ).toThrow();
+    expect(() =>
+      exportBytes(
+        { ...exportApproval(JSON.stringify(data)), state: "failed" } satisfies ApprovalStatus,
+        "out.txt",
+      ),
+    ).toThrow();
     expect(() => exportBytes(exportApproval(JSON.stringify(data), true), "out.txt")).toThrow();
   });
   test("rejects conflicting exports and accepts empty files", () => {
     const first = JSON.stringify(manifest());
     const second = JSON.stringify(manifest(Buffer.from("different")));
     expect(() =>
-      exportBytes(
-        {
-          state: "succeeded",
-          result: JSON.stringify({ items: [{ text: first }, { text: second }] }),
-        },
-        "out.txt",
-      ),
+      exportBytes(readApproval([{ text: first }, { text: second }]), "out.txt"),
     ).toThrow();
     expect(
       exportBytes(exportApproval(JSON.stringify(manifest(Buffer.alloc(0)))), "out.txt").length,

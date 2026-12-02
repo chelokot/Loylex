@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { t3Request } from "../src/agent/t3.ts";
 import { type ApprovalRequest, routerOperatorId } from "../src/shared/protocol.ts";
 import { eventually, type RouterClient, TestBridge } from "./support/bridge.ts";
 import type { RecordedCall } from "./support/fake-telegram.ts";
@@ -108,14 +109,41 @@ test("approvals are forwarded to the supervisor and their callbacks are answered
   });
   expect(submitted.status).toBe(202);
   expect(await submitted.json()).toEqual({ id: "a".repeat(32), state: "pending", result: null });
-  expect(bridge.supervisor.submitted).toEqual([
-    { address: { chatId: -100, messageId: 9, threadId: 4 }, request },
+  const queries = [
+    t3Request(["status", "home", "mcp:t"]),
+    t3Request(["connection", "home"]),
+    t3Request(["read", "home", "mcp:t"]),
+  ];
+  const answers = [];
+  for (const query of queries) {
+    const response = await bridge.fetch("/v1/approvals", {
+      method: "POST",
+      body: JSON.stringify({ chatId: -100, replyTo: 9, messageThreadId: null, request: query }),
+    });
+    expect(response.status).toBe(202);
+    answers.push(await response.json());
+  }
+  expect(answers).toEqual([
+    { machine: "home", threadId: "mcp:t", runId: null, status: "idle" },
+    { machine: "home", state: "disconnected" },
+    { id: "a".repeat(32), state: "pending", result: null },
   ]);
-  const invalid = await bridge.fetch("/v1/approvals", {
-    method: "POST",
-    body: JSON.stringify({ chatId: -100, replyTo: 9, request: { kind: "shell" } }),
-  });
-  expect(invalid.status).toBe(400);
+  expect(bridge.supervisor.submitted).toEqual([
+    { chatId: -100, replyTo: 9, messageThreadId: 4, request },
+    ...queries.map((query) => ({
+      chatId: -100,
+      replyTo: 9,
+      messageThreadId: null,
+      request: query,
+    })),
+  ]);
+  for (const invalidRequest of [{ kind: "shell" }, { kind: "t3-status", machine: "home" }]) {
+    const invalid = await bridge.fetch("/v1/approvals", {
+      method: "POST",
+      body: JSON.stringify({ chatId: -100, replyTo: 9, request: invalidRequest }),
+    });
+    expect(invalid.status).toBe(400);
+  }
   expect(await (await bridge.fetch(`/v1/approvals/${"b".repeat(32)}`)).json()).toMatchObject({
     id: "b".repeat(32),
     state: "done",

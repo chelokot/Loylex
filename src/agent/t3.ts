@@ -1,22 +1,23 @@
 import { createHash } from "node:crypto";
 import { open, unlink } from "node:fs/promises";
+import type { ApprovalRequest, ApprovalStatus } from "../shared/protocol.ts";
 
-export const t3Usage = `Usage: loylex t3 COMMAND JOB_ID MACHINE ...
-  device-connect JOB_ID MACHINE EXACT_T3_COMPUTER_NAME
-  connect JOB_ID MACHINE HTTPS_MCP_URL
-  connection JOB_ID MACHINE
-  capabilities JOB_ID MACHINE
-  projects JOB_ID MACHINE [CURSOR]
-  use JOB_ID MACHINE PROJECT_ID EXACT_PROJECT_FOLDER
-  run JOB_ID MACHINE PROJECT_ID MESSAGE
-  send JOB_ID MACHINE PROJECT_ID THREAD_ID MESSAGE
-  sessions JOB_ID MACHINE PROJECT_ID [CURSOR]
-  status JOB_ID MACHINE THREAD_ID
-  read JOB_ID MACHINE THREAD_ID [AFTER_POSITION]
-  continue JOB_ID MACHINE THREAD_ID ITEM_ID TEXT_OFFSET
-  export JOB_ID MACHINE PROJECT_ID RELATIVE_FILE_PATH
-  stop JOB_ID MACHINE THREAD_ID
-  disconnect JOB_ID MACHINE
+export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
+  device-connect MACHINE EXACT_T3_COMPUTER_NAME
+  connect MACHINE HTTPS_MCP_URL
+  connection MACHINE
+  capabilities MACHINE
+  projects MACHINE [CURSOR]
+  use MACHINE PROJECT_ID EXACT_PROJECT_FOLDER
+  run MACHINE PROJECT_ID MESSAGE
+  send MACHINE PROJECT_ID THREAD_ID MESSAGE
+  sessions MACHINE PROJECT_ID [CURSOR]
+  status MACHINE THREAD_ID
+  read MACHINE THREAD_ID [AFTER_POSITION]
+  continue MACHINE THREAD_ID ITEM_ID TEXT_OFFSET
+  export MACHINE PROJECT_ID RELATIVE_FILE_PATH
+  stop MACHINE THREAD_ID
+  disconnect MACHINE
   result APPROVAL_ID
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
 Every operation except connection/status needs its own live operator approval.
@@ -34,10 +35,9 @@ function integer(value: string | undefined, fallback?: number): number {
   return result;
 }
 
-export function t3Request(args: string[]): { jobId: number; operation: object } {
-  const [command, job, machine, ...rest] = args;
-  const jobId = integer(job);
-  if (jobId < 1 || !machine || !/^[a-zA-Z0-9_-]{1,80}$/.test(machine)) throw new Error(t3Usage);
+export function t3Request(args: string[]): ApprovalRequest {
+  const [command, machine, ...rest] = args;
+  if (!machine || !/^[a-zA-Z0-9_-]{1,80}$/.test(machine)) throw new Error(t3Usage);
   const arity: Record<string, [number, number]> = {
     connect: [1, 1],
     "device-connect": [1, 1],
@@ -56,11 +56,12 @@ export function t3Request(args: string[]): { jobId: number; operation: object } 
     disconnect: [0, 0],
   };
   const range = command ? arity[command] : undefined;
-  if (!range || rest.length < range[0] || rest.length > range[1]) throw new Error(t3Usage);
-  if (command === "status")
-    return { jobId, operation: { kind: "t3-status", machine, threadId: rest[0] } };
-  if (command === "connection") return { jobId, operation: { kind: "t3-connection", machine } };
+  if (command === undefined || !range || rest.length < range[0] || rest.length > range[1])
+    throw new Error(t3Usage);
   const [first, second, third] = rest;
+  if (command === "status" && first !== undefined)
+    return { kind: "t3-status", machine, threadId: first };
+  if (command === "connection") return { kind: "t3-connection", machine };
   let action = command;
   let arguments_: object;
   switch (command) {
@@ -117,14 +118,15 @@ export function t3Request(args: string[]): { jobId: number; operation: object } 
     default:
       throw new Error(t3Usage);
   }
-  return { jobId, operation: { kind: "t3", machine, action, arguments: arguments_ } };
+  return { kind: "t3", machine, action, arguments: arguments_ };
 }
 
-export function exportBytes(approval: unknown, expectedPath: string): Uint8Array {
-  const row = approval as { state?: string; result?: string };
-  if (row?.state !== "succeeded" || typeof row.result !== "string")
+export function exportBytes(approval: ApprovalStatus, expectedPath: string): Uint8Array {
+  if (approval.state !== "done" || approval.result === null)
     throw new Error("Approve and finish a T3 read before saving its export");
-  const read = JSON.parse(row.result) as { items?: { text?: string; textTruncated?: boolean }[] };
+  const read = JSON.parse(approval.result.output) as {
+    items?: { text?: string; textTruncated?: boolean }[];
+  };
   const candidates = new Map<string, Buffer>();
   for (const item of read.items ?? []) {
     if (typeof item.text !== "string" || item.textTruncated || item.text.length > 50000) continue;
@@ -196,7 +198,7 @@ export async function runT3(arguments_: string[], requestJson: T3BridgeRequest):
   }
   if (action === "result" || action === "save-export") {
     if (!identifier || !/^[a-f0-9]{32}$/.test(identifier)) throw new Error(t3Usage);
-    const result = await requestJson(`/v1/approvals/${identifier}`);
+    const result = await requestJson<ApprovalStatus>(`/v1/approvals/${identifier}`);
     if (action === "save-export") {
       if (!output || !expectedPath || arguments_.length !== 4) throw new Error(t3Usage);
       const data = exportBytes(result, expectedPath);

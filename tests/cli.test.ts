@@ -176,13 +176,13 @@ test("telegram refuses a duplicate file field before calling the bridge", async 
 });
 
 test("t3 submits its approval through the socket", async () => {
-  await succeeds("t3", "connection", "1", "home");
+  await succeeds("t3", "connection", "home");
   expect(bridge.approvals).toEqual([
     {
       chatId: -100,
       replyTo: 70,
       messageThreadId: 3,
-      request: { jobId: 1, operation: { kind: "t3-connection", machine: "home" } },
+      request: { kind: "t3-connection", machine: "home" },
     },
   ]);
 });

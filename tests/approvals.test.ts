@@ -46,10 +46,12 @@ const client = new ApprovalClient("bridge-secret", supervisor.url.origin.toStrin
 
 test("submit sends the protocol request with the Telegram address and returns its status", async () => {
   received.length = 0;
-  const status = await client.submit(
-    { chatId: -100, messageId: 10, threadId: null },
-    { kind: "command", command: "uptime", cwd: null, timeoutSeconds: 30 },
-  );
+  const status = await client.submit({
+    chatId: -100,
+    replyTo: 10,
+    messageThreadId: null,
+    request: { kind: "command", command: "uptime", cwd: null, timeoutSeconds: 30 },
+  });
   expect(status).toEqual({ id: identifier, state: "pending", result: null });
   expect(received).toEqual([
     {

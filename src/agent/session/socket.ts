@@ -1,12 +1,12 @@
 import { rmSync } from "node:fs";
-import { originHeader } from "../../shared/protocol.ts";
+import { type ApprovalSubmission, originHeader } from "../../shared/protocol.ts";
 import { isJsonObject } from "../../shared/telegram-api.ts";
 import type { JsonObject, TelegramMessage } from "../../shared/types.ts";
 import { type BridgeClient, jobOrigin } from "../bridge.ts";
 
 export const sessionTokenHeader = "x-loylex-session";
 
-export type ApprovalTarget = { chatId: number; replyTo: number; messageThreadId: number | null };
+export type ApprovalTarget = Omit<ApprovalSubmission, "request">;
 
 export type SessionRegistry = {
   jobForToken(token: string): number | null;

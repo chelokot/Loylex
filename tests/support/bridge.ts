@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BridgeConfig, BridgeTimings } from "../../src/bridge/config.ts";
 import { type RunningBridge, startBridge } from "../../src/bridge/server.ts";
-import type { ApprovalAddress, DeploymentStatus, Supervisor } from "../../src/bridge/supervisor.ts";
+import type { DeploymentStatus, Supervisor } from "../../src/bridge/supervisor.ts";
 import type {
-  ApprovalRequest,
   ApprovalStatus,
+  ApprovalSubmission,
+  ApprovalSubmitted,
   BridgeEvent,
   EventClientMessage,
 } from "../../src/shared/protocol.ts";
@@ -24,7 +25,7 @@ export const githubKeys = generateKeyPairSync("rsa", {
 });
 
 export class FakeSupervisor implements Supervisor {
-  readonly submitted: Array<{ address: ApprovalAddress; request: ApprovalRequest }> = [];
+  readonly submitted: ApprovalSubmission[] = [];
   readonly callbacks: TelegramCallbackQuery[] = [];
   rollbacks = 0;
   deployment: DeploymentStatus = {
@@ -33,9 +34,22 @@ export class FakeSupervisor implements Supervisor {
     components: { bridge: "active", "agent-blue": "active", "agent-green": "inactive" },
   };
 
-  async submit(address: ApprovalAddress, request: ApprovalRequest): Promise<ApprovalStatus> {
-    this.submitted.push({ address, request });
-    return { id: "a".repeat(32), state: "pending", result: null };
+  async submit(submission: ApprovalSubmission): Promise<ApprovalSubmitted> {
+    this.submitted.push(submission);
+    const { request } = submission;
+    switch (request.kind) {
+      case "t3-status":
+        return {
+          machine: request.machine,
+          threadId: request.threadId,
+          runId: null,
+          status: "idle",
+        };
+      case "t3-connection":
+        return { machine: request.machine, state: "disconnected" };
+      default:
+        return { id: "a".repeat(32), state: "pending", result: null };
+    }
   }
 
   async status(identifier: string): Promise<ApprovalStatus> {

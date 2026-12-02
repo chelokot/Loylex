@@ -135,9 +135,7 @@ export async function startBridge(
       handle: async (request) => {
         const body = await fields(request);
         const submission = body && approvalSubmission(body);
-        return submission
-          ? json(await supervisor.submit(submission.address, submission.request), 202)
-          : invalid("approval");
+        return submission ? json(await supervisor.submit(submission), 202) : invalid("approval");
       },
     },
     {

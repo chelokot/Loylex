@@ -63,11 +63,23 @@ export type LegacyTable =
 
 export type LegacyExport = Record<LegacyTable, Array<Record<string, unknown>>>;
 
+type T3Query =
+  | { kind: "t3-status"; machine: string; threadId: string }
+  | { kind: "t3-connection"; machine: string };
+
 export type ApprovalRequest =
   | { kind: "merge"; pr: number }
   | { kind: "command"; command: string; cwd: string | null; timeoutSeconds: number }
   | { kind: "github"; method: "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body: unknown }
-  | { kind: "t3"; machine: string; action: string; arguments: unknown };
+  | { kind: "t3"; machine: string; action: string; arguments: unknown }
+  | T3Query;
+
+export type ApprovalSubmission = {
+  chatId: number;
+  replyTo: number;
+  messageThreadId: number | null;
+  request: ApprovalRequest;
+};
 
 export type ApprovalState = "pending" | "approved" | "rejected" | "executing" | "done" | "failed";
 
@@ -76,3 +88,42 @@ export type ApprovalStatus = {
   state: ApprovalState;
   result: { exitCode: number | null; output: string } | null;
 };
+
+export type T3ThreadStatus = {
+  machine: string;
+  threadId: string;
+  runId: string | null;
+  status:
+    | "idle"
+    | "queued"
+    | "preparing"
+    | "starting"
+    | "running"
+    | "waiting"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "interrupted"
+    | "rolled_back";
+};
+
+export type T3ConnectionStatus =
+  | { machine: string; state: "disconnected" | "legacy_credential" | "reconnect_required" }
+  | {
+      machine: string;
+      state:
+        | "awaiting_login"
+        | "confirmation_required"
+        | "enrolling"
+        | "connected"
+        | "reconnect_required";
+      expiresAt: number;
+    }
+  | { machine: string; state: "failed"; expiresAt: number; error?: string };
+
+export type ApprovalSubmitted<Kind extends ApprovalRequest["kind"] = ApprovalRequest["kind"]> =
+  Kind extends "t3-status"
+    ? T3ThreadStatus
+    : Kind extends "t3-connection"
+      ? T3ConnectionStatus
+      : ApprovalStatus;

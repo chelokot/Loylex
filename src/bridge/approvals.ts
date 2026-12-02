@@ -1,13 +1,7 @@
 import { readFileSync } from "node:fs";
-import type { ApprovalRequest, ApprovalStatus } from "../shared/protocol.ts";
+import type { ApprovalStatus, ApprovalSubmission, ApprovalSubmitted } from "../shared/protocol.ts";
 import type { TelegramCallbackQuery } from "../shared/types.ts";
-import type {
-  AgentSlot,
-  ApprovalAddress,
-  CallbackVerdict,
-  DeploymentStatus,
-  Supervisor,
-} from "./supervisor.ts";
+import type { AgentSlot, CallbackVerdict, DeploymentStatus, Supervisor } from "./supervisor.ts";
 
 const requestTimeoutMs = 120_000;
 const rollbackTimeoutMs = 20 * 60_000;
@@ -47,12 +41,12 @@ export class ApprovalClient implements Supervisor {
     return (await response.json()) as Result;
   }
 
-  submit(address: ApprovalAddress, request: ApprovalRequest): Promise<ApprovalStatus> {
+  submit(submission: ApprovalSubmission): Promise<ApprovalSubmitted> {
     return this.request("/v1/approvals/submit", {
-      chatId: address.chatId,
-      replyId: address.messageId,
-      threadId: address.threadId,
-      operation: request,
+      chatId: submission.chatId,
+      replyId: submission.replyTo,
+      threadId: submission.messageThreadId,
+      operation: submission.request,
     });
   }
 
