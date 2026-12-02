@@ -92,6 +92,27 @@ test("dreamdb failures are retried without advancing the archive cursor or block
   );
 });
 
+test("a callback on an inaccessible message does not erase the archived message", async () => {
+  bridge = await new TestBridge().start();
+  const original = bridge.telegram.message(-100, "with buttons");
+  bridge.telegram.push({ message: original });
+  const id = `-100:${original.message_id}`;
+  await eventually(() => expect(bridge.dreamdb.documents("messages").get(id)).toBeDefined());
+  bridge.telegram.push({
+    callback_query: {
+      id: "old-button",
+      from: { id: 7, is_bot: false, first_name: "User" },
+      chat_instance: "instance",
+      data: "x",
+      message: { message_id: original.message_id, date: 0, chat: original.chat },
+    },
+  });
+  const router = await bridge.router({ generation: 1, after: null });
+  await router.waitFor((event) => event.seq === 2);
+  await eventually(() => expect(archiveCursor()).toBe(2));
+  expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({ text: "with buttons" });
+});
+
 test("events archive across a restart from the durable cursor", async () => {
   bridge = await new TestBridge().start();
   bridge.dreamdb.failures = 1_000;

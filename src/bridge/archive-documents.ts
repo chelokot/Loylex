@@ -172,5 +172,7 @@ export function eventMessages(event: LoggedEvent): ArchivedMessage[] {
     update.channel_post,
     update.edited_channel_post,
     update.callback_query?.message,
-  ].flatMap((message) => (message ? [{ message, source: "bot_api" as const }] : []));
+  ].flatMap((message) =>
+    message && message.date !== 0 ? [{ message, source: "bot_api" as const }] : [],
+  );
 }
