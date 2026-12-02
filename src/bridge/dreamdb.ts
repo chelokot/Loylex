@@ -64,10 +64,10 @@ export class Dreamdb implements ArchiveStore {
   }
 
   async #post<T>(path: string, body: unknown): Promise<T> {
-    const response = await fetch(`${this.config.url}/api/collections/${path}`, {
+    const response = await fetch(`${this.config.syncUrl}/api/collections/${path}`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${this.config.writeKey}`,
+        authorization: `Bearer ${this.config.key}`,
         "content-type": "application/json",
       },
       body: JSON.stringify(body),
@@ -79,27 +79,16 @@ export class Dreamdb implements ArchiveStore {
   }
 }
 
-async function writeBatch(
+export async function archiveMessages(
   store: ArchiveStore,
-  batch: ArchiveBatch,
+  messages: ArchivedMessage[],
   ifAbsent: boolean,
 ): Promise<UpsertRejection[]> {
+  const batch = archiveBatch(messages);
   const rejected = await Promise.all([
     store.upsert("chats", batch.chats, ifAbsent),
     store.upsert("users", batch.users, ifAbsent),
     store.upsert("messages", batch.messages, ifAbsent),
   ]);
   return rejected.flat();
-}
-
-export async function archiveMessages(
-  store: ArchiveStore,
-  messages: ArchivedMessage[],
-): Promise<UpsertRejection[]> {
-  const exported = messages.filter(({ source }) => source === "telegram_export");
-  const live = messages.filter(({ source }) => source !== "telegram_export");
-  return [
-    ...(await writeBatch(store, archiveBatch(live), false)),
-    ...(await writeBatch(store, archiveBatch(exported), true)),
-  ];
 }

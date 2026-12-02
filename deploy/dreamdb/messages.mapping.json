@@ -11,19 +11,7 @@
     "text": { "type": "string", "text": {} },
     "reply_to_message_id": { "type": "long" },
     "media_group_id": { "type": "string" },
-    "forward_origin": {
-      "type": "object",
-      "fields": {
-        "type": { "type": "string" },
-        "date": { "type": "date" },
-        "sender_user_id": { "type": "long" },
-        "sender_user_name": { "type": "string", "text": {} },
-        "sender_chat_id": { "type": "long" },
-        "chat_id": { "type": "long" },
-        "message_id": { "type": "long" },
-        "author_signature": { "type": "string" }
-      }
-    },
+    "forward_origin": { "type": "string" },
     "media": {
       "type": "array",
       "items": {

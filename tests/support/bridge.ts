@@ -11,7 +11,7 @@ import type {
   EventClientMessage,
 } from "../../src/shared/protocol.ts";
 import type { TelegramCallbackQuery } from "../../src/shared/types.ts";
-import { FakeDreamdb, fakeDreamdbKey } from "./fake-dreamdb.ts";
+import { FakeDreamdb, fakeDreamdbWriteKey } from "./fake-dreamdb.ts";
 import { FakeTelegram, fakeBotToken } from "./fake-telegram.ts";
 
 export const bridgeToken = "bridge-test-token";
@@ -65,7 +65,7 @@ export type TestBridgeOptions = {
 export class TestBridge {
   readonly directory = mkdtempSync(join(tmpdir(), "loylex-bridge-"));
   readonly telegram = new FakeTelegram();
-  readonly dreamdb = new FakeDreamdb();
+  readonly dreamdb = new FakeDreamdb().withCollections();
   readonly supervisor = new FakeSupervisor();
   readonly config: BridgeConfig;
   running: RunningBridge | null = null;
@@ -80,7 +80,7 @@ export class TestBridge {
       listenHost: "127.0.0.1",
       listenPort: 0,
       pollTimeoutSeconds: 1,
-      dreamdb: { url: this.dreamdb.url, writeKey: fakeDreamdbKey },
+      dreamdb: { syncUrl: this.dreamdb.url, key: fakeDreamdbWriteKey },
       github: {
         appId: "4242",
         privateKeyPem: githubKeys.privateKey,
@@ -92,6 +92,7 @@ export class TestBridge {
         routerOfflineMs: 60_000,
         replayedAfterMs: 60_000,
         statusEditIntervalMs: 100,
+        archiveWindowMs: 50,
         ...options.timings,
       },
     };

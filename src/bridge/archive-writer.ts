@@ -2,7 +2,7 @@ import { eventMessages } from "./archive-documents.ts";
 import { type ArchiveStore, archiveMessages } from "./dreamdb.ts";
 import type { EventLog } from "./event-log.ts";
 
-const batchSize = 200;
+const windowEvents = 500;
 const firstRetryMs = 500;
 const lastRetryMs = 60_000;
 
@@ -19,6 +19,7 @@ export class ArchiveWriter {
   constructor(
     private readonly log: EventLog,
     private readonly store: ArchiveStore,
+    private readonly windowMs: number,
   ) {
     log.onAppend(() => {
       if (this.#idle) this.#resume();
@@ -32,11 +33,14 @@ export class ArchiveWriter {
     return this.done;
   }
 
-  #wait(idle: boolean, milliseconds: number | null): Promise<void> {
-    this.#idle = idle;
+  #wait(milliseconds: number | null): Promise<void> {
+    this.#idle = milliseconds === null;
     return new Promise<void>((resolve) => {
-      this.#resume = resolve;
-      if (milliseconds !== null) setTimeout(resolve, milliseconds);
+      const timer = milliseconds === null ? undefined : setTimeout(resolve, milliseconds);
+      this.#resume = () => {
+        clearTimeout(timer);
+        resolve();
+      };
     }).finally(() => {
       this.#idle = false;
     });
@@ -44,17 +48,31 @@ export class ArchiveWriter {
 
   async #run(): Promise<void> {
     let retryMs = firstRetryMs;
+    let backlog = false;
     while (!this.#stopped) {
-      const events = this.log.after(this.log.cursor("archive"), batchSize);
+      if (!backlog) {
+        if (this.log.after(this.log.cursor("archive"), 1).length === 0) {
+          await this.#wait(null);
+          continue;
+        }
+        await this.#wait(this.windowMs);
+        if (this.#stopped) return;
+      }
+      const events = this.log.after(this.log.cursor("archive"), windowEvents);
       const last = events.at(-1);
       if (last === undefined) {
-        await this.#wait(true, null);
+        backlog = false;
         continue;
       }
       try {
-        for (const rejection of await archiveMessages(this.store, events.flatMap(eventMessages)))
+        for (const rejection of await archiveMessages(
+          this.store,
+          events.flatMap(eventMessages),
+          false,
+        ))
           report("warn", "document_rejected", rejection);
         this.log.advance("archive", last.seq);
+        backlog = events.length === windowEvents;
         retryMs = firstRetryMs;
       } catch (error) {
         report("error", "write_failed", {
@@ -62,8 +80,9 @@ export class ArchiveWriter {
           retryMs,
           message: error instanceof Error ? error.message : String(error),
         });
-        await this.#wait(false, retryMs);
+        await this.#wait(retryMs);
         retryMs = Math.min(retryMs * 2, lastRetryMs);
+        backlog = true;
       }
     }
   }

@@ -21,7 +21,7 @@ const chatId = values["chat-id"] ? Number(values["chat-id"]) : exported.id;
 if (!chatId || !Number.isSafeInteger(chatId)) {
   throw new Error("Telegram chat ID is missing; pass --chat-id");
 }
-const dreamdb = new Dreamdb(loadDreamdbConfig(), new Metrics());
+const dreamdb = new Dreamdb(loadDreamdbConfig("DREAMDB_WRITE_KEY_FILE"), new Metrics());
 const messages = telegramExportMessages(exported, chatId).map((message) => ({
   message,
   source: "telegram_export" as const,
@@ -31,6 +31,7 @@ for (let start = 0; start < messages.length; start += batchSize) {
   for (const rejection of await archiveMessages(
     dreamdb,
     messages.slice(start, start + batchSize),
+    true,
   )) {
     rejected += 1;
     console.error(JSON.stringify(rejection));

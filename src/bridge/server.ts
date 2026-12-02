@@ -51,7 +51,11 @@ export async function startBridge(
     config.timings.statusEditIntervalMs,
   );
   const safeMode = new SafeMode(stream, log, telegram, supervisor, config.timings.routerOfflineMs);
-  const archive = new ArchiveWriter(log, new Dreamdb(config.dreamdb, metrics));
+  const archive = new ArchiveWriter(
+    log,
+    new Dreamdb(config.dreamdb, metrics),
+    config.timings.archiveWindowMs,
+  );
   const github = new GitHubApp(config.github);
   const pruner = setInterval(() => log.prune(Date.now()), pruneIntervalMs);
 

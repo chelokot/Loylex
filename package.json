@@ -9,6 +9,7 @@
     "bridge": "bun src/bridge/main.ts",
     "import": "bun src/bridge/import.ts",
     "lint": "biome check .",
+    "migrate-archive": "bun src/bridge/migrate-archive.ts",
     "prepare": "git config core.hooksPath .githooks",
     "typecheck": "tsc --noEmit",
     "worker": "bun src/agent/main.ts"

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
-export type DreamdbConfig = { url: string; writeKey: string };
+export type DreamdbConfig = { syncUrl: string; key: string };
+
+export type DreamdbKeyFile = "DREAMDB_WRITE_KEY_FILE" | "DREAMDB_READ_KEY_FILE";
 
 export type GitHubAppConfig = {
   appId: string;
@@ -14,6 +16,7 @@ export type BridgeTimings = {
   routerOfflineMs: number;
   replayedAfterMs: number;
   statusEditIntervalMs: number;
+  archiveWindowMs: number;
 };
 
 export type BridgeConfig = {
@@ -58,8 +61,8 @@ export function legacyDatabasePath(): string {
   return process.env.LOYLEX_LEGACY_DATABASE_PATH ?? "/legacy/loylex.sqlite";
 }
 
-export function loadDreamdbConfig(): DreamdbConfig {
-  return { url: required("DREAMDB_URL"), writeKey: secretFile("DREAMDB_WRITE_KEY_FILE") };
+export function loadDreamdbConfig(keyFile: DreamdbKeyFile): DreamdbConfig {
+  return { syncUrl: required("DREAMDB_SYNC_URL"), key: secretFile(keyFile) };
 }
 
 export function loadBridgeConfig(): BridgeConfig {
@@ -72,7 +75,7 @@ export function loadBridgeConfig(): BridgeConfig {
     listenHost: process.env.LOYLEX_LISTEN_HOST ?? "0.0.0.0",
     listenPort: integer("LOYLEX_LISTEN_PORT", 8787),
     pollTimeoutSeconds: integer("LOYLEX_POLL_TIMEOUT_SECONDS", 45),
-    dreamdb: loadDreamdbConfig(),
+    dreamdb: loadDreamdbConfig("DREAMDB_WRITE_KEY_FILE"),
     github: {
       appId: required("LOYLEX_GITHUB_APP_ID"),
       privateKeyPem: secretFile("LOYLEX_GITHUB_APP_KEY_FILE"),
@@ -80,6 +83,11 @@ export function loadBridgeConfig(): BridgeConfig {
       apiUrl: "https://api.github.com",
       gitUrl: "https://github.com",
     },
-    timings: { routerOfflineMs: 60_000, replayedAfterMs: 60_000, statusEditIntervalMs: 1_500 },
+    timings: {
+      routerOfflineMs: 60_000,
+      replayedAfterMs: 60_000,
+      statusEditIntervalMs: 1_500,
+      archiveWindowMs: 2_000,
+    },
   };
 }

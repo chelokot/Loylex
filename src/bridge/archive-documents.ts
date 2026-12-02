@@ -1,11 +1,5 @@
 import { messageText } from "../shared/message-text.ts";
-import type {
-  JsonValue,
-  TelegramChat,
-  TelegramMessage,
-  TelegramMessageOrigin,
-  TelegramUser,
-} from "../shared/types.ts";
+import type { JsonValue, TelegramChat, TelegramMessage, TelegramUser } from "../shared/types.ts";
 import type { LoggedEvent } from "./event-log.ts";
 
 export type ArchiveSource = "bot_api" | "telegram_export" | "sent";
@@ -21,17 +15,6 @@ type MediaDocument = {
   file_size: number | null;
 };
 
-type ForwardOriginDocument = {
-  type: TelegramMessageOrigin["type"];
-  date: number;
-  sender_user_id: number | null;
-  sender_user_name: string | null;
-  sender_chat_id: number | null;
-  chat_id: number | null;
-  message_id: number | null;
-  author_signature: string | null;
-};
-
 export type MessageDocument = {
   id: string;
   chat_id: number;
@@ -44,7 +27,7 @@ export type MessageDocument = {
   text: string | null;
   reply_to_message_id: number | null;
   media_group_id: string | null;
-  forward_origin: ForwardOriginDocument | null;
+  forward_origin: string | null;
   media: MediaDocument[];
   source: ArchiveSource;
   raw: string;
@@ -120,22 +103,6 @@ function mediaDocument(kind: string, value: JsonValue | undefined): MediaDocumen
   ];
 }
 
-function forwardOrigin(origin: TelegramMessageOrigin): ForwardOriginDocument {
-  return {
-    type: origin.type,
-    date: origin.date * 1_000,
-    sender_user_id: origin.type === "user" ? origin.sender_user.id : null,
-    sender_user_name: origin.type === "hidden_user" ? origin.sender_user_name : null,
-    sender_chat_id: origin.type === "chat" ? origin.sender_chat.id : null,
-    chat_id: origin.type === "channel" ? origin.chat.id : null,
-    message_id: origin.type === "channel" ? origin.message_id : null,
-    author_signature:
-      origin.type === "chat" || origin.type === "channel"
-        ? (origin.author_signature ?? null)
-        : null,
-  };
-}
-
 function messageDocument({ message, source }: ArchivedMessage): MessageDocument {
   return {
     id: `${message.chat.id}:${message.message_id}`,
@@ -149,7 +116,7 @@ function messageDocument({ message, source }: ArchivedMessage): MessageDocument 
     text: messageText(message) || null,
     reply_to_message_id: message.reply_to_message?.message_id ?? null,
     media_group_id: message.media_group_id ?? null,
-    forward_origin: message.forward_origin ? forwardOrigin(message.forward_origin) : null,
+    forward_origin: message.forward_origin ? JSON.stringify(message.forward_origin) : null,
     media: mediaKinds.flatMap((kind) =>
       mediaDocument(kind, message[kind] as JsonValue | undefined),
     ),
