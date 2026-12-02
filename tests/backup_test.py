@@ -11,6 +11,8 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).parents[1] / "deploy/scripts/loylex-backup"
 SIZED_PODMAN = """case "$3" in
   loylex-gateway-data) printf '%0100d' 0 ;;
+  loylex-bridge-data) printf '%020d' 0 ;;
+  loylex-dreamdb) printf '%0300d' 0 ;;
   loylex-agent-home|loylex-workspace) cat "$HOME/fixtures/$3.tar" ;;
   loylex-memory) printf '%04d' 0 ;;
 esac"""
@@ -89,7 +91,7 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(expired.exists())
         destination = self.home / "backups/loylex/20260921T070000Z"
-        self.assertEqual(len(list(destination.glob("*.tar.zst"))), 4)
+        self.assertEqual(len(list(destination.glob("*.tar.zst"))), 6)
 
     def test_removes_incomplete_backup_after_export_failure(self) -> None:
         self.prepare_commands("exit 1")
@@ -114,10 +116,12 @@ class BackupTest(unittest.TestCase):
             [
                 "volume\tbytes",
                 "loylex-gateway-data\t100",
+                "loylex-bridge-data\t20",
+                "loylex-dreamdb\t300",
                 "loylex-agent-home\t10240",
                 "loylex-memory\t4",
                 "loylex-workspace\t10240",
-                "total\t20584",
+                "total\t20904",
             ],
         )
         self.assertEqual(manifest.stat().st_mode & 0o777, 0o644)
@@ -157,7 +161,8 @@ class BackupTest(unittest.TestCase):
         ):
             with tarfile.open(destination / f"{volume}.tar.zst") as archive:
                 self.assertEqual(sorted(m.name for m in archive), expected)
-        self.assertEqual((destination / "loylex-gateway-data.tar.zst").read_text(), "archive")
+        for volume in ("loylex-gateway-data", "loylex-bridge-data", "loylex-dreamdb"):
+            self.assertEqual((destination / f"{volume}.tar.zst").read_text(), "archive")
 
     def test_prunes_manifests_older_than_thirty_days(self) -> None:
         manifests = self.home / "backups/loylex-manifests"

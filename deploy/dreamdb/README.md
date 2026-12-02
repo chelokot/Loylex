@@ -51,7 +51,13 @@ A collection cannot be created empty, so the collections are built from the v1 a
    legacy `updates` table is empty), create it from a one-line `posts.jsonl` seed document,
    then remove it with `dreamdb collection --catalog /var/lib/dreamdb/catalog --name <c> delete --id <seed id>`.
 3. Write `/var/lib/dreamdb/auth.json` as `{"master_key": {"sha256": "<hex digest of the master key>"}}`
-   and start `dreamdb-sync` and `dreamdb-search` (pm3 project `loylex-dreamdb`).
+   and start `dreamdb-sync` and `dreamdb-search`. `install-host.sh` registers the pm3 project
+   `loylex-dreamdb` but leaves it disabled, because the servers crash-loop without the catalog
+   and `auth.json`; enable it once, as `loylex`:
+
+   ```bash
+   pm3 enable loylex-dreamdb --now
+   ```
 4. With the master key, create the two keys once and store them as the podman secrets
    `loylex-dreamdb-write-key` and `loylex-dreamdb-read-key`:
 

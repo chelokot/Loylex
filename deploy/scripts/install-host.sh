@@ -355,12 +355,12 @@ for container in \
     as_loylex podman rm -f "$container"
   fi
 done
-for secret in loylex-gateway-supervisor-token loylex-gateway-supervisor-ca; do
+for secret in loylex-gateway-supervisor-token loylex-gateway-supervisor-ca loylex-supervisor-token; do
   if as_loylex podman secret inspect "$secret" >/dev/null 2>&1; then
     as_loylex podman secret rm "$secret"
   fi
 done
-rm -rf /home/loylex/.local/state/loylex-approvals
+rm -rf /home/loylex/.local/state/loylex-approvals /home/loylex/.config/loylex/supervisor-token
 
 jq -n --arg slot "$active_slot" --arg sha "$deployed_sha" \
   '{activeAgentSlot: $slot, deployedSha: $sha}' >"$state_file"
@@ -395,23 +395,11 @@ if ! as_loylex podman secret inspect loylex-bridge-supervisor-ca >/dev/null 2>&1
   as_loylex podman secret create loylex-bridge-supervisor-ca - <"$bridge_certificate_file"
 fi
 
-supervisor_token_file=/home/loylex/.config/loylex/supervisor-token
-if [[ ! -f "$supervisor_token_file" ]]; then
-  umask 077
-  head -c 48 /dev/urandom | base64 -w 0 >"$supervisor_token_file"
-  printf '\n' >>"$supervisor_token_file"
-fi
-chown loylex:loylex "$supervisor_token_file"
-chmod 0600 "$supervisor_token_file"
-
 if ! as_loylex podman secret inspect loylex-telegram-token >/dev/null 2>&1; then
   as_loylex podman secret create loylex-telegram-token - <"$telegram_token_file"
 fi
 if ! as_loylex podman secret inspect loylex-bridge-token >/dev/null 2>&1; then
   as_loylex podman secret create loylex-bridge-token - <"$bridge_token_file"
-fi
-if ! as_loylex podman secret inspect loylex-supervisor-token >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-supervisor-token - <"$supervisor_token_file"
 fi
 if ! as_loylex podman secret inspect loylex-openai-api-key >/dev/null 2>&1; then
   as_loylex podman secret create loylex-openai-api-key - <"$openai_api_key_file"
@@ -436,6 +424,7 @@ if ! as_loylex podman network exists loylex; then
 fi
 
 register_pm3_project loylex-bridge --profile bridge
+register_pm3_project loylex-dreamdb --profile dreamdb
 # podman-compose ignores memswap_limit, so the worker swap cap is passed to
 # every container it creates for the worker projects.
 register_pm3_project loylex-worker-blue --profile blue --podman-run-args=--memory-swap=13g

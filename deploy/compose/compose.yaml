@@ -168,7 +168,6 @@ services:
       - warp-state-blue:/var/lib/cloudflare-warp:z,U
     secrets:
       - loylex-bridge-token
-      - loylex-supervisor-token
       - source: loylex-openai-api-key
         uid: "1000"
         gid: "1000"
@@ -185,8 +184,6 @@ services:
     environment:
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
       LOYLEX_BRIDGE_URL: http://loylex-bridge:8787
-      LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
-      LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
       DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
       DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
@@ -232,7 +229,6 @@ services:
       - warp-state-green:/var/lib/cloudflare-warp:z,U
     secrets:
       - loylex-bridge-token
-      - loylex-supervisor-token
       - source: loylex-openai-api-key
         uid: "1000"
         gid: "1000"
@@ -249,8 +245,6 @@ services:
     environment:
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
       LOYLEX_BRIDGE_URL: http://loylex-bridge:8787
-      LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
-      LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
       DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
       DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
@@ -316,8 +310,6 @@ secrets:
   loylex-telegram-token:
     external: true
   loylex-bridge-token:
-    external: true
-  loylex-supervisor-token:
     external: true
   loylex-bridge-supervisor-token:
     external: true
