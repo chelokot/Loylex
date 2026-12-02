@@ -1,10 +1,30 @@
 import { messageText } from "../shared/message-text.ts";
-import type { JsonValue, TelegramChat, TelegramMessage, TelegramUser } from "../shared/types.ts";
-import type { LoggedEvent } from "./event-log.ts";
+import type {
+  JsonValue,
+  TelegramChat,
+  TelegramMessage,
+  TelegramUpdate,
+  TelegramUser,
+} from "../shared/types.ts";
+import type { EventBody, LoggedEvent } from "./event-log.ts";
 
 export type ArchiveSource = "bot_api" | "telegram_export" | "sent";
 
-export type ArchivedMessage = { message: TelegramMessage; source: ArchiveSource };
+export type ArchivedMessage = { message: TelegramMessage; source: ArchiveSource; edit: boolean };
+
+export type EventDocument = {
+  id: string;
+  seq: number | null;
+  at: number;
+  kind: EventBody["kind"];
+  update_type: string | null;
+  chat_id: number | null;
+  message_id: number | null;
+  from_user_id: number | null;
+  reply_to_message_id: number | null;
+  text: string | null;
+  raw: string;
+};
 
 type MediaDocument = {
   kind: string;
@@ -30,6 +50,7 @@ export type MessageDocument = {
   forward_origin: string | null;
   media: MediaDocument[];
   source: ArchiveSource;
+  edit_count: number;
   raw: string;
 };
 
@@ -48,11 +69,13 @@ export type ChatDocument = {
   username: string | null;
 };
 
-export type ArchiveBatch = {
+export type ArchiveViews = {
   messages: MessageDocument[];
   users: UserDocument[];
   chats: ChatDocument[];
 };
+
+export type ArchiveBatch = ArchiveViews & { events: EventDocument[] };
 
 const mediaKinds = [
   "photo",
@@ -65,12 +88,20 @@ const mediaKinds = [
   "voice",
 ] as const;
 
-function text(value: JsonValue | undefined): string | null {
+function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function count(value: JsonValue | undefined): number | null {
+function count(value: unknown): number | null {
   return typeof value === "number" ? value : null;
+}
+
+function fields(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function valueAt(value: unknown, ...path: string[]): unknown {
+  return path.reduce((current, key) => fields(current)[key], value);
 }
 
 function mediaDocument(kind: string, value: JsonValue | undefined): MediaDocument[] {
@@ -103,9 +134,13 @@ function mediaDocument(kind: string, value: JsonValue | undefined): MediaDocumen
   ];
 }
 
-function messageDocument({ message, source }: ArchivedMessage): MessageDocument {
+export function messageDocumentId(message: TelegramMessage): string {
+  return `${message.chat.id}:${message.message_id}`;
+}
+
+function messageDocument({ message, source }: ArchivedMessage, editCount: number): MessageDocument {
   return {
-    id: `${message.chat.id}:${message.message_id}`,
+    id: messageDocumentId(message),
     chat_id: message.chat.id,
     message_id: message.message_id,
     message_thread_id: message.message_thread_id ?? null,
@@ -121,8 +156,67 @@ function messageDocument({ message, source }: ArchivedMessage): MessageDocument 
       mediaDocument(kind, message[kind] as JsonValue | undefined),
     ),
     source,
+    edit_count: editCount,
     raw: JSON.stringify(message),
   };
+}
+
+type EventSubject = Pick<
+  EventDocument,
+  "chat_id" | "message_id" | "from_user_id" | "reply_to_message_id" | "text"
+>;
+
+function subject(value: unknown): EventSubject {
+  return {
+    chat_id: count(valueAt(value, "chat", "id")) ?? count(valueAt(value, "message", "chat", "id")),
+    message_id:
+      count(valueAt(value, "message_id")) ?? count(valueAt(value, "message", "message_id")),
+    from_user_id: count(valueAt(value, "from", "id")) ?? count(valueAt(value, "user", "id")),
+    reply_to_message_id: count(valueAt(value, "reply_to_message", "message_id")),
+    text: messageText(fields(value)) || text(valueAt(value, "data")),
+  };
+}
+
+function eventSubject(event: EventBody, updateType: string | null): EventSubject {
+  if (event.kind === "sent") return subject(event.payload);
+  if (event.kind === "update")
+    return subject(updateType === null ? null : event.payload[updateType]);
+  const notice = event.payload;
+  return notice.notice === "status_expired"
+    ? { ...subject(null), chat_id: notice.chatId, message_id: notice.messageId }
+    : subject(null);
+}
+
+function eventDocument(
+  id: string,
+  seq: number | null,
+  at: number,
+  event: EventBody,
+): EventDocument {
+  const updateType =
+    event.kind === "update"
+      ? (Object.keys(event.payload).find((key) => key !== "update_id") ?? null)
+      : null;
+  return {
+    id,
+    seq,
+    at,
+    kind: event.kind,
+    update_type: updateType,
+    ...eventSubject(event, updateType),
+    raw: JSON.stringify(event.payload),
+  };
+}
+
+export function loggedEventDocument(event: LoggedEvent): EventDocument {
+  return eventDocument(String(event.seq), event.seq, event.createdAt, event);
+}
+
+export function legacyEventDocument(update: TelegramUpdate, receivedAt: number): EventDocument {
+  return eventDocument(`legacy-${update.update_id}`, null, receivedAt, {
+    kind: "update",
+    payload: update,
+  });
 }
 
 function userDocument(user: TelegramUser): UserDocument {
@@ -144,12 +238,22 @@ function chatDocument(chat: TelegramChat): ChatDocument {
   };
 }
 
-export function archiveBatch(messages: ArchivedMessage[]): ArchiveBatch {
+export function archiveViews(
+  messages: ArchivedMessage[],
+  editsBefore: (id: string) => number,
+): ArchiveViews {
   const byId = <T extends { id: string }>(documents: T[]): T[] => [
     ...new Map(documents.map((document) => [document.id, document])).values(),
   ];
+  const edits = new Map<string, number>();
+  const editCount = ({ message, edit }: ArchivedMessage): number => {
+    const id = messageDocumentId(message);
+    const counted = (edits.get(id) ?? editsBefore(id)) + (edit ? 1 : 0);
+    edits.set(id, counted);
+    return counted;
+  };
   return {
-    messages: byId(messages.map(messageDocument)),
+    messages: byId(messages.map((archived) => messageDocument(archived, editCount(archived)))),
     users: byId(
       messages.flatMap(({ message }) => (message.from ? [userDocument(message.from)] : [])),
     ),
@@ -162,17 +266,23 @@ export function archiveBatch(messages: ArchivedMessage[]): ArchiveBatch {
   };
 }
 
-export function eventMessages(event: LoggedEvent): ArchivedMessage[] {
-  if (event.kind === "sent") return [{ message: event.payload, source: "sent" }];
+export function eventMessages(event: EventBody): ArchivedMessage[] {
+  if (event.kind === "sent")
+    return [
+      { message: event.payload, source: "sent", edit: event.payload.edit_date !== undefined },
+    ];
   if (event.kind === "bridge") return [];
   const update = event.payload;
+  const received = (message: TelegramMessage | undefined, edit: boolean): ArchivedMessage[] =>
+    message === undefined ? [] : [{ message, source: "bot_api", edit }];
   const callbackMessage = update.callback_query?.message;
   return [
-    ...[update.message, update.edited_message, update.channel_post, update.edited_channel_post]
-      .filter((message) => message !== undefined)
-      .map((message) => ({ message, source: "bot_api" as const })),
+    ...received(update.message, false),
+    ...received(update.channel_post, false),
+    ...received(update.edited_message, true),
+    ...received(update.edited_channel_post, true),
     ...(callbackMessage && callbackMessage.date !== 0
-      ? [{ message: callbackMessage, source: "sent" as const }]
+      ? [{ message: callbackMessage, source: "sent" as const, edit: false }]
       : []),
   ];
 }

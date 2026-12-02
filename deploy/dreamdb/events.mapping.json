@@ -1,0 +1,15 @@
+{
+  "id": "id",
+  "fields": {
+    "seq": { "type": "long" },
+    "at": { "type": "date" },
+    "kind": { "type": "string" },
+    "update_type": { "type": "string" },
+    "chat_id": { "type": "long" },
+    "message_id": { "type": "long" },
+    "from_user_id": { "type": "long" },
+    "reply_to_message_id": { "type": "long" },
+    "text": { "type": "string", "text": {} },
+    "raw": { "type": "string" }
+  }
+}

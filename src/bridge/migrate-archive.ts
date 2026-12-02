@@ -2,12 +2,15 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { TelegramMessage } from "../shared/types.ts";
+import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
 import {
   type ArchiveBatch,
   type ArchivedMessage,
   type ArchiveSource,
-  archiveBatch,
+  archiveViews,
+  eventMessages,
+  legacyEventDocument,
+  messageDocumentId,
 } from "./archive-documents.ts";
 import { legacyDatabasePath, loadDreamdbConfig } from "./config.ts";
 import { Dreamdb } from "./dreamdb.ts";
@@ -24,23 +27,44 @@ function* legacyMessages(legacy: Database): Generator<ArchivedMessage> {
       "SELECT raw_json, source FROM messages ORDER BY date, chat_id, message_id",
     )
     .iterate())
-    yield { message: JSON.parse(row.raw_json) as TelegramMessage, source: row.source };
+    yield { message: JSON.parse(row.raw_json) as TelegramMessage, source: row.source, edit: false };
+}
+
+function* legacyUpdates(legacy: Database): Generator<[TelegramUpdate, number]> {
+  for (const row of legacy
+    .query<{ raw_json: string; received_at: number }, []>(
+      "SELECT raw_json, received_at FROM updates ORDER BY update_id",
+    )
+    .iterate())
+    yield [JSON.parse(row.raw_json) as TelegramUpdate, row.received_at];
 }
 
 async function writeSources(legacy: Database, directory: string): Promise<void> {
-  const collections = ["messages", "users", "chats"] as const;
+  const collections = ["events", "messages", "users", "chats"] as const;
   const sinks = Object.fromEntries(
     collections.map((collection) => {
       mkdirSync(join(directory, collection), { recursive: true });
       return [collection, Bun.file(join(directory, collection, "posts.jsonl")).writer()];
     }),
   ) as Record<keyof ArchiveBatch, Bun.FileSink>;
+  const edits = new Map<string, number>();
+  let events = 0;
+  for (const [update, receivedAt] of legacyUpdates(legacy)) {
+    sinks.events.write(`${JSON.stringify(legacyEventDocument(update, receivedAt))}\n`);
+    events += 1;
+    for (const { message } of eventMessages({ kind: "update", payload: update }).filter(
+      ({ edit }) => edit,
+    )) {
+      const id = messageDocumentId(message);
+      edits.set(id, (edits.get(id) ?? 0) + 1);
+    }
+  }
   const users = new Map<string, ArchiveBatch["users"][number]>();
   const chats = new Map<string, ArchiveBatch["chats"][number]>();
   let messages = 0;
   let batch: ArchivedMessage[] = [];
   const flush = () => {
-    const documents = archiveBatch(batch);
+    const documents = archiveViews(batch, (id) => edits.get(id) ?? 0);
     for (const message of documents.messages) sinks.messages.write(`${JSON.stringify(message)}\n`);
     for (const user of documents.users) users.set(user.id, user);
     for (const chat of documents.chats) chats.set(chat.id, chat);
@@ -55,12 +79,19 @@ async function writeSources(legacy: Database, directory: string): Promise<void> 
   for (const user of users.values()) sinks.users.write(`${JSON.stringify(user)}\n`);
   for (const chat of chats.values()) sinks.chats.write(`${JSON.stringify(chat)}\n`);
   await Promise.all(collections.map((collection) => sinks[collection].end()));
-  console.log(JSON.stringify({ messages, users: users.size, chats: chats.size }));
+  console.log(JSON.stringify({ events, messages, users: users.size, chats: chats.size }));
 }
 
 async function compare(legacy: Database): Promise<boolean> {
   const dreamdb = new Dreamdb(loadDreamdbConfig("DREAMDB_READ_KEY_FILE"), new Metrics());
   const archived = await dreamdb.countsBy("messages", "chat_id");
+  const archivedEvents = await dreamdb.countWithout("events", "seq");
+  const events = {
+    legacy:
+      legacy.query<{ count: number }, []>("SELECT count(*) AS count FROM updates").get()?.count ??
+      0,
+    dreamdb: archivedEvents.count,
+  };
   const chats = legacy
     .query<{ chat_id: number; count: number }, []>(
       "SELECT chat_id, count(*) AS count FROM messages GROUP BY chat_id ORDER BY chat_id",
@@ -73,8 +104,9 @@ async function compare(legacy: Database): Promise<boolean> {
     }));
   for (const chat of chats) console.log(JSON.stringify(chat));
   const incomplete = chats.filter((chat) => chat.dreamdb < chat.legacy).length;
-  console.log(JSON.stringify({ exact: archived.exact, chats: chats.length, incomplete }));
-  return incomplete === 0 && archived.exact;
+  const exact = archived.exact && archivedEvents.exact;
+  console.log(JSON.stringify({ exact, chats: chats.length, incomplete, events }));
+  return incomplete === 0 && events.dreamdb >= events.legacy && exact;
 }
 
 const { values, positionals } = parseArgs({

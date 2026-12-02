@@ -13,6 +13,14 @@ type Document = Record<string, unknown>;
 
 type UpsertResult = { id: unknown; outcome: string; reason?: string; error?: string };
 
+type Filter = { not: Filter } | { exists: { field: string } };
+
+function matches(document: Document, filter: Filter): boolean {
+  return "not" in filter
+    ? !matches(document, filter.not)
+    : document[filter.exists.field] !== undefined;
+}
+
 const mappingDirectory = join(import.meta.dir, "../../deploy/dreamdb");
 
 export const fakeDreamdbWriteKey = "fake-dreamdb-write-key";
@@ -66,7 +74,8 @@ export class FakeDreamdb {
   readonly #collections = new Map<string, Map<string, Document>>();
   readonly #mappings = new Map<string, Mapping>();
   readonly #server: ReturnType<typeof Bun.serve>;
-  readonly upserts: Array<{ collection: string; ids: string[] }> = [];
+  readonly upserts: Array<{ collection: string; ids: string[]; ifAbsent: boolean }> = [];
+  readonly failuresAfterWrite = new Map<string, number>();
   failures = 0;
   latencyMs = 0;
 
@@ -152,6 +161,7 @@ export class FakeDreamdb {
     this.upserts.push({
       collection,
       ids: upserted.map((document) => String(document[mapping.id])),
+      ifAbsent: body.if_absent === true,
     });
     const seen = new Set<unknown>();
     const results = upserted.map((document): UpsertResult => {
@@ -168,23 +178,35 @@ export class FakeDreamdb {
       documents.set(id, merged(existing, document));
       return { id, outcome: existing ? "replaced" : "inserted" };
     });
+    const failuresAfterWrite = this.failuresAfterWrite.get(collection) ?? 0;
+    if (failuresAfterWrite > 0) {
+      this.failuresAfterWrite.set(collection, failuresAfterWrite - 1);
+      return Response.json({ error: { code: "INTERNAL" } }, { status: 500 });
+    }
     return Response.json({ revision: this.upserts.length, results });
   }
 
   #aggregate(documents: Map<string, Document>, body: Record<string, unknown>): Response {
-    const terms = (body.aggs as { counts: { terms: { field: string } } }).counts.terms;
-    const counts = new Map<unknown, number>();
-    for (const document of documents.values())
-      counts.set(document[terms.field], (counts.get(document[terms.field]) ?? 0) + 1);
+    const { filter, aggs } = body as {
+      filter?: Filter;
+      aggs: Record<string, { terms: { field: string } }>;
+    };
+    const matched = [...documents.values()].filter(
+      (document) => filter === undefined || matches(document, filter),
+    );
+    const aggregations = Object.fromEntries(
+      Object.entries(aggs).map(([name, { terms }]) => {
+        const counts = new Map<unknown, number>();
+        for (const document of matched)
+          counts.set(document[terms.field], (counts.get(document[terms.field]) ?? 0) + 1);
+        return [name, { buckets: [...counts].map(([key, count]) => ({ key, doc_count: count })) }];
+      }),
+    );
     return Response.json({
       revision: this.upserts.length,
       exact: true,
-      doc_count: documents.size,
-      aggregations: {
-        counts: {
-          buckets: [...counts].map(([key, count]) => ({ key, doc_count: count })),
-        },
-      },
+      doc_count: matched.length,
+      aggregations,
     });
   }
 }

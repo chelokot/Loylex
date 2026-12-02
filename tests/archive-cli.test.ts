@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TelegramExport } from "../src/shared/telegram-export.ts";
-import type { TelegramMessage } from "../src/shared/types.ts";
+import type { TelegramMessage, TelegramUpdate } from "../src/shared/types.ts";
 import { FakeDreamdb, fakeDreamdbReadKey, fakeDreamdbWriteKey } from "./support/fake-dreamdb.ts";
 
 let directory: string;
@@ -48,16 +48,31 @@ async function run(script: string, ...args: string[]): Promise<{ code: number; l
   };
 }
 
-function legacyArchive(messages: Array<{ message: TelegramMessage; source: string }>): string {
+function legacyArchive(
+  messages: Array<{ message: TelegramMessage; source: string }>,
+  updates: TelegramUpdate[] = [],
+): string {
   const path = join(directory, "legacy.sqlite");
   const legacy = new Database(path, { create: true });
   legacy.exec(`CREATE TABLE IF NOT EXISTS messages (
     chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, date INTEGER NOT NULL,
     raw_json TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))`);
+  legacy.exec(`CREATE TABLE IF NOT EXISTS updates (
+    update_id INTEGER PRIMARY KEY, event_type TEXT NOT NULL,
+    received_at INTEGER NOT NULL, raw_json TEXT NOT NULL)`);
   for (const { message, source } of messages)
     legacy
       .query("INSERT INTO messages VALUES (?, ?, ?, ?, ?)")
       .run(message.chat.id, message.message_id, message.date, JSON.stringify(message), source);
+  for (const update of updates)
+    legacy.query("INSERT INTO updates VALUES (?, ?, ?, ?)").run(
+      update.update_id,
+      Object.keys(update)
+        .filter((key) => key !== "update_id")
+        .join(),
+      update.update_id * 1_000,
+      JSON.stringify(update),
+    );
   legacy.close();
   return path;
 }
@@ -66,52 +81,133 @@ const andrii = { id: 7, is_bot: false, first_name: "Andrii" };
 const group = { id: -100, type: "supergroup" as const, title: "Group" };
 
 test("the legacy archive becomes dreamdb sources whose per-chat counts are compared", async () => {
-  const legacy = legacyArchive([
-    {
-      message: { message_id: 1, date: 1, chat: group, from: andrii, text: "one" },
-      source: "bot_api",
-    },
-    {
-      message: {
-        message_id: 2,
-        date: 3,
-        chat: group,
-        from: { ...andrii, username: "andrii" },
-        document: { file_id: "file", file_name: "notes.txt" },
+  const legacy = legacyArchive(
+    [
+      {
+        message: { message_id: 1, date: 1, chat: group, from: andrii, text: "one" },
+        source: "bot_api",
       },
-      source: "telegram_export",
-    },
-    {
-      message: {
-        message_id: 1,
-        date: 2,
-        chat: { id: 7, type: "private" },
-        from: andrii,
-        text: "dm",
+      {
+        message: {
+          message_id: 2,
+          date: 3,
+          chat: group,
+          from: { ...andrii, username: "andrii" },
+          document: { file_id: "file", file_name: "notes.txt" },
+        },
+        source: "telegram_export",
       },
-      source: "bot_api",
-    },
-  ]);
+      {
+        message: {
+          message_id: 1,
+          date: 2,
+          chat: { id: 7, type: "private" },
+          from: andrii,
+          text: "dm",
+        },
+        source: "bot_api",
+      },
+    ],
+    [
+      { update_id: 10, message: { message_id: 1, date: 1, chat: group, from: andrii, text: "on" } },
+      {
+        update_id: 11,
+        edited_message: {
+          message_id: 1,
+          date: 1,
+          edit_date: 5,
+          chat: group,
+          from: andrii,
+          text: "one",
+        },
+      },
+      {
+        update_id: 12,
+        message_reaction: {
+          chat: group,
+          message_id: 1,
+          user: andrii,
+          date: 6,
+          old_reaction: [],
+          new_reaction: [{ type: "emoji", emoji: "👍" }],
+        },
+      },
+    ],
+  );
   const sources = join(directory, "sources");
   expect(await run("migrate-archive.ts", "sources", sources, "--legacy", legacy)).toEqual({
     code: 0,
-    lines: [{ messages: 3, users: 1, chats: 2 }],
+    lines: [{ events: 3, messages: 3, users: 1, chats: 2 }],
   });
-  for (const collection of ["messages", "users", "chats"])
+  for (const collection of ["events", "messages", "users", "chats"])
     dreamdb.create(collection, join(sources, collection));
   expect(dreamdb.documents("users").get("7")).toMatchObject({ username: "andrii" });
   expect(dreamdb.documents("messages").get("-100:2")).toMatchObject({
     source: "telegram_export",
     media: [{ kind: "document", file_id: "file", file_name: "notes.txt" }],
+    edit_count: 0,
   });
+  expect(dreamdb.documents("messages").get("-100:1")).toMatchObject({
+    text: "one",
+    edit_count: 1,
+  });
+  expect(
+    [...dreamdb.documents("events").values()].map(
+      ({ raw, ...fields }): Record<string, unknown> => ({
+        ...fields,
+        raw: JSON.parse(String(raw)),
+      }),
+    ),
+  ).toEqual([
+    {
+      id: "legacy-10",
+      at: 10_000,
+      kind: "update",
+      update_type: "message",
+      chat_id: -100,
+      message_id: 1,
+      from_user_id: 7,
+      text: "on",
+      raw: { update_id: 10, message: expect.objectContaining({ text: "on" }) },
+    },
+    {
+      id: "legacy-11",
+      at: 11_000,
+      kind: "update",
+      update_type: "edited_message",
+      chat_id: -100,
+      message_id: 1,
+      from_user_id: 7,
+      text: "one",
+      raw: { update_id: 11, edited_message: expect.objectContaining({ text: "one" }) },
+    },
+    {
+      id: "legacy-12",
+      at: 12_000,
+      kind: "update",
+      update_type: "message_reaction",
+      chat_id: -100,
+      message_id: 1,
+      from_user_id: 7,
+      raw: { update_id: 12, message_reaction: expect.objectContaining({ message_id: 1 }) },
+    },
+  ]);
 
+  const counts = [
+    { chatId: -100, legacy: 2, dreamdb: 2 },
+    { chatId: 7, legacy: 1, dreamdb: 1 },
+  ];
   expect(await run("migrate-archive.ts", "compare", "--legacy", legacy)).toEqual({
     code: 0,
-    lines: [
-      { chatId: -100, legacy: 2, dreamdb: 2 },
-      { chatId: 7, legacy: 1, dreamdb: 1 },
-      { exact: true, chats: 2, incomplete: 0 },
-    ],
+    lines: [...counts, { exact: true, chats: 2, incomplete: 0, events: { legacy: 3, dreamdb: 3 } }],
+  });
+  legacyArchive(
+    [],
+    [{ update_id: 13, callback_query: { id: "late", from: andrii, chat_instance: "i" } }],
+  );
+  expect(await run("migrate-archive.ts", "compare", "--legacy", legacy)).toEqual({
+    code: 1,
+    lines: [...counts, { exact: true, chats: 2, incomplete: 0, events: { legacy: 4, dreamdb: 3 } }],
   });
   legacyArchive([
     {
@@ -121,7 +217,12 @@ test("the legacy archive becomes dreamdb sources whose per-chat counts are compa
   ]);
   const late = await run("migrate-archive.ts", "compare", "--legacy", legacy);
   expect(late.code).toBe(1);
-  expect(late.lines.at(-1)).toEqual({ exact: true, chats: 2, incomplete: 1 });
+  expect(late.lines.at(-1)).toEqual({
+    exact: true,
+    chats: 2,
+    incomplete: 1,
+    events: { legacy: 4, dreamdb: 3 },
+  });
 });
 
 test("a Telegram export import never overwrites messages already archived live", async () => {
@@ -148,5 +249,7 @@ test("a Telegram export import never overwrites messages already archived live",
   expect(dreamdb.documents("messages").get("-100:2")).toMatchObject({
     text: "older",
     source: "telegram_export",
+    edit_count: 0,
   });
+  expect(dreamdb.documents("events").size).toBe(0);
 });

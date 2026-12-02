@@ -1,7 +1,15 @@
 # dreamdb
 
-The archive: `messages`, `users` and `chats`, one mapping each in this directory. One image runs
-two servers on the volume `loylex-dreamdb` (catalog at `/var/lib/dreamdb/catalog`):
+The archive: `events`, `messages`, `users` and `chats`, one mapping each in this directory.
+
+- `events` is the immutable log: one document per bridge event (`update`, `sent` or `bridge`), id
+  `<seq>`, never updated. Legacy v1 updates have id `legacy-<update_id>` and no `seq`. `text` holds
+  the message text or caption, or the callback data; `raw` holds the whole payload.
+- `messages`, `users` and `chats` are views of the latest state derived from it. `edit_count` on a
+  message counts the `edited_message`/`edited_channel_post` updates and the edited messages that Bot
+  API calls returned; when it is above 0, the earlier versions are in `events`.
+
+One image runs two servers on the volume `loylex-dreamdb` (catalog at `/var/lib/dreamdb/catalog`):
 
 | Service | Port | Serves | Who calls it |
 | --- | --- | --- | --- |
@@ -18,6 +26,8 @@ The image must be built for x86-64-v2, and the servers need `nofile` 65536.
 - Objects are accepted only as array elements (`media`). `forward_origin` and `raw` are JSON strings.
 - Every upsert request adds a shard that is not merged while the server runs, so the bridge writes
   one upsert per collection per flush window: 2 s, or as soon as 500 events are pending.
+- `events` are written with `"if_absent": true`, so a retried flush never rewrites one. The bridge
+  keeps each message's `edit_count` in its own database and advances it only with the archive cursor.
 
 ## Bootstrap
 
@@ -31,13 +41,14 @@ A collection cannot be created empty, so the collections are built from the v1 a
 
    ```bash
    bun src/bridge/migrate-archive.ts sources <sources> --legacy <legacy loylex.sqlite>
-   for c in messages users chats; do
+   for c in events messages users chats; do
      dreamdb collection --catalog /var/lib/dreamdb/catalog --name $c create \
        --mapping /mappings/$c.mapping.json --source /sources/$c
    done
    ```
 
-   Without a legacy archive, create each collection from a one-line `posts.jsonl` seed document,
+   Without a legacy archive, or for a collection whose source came out empty (`events` when the
+   legacy `updates` table is empty), create it from a one-line `posts.jsonl` seed document,
    then remove it with `dreamdb collection --catalog /var/lib/dreamdb/catalog --name <c> delete --id <seed id>`.
 3. Write `/var/lib/dreamdb/auth.json` as `{"master_key": {"sha256": "<hex digest of the master key>"}}`
    and start `dreamdb-sync` and `dreamdb-search` (pm3 project `loylex-dreamdb`).
@@ -45,11 +56,12 @@ A collection cannot be created empty, so the collections are built from the v1 a
    `loylex-dreamdb-write-key` and `loylex-dreamdb-read-key`:
 
    ```bash
-   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-bridge", "scopes": ["sync.write"], "collections": ["messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
-   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-agent", "scopes": ["sync.read", "search"], "collections": ["messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
+   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-bridge", "scopes": ["sync.write"], "collections": ["events", "messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
+   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-agent", "scopes": ["sync.read", "search"], "collections": ["events", "messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
    ```
 
-5. Start the v2 bridge and agents, then check that every legacy chat arrived:
+5. Start the v2 bridge and agents, then check that every legacy chat and every legacy update
+   arrived:
 
    ```bash
    DREAMDB_SYNC_URL=http://loylex-dreamdb-sync:8738 DREAMDB_READ_KEY_FILE=<read key> \

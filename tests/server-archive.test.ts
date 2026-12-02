@@ -44,14 +44,15 @@ test("a flush window writes each collection with one upsert, with nested media a
   });
   const reply = (await sent.json()) as { result: { message_id: number } };
 
-  await eventually(() => expect(bridge.dreamdb.upserts).toHaveLength(3), 3_000);
+  await eventually(() => expect(bridge.dreamdb.upserts).toHaveLength(4), 3_000);
   await Bun.sleep(450);
-  expect(bridge.dreamdb.upserts).toHaveLength(3);
+  expect(bridge.dreamdb.upserts).toHaveLength(4);
   expect(
     Object.fromEntries(
       bridge.dreamdb.upserts.map(({ collection, ids }) => [collection, ids.sort()]),
     ),
   ).toEqual({
+    events: ["1", "2", "3"],
     messages: [
       `-100:${edited.message_id}`,
       `-100:${photo.message_id}`,
@@ -77,7 +78,7 @@ test("a flush window writes each collection with one upsert, with nested media a
 
 test("dreamdb failures are retried without advancing the archive cursor or blocking ingest", async () => {
   bridge = await new TestBridge().start();
-  bridge.dreamdb.failures = 6;
+  bridge.dreamdb.failures = 8;
   const router = await bridge.router({ generation: 1, after: null });
   const first = bridge.telegram.message(-100, "first");
   bridge.telegram.push({ message: first });
@@ -174,4 +175,231 @@ test("events archive across a restart from the durable cursor", async () => {
       text: "kept",
     }),
   );
+});
+
+function events(): Array<Record<string, unknown>> {
+  return [...bridge.dreamdb.documents("events").values()].map(({ at, raw, ...fields }) => {
+    expect(at).toBeNumber();
+    expect(raw).toBeString();
+    return fields;
+  });
+}
+
+async function telegramCall(method: string, params: unknown): Promise<{ message_id: number }> {
+  const response = await bridge.fetch(`/v1/telegram/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  return ((await response.json()) as { result: { message_id: number } }).result;
+}
+
+const user = { id: 7, is_bot: false, first_name: "User" };
+
+test("every edit is its own event while the message keeps its latest text and counts edits across flushes", async () => {
+  bridge = await new TestBridge().start();
+  const question = bridge.telegram.message(-100, "question");
+  const original = bridge.telegram.message(-100, "first draft", { reply_to_message: question });
+  const id = `-100:${original.message_id}`;
+  const edited = (text: string) => ({
+    edited_message: { ...original, text, edit_date: original.date + 1 },
+  });
+  bridge.telegram.push({ message: original });
+  bridge.telegram.push(edited("second draft"));
+  await eventually(() => expect(archiveCursor()).toBe(2));
+  expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({
+    text: "second draft",
+    edit_count: 1,
+  });
+  const subject = {
+    kind: "update",
+    chat_id: -100,
+    message_id: original.message_id,
+    from_user_id: 7,
+    reply_to_message_id: question.message_id,
+  };
+  expect(events()).toEqual([
+    { id: "1", seq: 1, update_type: "message", text: "first draft", ...subject },
+    { id: "2", seq: 2, update_type: "edited_message", text: "second draft", ...subject },
+  ]);
+  expect(JSON.parse(String(bridge.dreamdb.documents("events").get("1")?.raw))).toEqual({
+    update_id: 1,
+    message: original,
+  });
+
+  bridge.telegram.push(edited("third draft"));
+  await eventually(() =>
+    expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({
+      text: "third draft",
+      edit_count: 2,
+    }),
+  );
+
+  const sent = await telegramCall("sendMessage", { chat_id: -100, text: "pick one" });
+  await telegramCall("editMessageText", {
+    chat_id: -100,
+    message_id: sent.message_id,
+    text: "picked",
+  });
+  const sentId = `-100:${sent.message_id}`;
+  await eventually(() =>
+    expect(bridge.dreamdb.documents("messages").get(sentId)).toMatchObject({
+      text: "picked",
+      source: "sent",
+      edit_count: 1,
+    }),
+  );
+  bridge.telegram.push({
+    callback_query: {
+      id: "button",
+      from: user,
+      chat_instance: "instance",
+      data: "pick:1",
+      message: {
+        ...bridge.telegram.message(-100, "picked", { edit_date: 1 }),
+        message_id: sent.message_id,
+        from: fakeBot,
+      },
+    },
+  });
+  await eventually(() => expect(bridge.dreamdb.documents("events").size).toBe(6));
+  await eventually(() => expect(archiveCursor()).toBe(6));
+  expect(bridge.dreamdb.documents("messages").get(sentId)).toMatchObject({ edit_count: 1 });
+  expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({ edit_count: 2 });
+});
+
+test("reactions, member changes, callbacks on inaccessible messages and bridge notices land only in events", async () => {
+  bridge = await new TestBridge().start();
+  const group = { id: -100, type: "supergroup" as const, title: "Group" };
+  bridge.telegram.push({
+    message_reaction: {
+      chat: group,
+      message_id: 41,
+      user,
+      date: 1,
+      old_reaction: [],
+      new_reaction: [{ type: "emoji", emoji: "👍" }],
+    },
+  });
+  bridge.telegram.push({
+    my_chat_member: {
+      chat: group,
+      from: user,
+      date: 1,
+      old_chat_member: { status: "left", user: fakeBot },
+      new_chat_member: { status: "member", user: fakeBot },
+    },
+  });
+  bridge.telegram.push({
+    callback_query: {
+      id: "old",
+      from: user,
+      chat_instance: "instance",
+      data: "pick:3",
+      message: { message_id: 42, date: 0, chat: group },
+    },
+  });
+  await eventually(() => expect(archiveCursor()).toBe(3));
+  const status = await bridge.fetch("/v1/status", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      chatId: -100,
+      replyTo: null,
+      messageThreadId: null,
+      markdown: "working",
+      leaseSeconds: 0.2,
+    }),
+  });
+  expect(status.status).toBe(201);
+  const notices = () => events().filter((event) => event.kind === "bridge");
+  await eventually(() => expect(notices()).toHaveLength(1));
+  const [statusMessage] = [...bridge.dreamdb.documents("messages").values()];
+  expect(bridge.dreamdb.documents("messages").size).toBe(1);
+  expect(statusMessage).toMatchObject({ source: "sent", edit_count: 1 });
+  const subject = (event: Record<string, unknown>) => ({
+    kind: event.kind,
+    update_type: event.update_type,
+    chat_id: event.chat_id,
+    message_id: event.message_id,
+    from_user_id: event.from_user_id,
+    text: event.text,
+  });
+  expect(events().map(subject)).toEqual([
+    {
+      kind: "update",
+      update_type: "message_reaction",
+      chat_id: -100,
+      message_id: 41,
+      from_user_id: 7,
+      text: undefined,
+    },
+    {
+      kind: "update",
+      update_type: "my_chat_member",
+      chat_id: -100,
+      message_id: undefined,
+      from_user_id: 7,
+      text: undefined,
+    },
+    {
+      kind: "update",
+      update_type: "callback_query",
+      chat_id: -100,
+      message_id: 42,
+      from_user_id: 7,
+      text: "pick:3",
+    },
+    {
+      kind: "sent",
+      update_type: undefined,
+      chat_id: -100,
+      message_id: statusMessage?.message_id,
+      from_user_id: fakeBot.id,
+      text: "working",
+    },
+    {
+      kind: "sent",
+      update_type: undefined,
+      chat_id: -100,
+      message_id: statusMessage?.message_id,
+      from_user_id: fakeBot.id,
+      text: expect.stringContaining("Работа прервалась"),
+    },
+    {
+      kind: "bridge",
+      update_type: undefined,
+      chat_id: -100,
+      message_id: statusMessage?.message_id,
+      from_user_id: undefined,
+      text: undefined,
+    },
+  ]);
+});
+
+test("a retried flush neither duplicates nor rewrites events, and counts each edit once", async () => {
+  bridge = await new TestBridge({ timings: { archiveWindowMs: 200 } }).start();
+  bridge.dreamdb.failuresAfterWrite.set("messages", 1);
+  const original = bridge.telegram.message(-100, "draft");
+  bridge.telegram.push({ message: original });
+  bridge.telegram.push({ edited_message: { ...original, text: "final", edit_date: 2 } });
+  await eventually(() => expect(bridge.dreamdb.documents("events").size).toBe(2));
+  const firstEvent = bridge.dreamdb.documents("events").get("1");
+  if (firstEvent === undefined) throw new Error("event 1 is missing");
+  firstEvent.text = "marked after the first write";
+
+  await eventually(() => expect(archiveCursor()).toBe(2));
+  const eventUpserts = bridge.dreamdb.upserts.filter(({ collection }) => collection === "events");
+  expect(eventUpserts).toEqual([
+    { collection: "events", ids: ["1", "2"], ifAbsent: true },
+    { collection: "events", ids: ["1", "2"], ifAbsent: true },
+  ]);
+  expect(bridge.dreamdb.documents("events").size).toBe(2);
+  expect(bridge.dreamdb.documents("events").get("1")).toMatchObject({
+    text: "marked after the first write",
+  });
+  expect(bridge.dreamdb.documents("messages").get(`-100:${original.message_id}`)).toMatchObject({
+    text: "final",
+    edit_count: 1,
+  });
 });

@@ -1,7 +1,8 @@
 import { parseArgs } from "node:util";
 import { type TelegramExport, telegramExportMessages } from "../shared/telegram-export.ts";
+import { archiveViews } from "./archive-documents.ts";
 import { loadDreamdbConfig } from "./config.ts";
-import { archiveMessages, Dreamdb } from "./dreamdb.ts";
+import { Dreamdb, writeArchive } from "./dreamdb.ts";
 import { Metrics } from "./metrics.ts";
 
 const batchSize = 500;
@@ -25,12 +26,13 @@ const dreamdb = new Dreamdb(loadDreamdbConfig("DREAMDB_WRITE_KEY_FILE"), new Met
 const messages = telegramExportMessages(exported, chatId).map((message) => ({
   message,
   source: "telegram_export" as const,
+  edit: false,
 }));
 let rejected = 0;
 for (let start = 0; start < messages.length; start += batchSize) {
-  for (const rejection of await archiveMessages(
+  for (const rejection of await writeArchive(
     dreamdb,
-    messages.slice(start, start + batchSize),
+    { events: [], ...archiveViews(messages.slice(start, start + batchSize), () => 0) },
     true,
   )) {
     rejected += 1;

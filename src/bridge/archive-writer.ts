@@ -1,5 +1,10 @@
-import { eventMessages } from "./archive-documents.ts";
-import { type ArchiveStore, archiveMessages } from "./dreamdb.ts";
+import {
+  archiveViews,
+  eventMessages,
+  loggedEventDocument,
+  type MessageDocument,
+} from "./archive-documents.ts";
+import { type ArchiveStore, writeArchive } from "./dreamdb.ts";
 import type { EventLog } from "./event-log.ts";
 
 const windowEvents = 500;
@@ -21,6 +26,9 @@ export class ArchiveWriter {
     private readonly store: ArchiveStore,
     private readonly windowMs: number,
   ) {
+    log.database.exec(
+      "CREATE TABLE IF NOT EXISTS archive_edit_counts (id TEXT PRIMARY KEY, count INTEGER NOT NULL)",
+    );
     log.onAppend(() => {
       if (this.#wakeOnAppend) this.#resume();
     });
@@ -44,6 +52,24 @@ export class ArchiveWriter {
     }).finally(() => {
       this.#wakeOnAppend = false;
     });
+  }
+
+  #editCount(id: string): number {
+    return (
+      this.log.database
+        .query<{ count: number }, [string]>("SELECT count FROM archive_edit_counts WHERE id = ?")
+        .get(id)?.count ?? 0
+    );
+  }
+
+  #commit(messages: MessageDocument[], seq: number): void {
+    this.log.database.transaction(() => {
+      for (const message of messages.filter((message) => message.edit_count > 0))
+        this.log.database
+          .query("INSERT OR REPLACE INTO archive_edit_counts (id, count) VALUES (?, ?)")
+          .run(message.id, message.edit_count);
+      this.log.advance("archive", seq);
+    })();
   }
 
   #pending(): number {
@@ -73,13 +99,13 @@ export class ArchiveWriter {
         continue;
       }
       try {
-        for (const rejection of await archiveMessages(
-          this.store,
-          events.flatMap(eventMessages),
-          false,
-        ))
+        const batch = {
+          events: events.map(loggedEventDocument),
+          ...archiveViews(events.flatMap(eventMessages), (id) => this.#editCount(id)),
+        };
+        for (const rejection of await writeArchive(this.store, batch, false))
           report("warn", "document_rejected", rejection);
-        this.log.advance("archive", last.seq);
+        this.#commit(batch.messages, last.seq);
         backlog = events.length === windowEvents;
         retryMs = firstRetryMs;
       } catch (error) {
