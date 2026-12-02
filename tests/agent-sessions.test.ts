@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
 import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, finalAssistantText, until } from "./support/agent-harness.ts";
+import { FakeBridge } from "./support/fake-bridge.ts";
 
 const group: TelegramChat = { id: -100777, type: "supergroup", title: "Group" };
 const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
@@ -18,7 +19,7 @@ function sendsTo(chatId: number) {
 }
 
 test("a session replies through the CLI and a reply to that message continues its thread", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.script = async (_run, session) => {
     const sent = await session.cli("send", String(group.id), `answer ${harness.runs.length}`);
     expect(sent.code).toBe(0);
@@ -41,7 +42,7 @@ test("a session replies through the CLI and a reply to that message continues it
 });
 
 test("a turn without a reply or silent gets an automatic failure notice", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.script = async () => {};
   await harness.start();
   harness.bridge.message(group, alice, "loylex do it");
@@ -50,7 +51,7 @@ test("a turn without a reply or silent gets an automatic failure notice", async 
 });
 
 test("loylex silent ends a turn without any message", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   await harness.start();
   harness.bridge.message(group, alice, "loylex nothing to say");
   await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
@@ -59,7 +60,7 @@ test("loylex silent ends a turn without any message", async () => {
 });
 
 test("the live status is created with a lease, streamed and removed at the end", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.script = async (run, session) => {
     await run.onEvent({ kind: "command", text: "ls -la" });
     await session.cli("silent");
@@ -85,7 +86,7 @@ for (const [name, interrupt] of [
   ],
 ] as const) {
   test(`${name} cancels the running job`, async () => {
-    harness = new AgentHarness();
+    harness = new AgentHarness(new FakeBridge());
     let aborted = false;
     harness.script = (run) =>
       new Promise((_resolve, reject) => {
@@ -107,7 +108,7 @@ for (const [name, interrupt] of [
 }
 
 test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   const steered: string[] = [];
   let finish: () => void = () => {};
   harness.script = (run, session) =>

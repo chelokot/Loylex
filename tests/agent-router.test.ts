@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { LegacyExport } from "../src/shared/protocol.ts";
 import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, until } from "./support/agent-harness.ts";
+import { FakeBridge } from "./support/fake-bridge.ts";
 
 const group: TelegramChat = { id: -100555, type: "supergroup", title: "Group" };
 const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
@@ -14,7 +15,7 @@ afterEach(async () => {
 });
 
 test("prompts are append-only: each turn carries only context the thread has not seen", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.script = (_run, session) =>
     session.cli("send", String(group.id), `reply ${harness.runs.length}`);
   await harness.start();
@@ -38,7 +39,7 @@ test("prompts are append-only: each turn carries only context the thread has not
 });
 
 test("a private thread resumes only for the user who owns it", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   const privateChat: TelegramChat = { id: alice.id, type: "private" };
   harness.script = (_run, session) => session.cli("send", String(privateChat.id), "private answer");
   await harness.start();
@@ -54,7 +55,7 @@ test("a private thread resumes only for the user who owns it", async () => {
 });
 
 test("a reply chain with another bot stops after 10 exchanges and sessions see the budget", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.script = (_run, session) => session.cli("send", String(group.id), "bot reply");
   await harness.start();
   harness.bridge.message(group, otherBot, "loylex ping");
@@ -71,7 +72,7 @@ test("a reply chain with another bot stops after 10 exchanges and sessions see t
 });
 
 test("a Telegram error while answering a command does not stall the event stream", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   harness.bridge.telegramResponder = (call) =>
     call.method === "sendRichMessage"
       ? { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" }
@@ -85,7 +86,7 @@ test("a Telegram error while answering a command does not stall the event stream
 });
 
 test("v1 state is imported once on first start", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   const legacy = Object.fromEntries(
     [
       "jobs",

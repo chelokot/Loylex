@@ -64,6 +64,7 @@ export type TestBridgeOptions = {
 };
 
 export class TestBridge {
+  readonly token = bridgeToken;
   readonly directory = mkdtempSync(join(tmpdir(), "loylex-bridge-"));
   readonly telegram = new FakeTelegram();
   readonly dreamdb = new FakeDreamdb().withCollections();
@@ -116,6 +117,7 @@ export class TestBridge {
   }
 
   async restart(): Promise<void> {
+    this.config.listenPort = Number(new URL(this.url).port);
     await this.running?.stop();
     await this.start();
   }

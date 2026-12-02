@@ -1,0 +1,180 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { stopResultMessage } from "../src/agent/economy/economy-presentation.ts";
+import { missingReplyNotice } from "../src/agent/session/runner.ts";
+import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
+import { until } from "./support/agent-harness.ts";
+import { eventually } from "./support/bridge.ts";
+import { archived, archivedMessage, richTexts, type Stack, startStack } from "./support/stack.ts";
+
+const group: TelegramChat = { id: -100900, type: "supergroup", title: "Group" };
+const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
+const bob: TelegramUser = { id: 12, is_bot: false, first_name: "Bob" };
+let stack: Stack;
+
+afterEach(async () => {
+  await stack.stop();
+});
+
+function groupMessage(from: TelegramUser, text: string, extra = {}) {
+  return stack.bridge.telegram.message(group.id, text, { chat: group, from, ...extra });
+}
+
+function trigger(text: string): TelegramMessage {
+  const message = groupMessage(alice, text);
+  stack.bridge.telegram.push({ message });
+  return message;
+}
+
+test("a group trigger runs a session whose reply is archived, and a reply continues its thread with only the delta", async () => {
+  stack = await startStack();
+  stack.script = (_run, session) =>
+    session.cli("send", String(group.id), `ответ ${stack.runs.length}`);
+  await stack.start();
+  const request = trigger("loylex привет");
+
+  const answer = await archivedMessage(
+    stack,
+    (document) => document.text === "ответ 1" && document.source === "sent",
+  );
+  expect(answer.chat.id).toBe(group.id);
+  await eventually(() =>
+    expect(
+      archived(stack, "events").filter(
+        (event) => event.kind === "sent" && event.text === "ответ 1",
+      ),
+    ).toHaveLength(1),
+  );
+  expect(
+    archived(stack, "events").some(
+      (event) => event.kind === "update" && event.message_id === request.message_id,
+    ),
+  ).toBe(true);
+
+  stack.bridge.telegram.push({ message: groupMessage(bob, "фоновое сообщение") });
+  stack.bridge.telegram.push({
+    message: groupMessage(alice, "а дальше?", { reply_to_message: answer }),
+  });
+  await eventually(() => expect(richTexts(stack, group.id)).toContain("ответ 2"), 10_000);
+  const [first, second] = stack.runs;
+  expect(first?.prompt).toContain("привет");
+  expect(second?.resumeThreadId).toBe("thread-1");
+  expect(second?.prompt).toContain("фоновое сообщение");
+  expect(second?.prompt).toContain("а дальше?");
+  for (const seen of ["привет", "ответ 1"]) expect(second?.prompt).not.toContain(seen);
+});
+
+test("an edit of the trigger steers the turn and a /stop reply to its group status cancels it", async () => {
+  stack = await startStack();
+  const steered: string[] = [];
+  let aborted = false;
+  stack.script = (run, session) =>
+    new Promise((_resolve, reject) => {
+      run.onReady({ threadId: session.threadId, send: async (text) => void steered.push(text) });
+      run.signal.addEventListener("abort", () => {
+        aborted = true;
+        reject(new Error("cancelled"));
+      });
+    });
+  await stack.start();
+  const request = trigger("loylex долгая работа");
+  await until(() => stack.runs.length === 1);
+
+  stack.bridge.telegram.push({
+    edited_message: { ...request, text: "loylex начни заново", edit_date: request.date + 1 },
+  });
+  await until(() => steered.length === 1);
+  expect(steered[0]).toContain("начни заново");
+
+  const status = await archivedMessage(
+    stack,
+    (document) => document.chat_id === group.id && document.source === "sent",
+  );
+  stack.bridge.telegram.push({
+    message: groupMessage(alice, "/stop", { reply_to_message: status }),
+  });
+  await until(() => aborted);
+  await eventually(() => expect(richTexts(stack, group.id)).toContain(stopResultMessage(1)));
+  expect(stack.runs).toHaveLength(1);
+  expect(richTexts(stack, group.id).some((text) => text.includes(missingReplyNotice))).toBe(false);
+});
+
+test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {
+  stack = await startStack();
+  const formerlyExcluded = 849670500;
+  stack.script = (_run, session) =>
+    session.cli("send", String(formerlyExcluded), "приватный ответ");
+  await stack.start();
+  stack.bridge.telegram.push({
+    callback_query: {
+      id: "approval-press",
+      from: { id: 426043802, is_bot: false, first_name: "Operator" },
+      chat_instance: "instance",
+      data: `approve:${"a".repeat(32)}`,
+      message: groupMessage(alice, "approval request"),
+    },
+  });
+  await until(() => stack.bridge.supervisor.callbacks.length === 1);
+
+  const secret = stack.bridge.telegram.message(formerlyExcluded, "секрет");
+  stack.bridge.telegram.push({ message: secret });
+  await archivedMessage(stack, (document) => document.text === "приватный ответ");
+  expect(archived(stack, "messages").some((document) => document.text === "секрет")).toBe(true);
+  expect(stack.runs).toHaveLength(1);
+  expect(stack.runs[0]?.prompt).toContain("секрет");
+  expect(stack.bridge.telegram.callsOf("answerCallbackQuery")).toHaveLength(1);
+});
+
+test("after a bridge restart mid-run the agent finishes its turn and resumes after its cursor", async () => {
+  stack = await startStack();
+  let release: () => void = () => {};
+  stack.script = (_run, session) =>
+    stack.runs.length === 1
+      ? new Promise((resolve) => {
+          release = () => resolve(session.cli("send", String(group.id), "готово"));
+        })
+      : session.cli("send", String(group.id), "второй ответ");
+  await stack.start();
+  trigger("loylex первая задача");
+  await until(() => stack.runs.length === 1);
+
+  await stack.bridge.restart();
+  release();
+  await eventually(() => expect(richTexts(stack, group.id)).toContain("готово"), 10_000);
+
+  trigger("loylex вторая задача");
+  await eventually(() => expect(richTexts(stack, group.id)).toContain("второй ответ"), 10_000);
+  expect(stack.runs).toHaveLength(2);
+  expect(stack.runs[1]?.prompt).toContain("вторая задача");
+});
+
+test("a newer agent generation supersedes the old one, routing continues, and the old one idles until stopped", async () => {
+  stack = await startStack();
+  stack.script = (run, session) =>
+    session.cli("send", String(group.id), `ответ от ${run.environment.LOYLEX_ROUTER_SOCKET}`);
+  const blue = await stack.start({}, 1_000);
+  trigger("loylex до переключения");
+  await until(() => stack.runs.length === 1);
+
+  let blueEnded = false;
+  void blue.finished.then(() => {
+    blueEnded = true;
+  });
+  await stack.start({}, 2_000);
+  await until(() => !existsSync(join(stack.home, "router-1000.sock")));
+  trigger("loylex после переключения");
+  await until(() => stack.runs.length === 2);
+  expect(stack.runs.map((run) => run.environment.LOYLEX_ROUTER_SOCKET)).toEqual([
+    expect.stringContaining("router-1000.sock"),
+    expect.stringContaining("router-2000.sock"),
+  ]);
+  await eventually(() =>
+    expect(richTexts(stack, group.id).filter((text) => text.startsWith("ответ от"))).toHaveLength(
+      2,
+    ),
+  );
+  expect(blueEnded).toBe(false);
+  blue.stop();
+  expect(await blue.finished).toBe("superseded");
+});

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, until } from "./support/agent-harness.ts";
+import { FakeBridge } from "./support/fake-bridge.ts";
 
 const group: TelegramChat = { id: -100333, type: "supergroup", title: "Group" };
 const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
@@ -13,7 +14,7 @@ afterEach(async () => {
 });
 
 test("a reconnect resumes after the last ack without handling acknowledged events again", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   await harness.start();
   harness.bridge.message(group, alice, "loylex one");
   await until(() => harness.runs.length === 1 && harness.bridge.cursor === 1);
@@ -27,7 +28,7 @@ test("a reconnect resumes after the last ack without handling acknowledged event
 });
 
 test("a superseded router finishes its job, then idles until it is stopped", async () => {
-  harness = new AgentHarness();
+  harness = new AgentHarness(new FakeBridge());
   let release: () => void = () => {};
   harness.script = (run, session) =>
     run.prompt.includes("fast")
