@@ -163,6 +163,8 @@ elif name == "podman" and args[0] == "inspect":
     print(state["containers"].get(args[-1], ""))
 elif name == "podman" and args[:2] == ["healthcheck", "run"]:
     code = 1 if args[2] in state["unhealthy"] else 0
+    if code:
+        state["unhealthy"].remove(args[2])
 elif name == "podman" and args[0] == "pull":
     code = 0 if args[-1] in state["images"] else 1
 elif name == "podman" and args[:2] == ["image", "inspect"]:

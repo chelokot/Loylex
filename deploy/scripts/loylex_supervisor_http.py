@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(409, {"error": str(error)})
         except (ApprovalError, ValueError, KeyError, TypeError) as error:
             self._json(400, {"error": str(error)})
-        except (SupervisorError, HttpError) as error:
+        except (SupervisorError, HttpError, OSError) as error:
             self._json(500, {"error": str(error)})
 
 

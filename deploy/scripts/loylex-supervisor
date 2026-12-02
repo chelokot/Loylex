@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import contextlib
 import json
 import os
 import subprocess
@@ -103,11 +104,12 @@ class Supervisor:
 
     def _deploy(self, sha: str, components: list[str]) -> None:
         original_compose = COMPOSE_FILE.read_text()
-        files = deploy.host_files(sha) if "host" in components else {}
-        if deploy.COMPOSE in files:
+        changed: dict[str, deploy.FileState] = {}
+        if "host" in components:
+            files = deploy.host_files(sha)
             declared, mode = files[deploy.COMPOSE]
             files[deploy.COMPOSE] = (carry_deployed_images(original_compose, declared.decode()).encode(), mode)
-        changed = deploy.replace_files(HOME, files)
+            changed = deploy.replace_files(HOME, files)
         compose_changed = deploy.COMPOSE in changed
         restart_bridge = "bridge" in components or compose_changed
         target_slot = self._inactive_agent_slot() if "agent" in components or compose_changed else None
@@ -201,10 +203,8 @@ class Supervisor:
         except Exception:
             if not committed:
                 for arguments in (["stop", target_project], ["disable", target_project]):
-                    subprocess.run(
-                        [PM3_BINARY, *arguments], check=False, capture_output=True,
-                        timeout=AGENT_DRAIN_TIMEOUT_SECONDS, cwd=STACK_DIRECTORY,
-                    )
+                    with contextlib.suppress(SupervisorError):
+                        self._run_pm3(arguments, timeout=AGENT_DRAIN_TIMEOUT_SECONDS)
             raise
 
     def _restart_bridge(self) -> None:

@@ -45,7 +45,7 @@ class ComposeTest(unittest.TestCase):
         deployed = DECLARED
         for service, repository in compose.SERVICE_REPOSITORIES.items():
             deployed = compose.replace_compose_image_line(deployed, service, f"{repository}@sha256:{service}")
-        declared = DECLARED.replace("services:\n", "services:\n  # declared change\n", 1)
+        declared = DECLARED.replace("\nservices:\n", "\nservices:\n  # declared change\n", 1)
         result = compose.carry_deployed_images(deployed, declared)
         for service, repository in compose.SERVICE_REPOSITORIES.items():
             self.assertEqual(compose.compose_image(result, service), f"{repository}@sha256:{service}")
