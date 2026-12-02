@@ -1,0 +1,44 @@
+{
+  "id": "id",
+  "fields": {
+    "chat_id": { "type": "long" },
+    "message_id": { "type": "long" },
+    "message_thread_id": { "type": "long" },
+    "date": { "type": "date" },
+    "edit_date": { "type": "date" },
+    "from_user_id": { "type": "long" },
+    "sender_chat_id": { "type": "long" },
+    "text": { "type": "string", "text": {} },
+    "reply_to_message_id": { "type": "long" },
+    "media_group_id": { "type": "string" },
+    "forward_origin": {
+      "type": "object",
+      "fields": {
+        "type": { "type": "string" },
+        "date": { "type": "date" },
+        "sender_user_id": { "type": "long" },
+        "sender_user_name": { "type": "string", "text": {} },
+        "sender_chat_id": { "type": "long" },
+        "chat_id": { "type": "long" },
+        "message_id": { "type": "long" },
+        "author_signature": { "type": "string" }
+      }
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "fields": {
+          "kind": { "type": "string" },
+          "file_id": { "type": "string" },
+          "file_unique_id": { "type": "string" },
+          "file_name": { "type": "string", "text": {} },
+          "mime_type": { "type": "string" },
+          "file_size": { "type": "long" }
+        }
+      }
+    },
+    "source": { "type": "string" },
+    "raw": { "type": "string" }
+  }
+}
