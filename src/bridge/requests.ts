@@ -1,0 +1,121 @@
+import type {
+  ApprovalRequest,
+  StatusCreate,
+  StatusFinish,
+  StatusUpdate,
+} from "../shared/protocol.ts";
+import type { ApprovalAddress } from "./supervisor.ts";
+
+type Fields = Record<string, unknown>;
+
+export async function fields(request: Request): Promise<Fields | null> {
+  try {
+    const value: unknown = await request.json();
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Fields)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isId(value: unknown): value is number {
+  return Number.isSafeInteger(value);
+}
+
+function idOrNull(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return null;
+  return isId(value) ? value : undefined;
+}
+
+function isPositive(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export function statusCreate(body: Fields): StatusCreate | null {
+  const replyTo = idOrNull(body.replyTo);
+  const messageThreadId = idOrNull(body.messageThreadId);
+  if (
+    !isId(body.chatId) ||
+    replyTo === undefined ||
+    messageThreadId === undefined ||
+    !isText(body.markdown) ||
+    !isPositive(body.leaseSeconds)
+  )
+    return null;
+  return {
+    chatId: body.chatId,
+    replyTo,
+    messageThreadId,
+    markdown: body.markdown,
+    leaseSeconds: body.leaseSeconds,
+  };
+}
+
+export function statusUpdate(body: Fields): StatusUpdate | null {
+  const markdown = body.markdown ?? null;
+  const leaseSeconds = body.leaseSeconds ?? null;
+  if (
+    (markdown !== null && !isText(markdown)) ||
+    (leaseSeconds !== null && !isPositive(leaseSeconds))
+  )
+    return null;
+  return { markdown, leaseSeconds };
+}
+
+export function statusFinish(body: Fields): StatusFinish | null {
+  if (body.keep === false) return { keep: false };
+  return body.keep === true && isText(body.markdown)
+    ? { keep: true, markdown: body.markdown }
+    : null;
+}
+
+function approvalRequest(value: unknown): ApprovalRequest | null {
+  if (typeof value !== "object" || value === null) return null;
+  const request = value as Fields;
+  switch (request.kind) {
+    case "merge":
+      return isId(request.pr) ? { kind: "merge", pr: request.pr } : null;
+    case "command": {
+      const cwd = request.cwd ?? null;
+      return isText(request.command) &&
+        (cwd === null || isText(cwd)) &&
+        isPositive(request.timeoutSeconds)
+        ? { kind: "command", command: request.command, cwd, timeoutSeconds: request.timeoutSeconds }
+        : null;
+    }
+    case "github":
+      return (request.method === "POST" ||
+        request.method === "PUT" ||
+        request.method === "PATCH" ||
+        request.method === "DELETE") &&
+        isText(request.path)
+        ? { kind: "github", method: request.method, path: request.path, body: request.body ?? null }
+        : null;
+    case "t3":
+      return isText(request.machine) && isText(request.action)
+        ? {
+            kind: "t3",
+            machine: request.machine,
+            action: request.action,
+            arguments: request.arguments ?? null,
+          }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export function approvalSubmission(
+  body: Fields,
+): { address: ApprovalAddress; request: ApprovalRequest } | null {
+  const threadId = idOrNull(body.messageThreadId);
+  const request = approvalRequest(body.request);
+  if (!isId(body.chatId) || !isId(body.replyTo) || threadId === undefined || request === null)
+    return null;
+  return { address: { chatId: body.chatId, messageId: body.replyTo, threadId }, request };
+}

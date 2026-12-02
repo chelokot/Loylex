@@ -1,0 +1,228 @@
+import type { Database } from "bun:sqlite";
+import type { StatusCreate, StatusFinish, StatusUpdate } from "../shared/protocol.ts";
+import type { TelegramMessage } from "../shared/types.ts";
+import type { BotApi } from "./bot-api.ts";
+import type { EventLog } from "./event-log.ts";
+import type { Metrics } from "./metrics.ts";
+
+type StatusRow = {
+  id: number;
+  chat_id: number;
+  reply_to: number | null;
+  message_thread_id: number | null;
+  markdown: string;
+  rendered: string | null;
+  message_id: number | null;
+  lease_expires_at: number;
+};
+
+const expiredNotice =
+  "**Работа прервалась.** Агент перестал обновлять статус, поэтому задача, скорее всего, не завершена. Повторите запрос.";
+
+const sweepIntervalMs = 250;
+
+function isPrivate(row: StatusRow): boolean {
+  return row.chat_id > 0;
+}
+
+export class Statuses {
+  readonly #timers = new Map<number, Timer>();
+  readonly #queues = new Map<number, Promise<unknown>>();
+  readonly #lastEditAt = new Map<number, number>();
+  readonly #expiring = new Set<number>();
+  readonly #sweeper: Timer;
+
+  constructor(
+    private readonly database: Database,
+    private readonly log: EventLog,
+    private readonly telegram: BotApi,
+    private readonly metrics: Metrics,
+    private readonly editIntervalMs: number,
+  ) {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS statuses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL,
+        reply_to INTEGER,
+        message_thread_id INTEGER,
+        markdown TEXT NOT NULL,
+        rendered TEXT,
+        message_id INTEGER,
+        lease_expires_at INTEGER NOT NULL
+      );
+    `);
+    for (const { id } of database
+      .query<{ id: number }, []>("SELECT id FROM statuses WHERE rendered IS NOT markdown")
+      .all())
+      this.#schedule(id);
+    this.#sweeper = setInterval(() => this.#expire(), sweepIntervalMs);
+  }
+
+  stop(): void {
+    clearInterval(this.#sweeper);
+    for (const timer of this.#timers.values()) clearTimeout(timer);
+  }
+
+  create(status: StatusCreate): string {
+    const row = this.database
+      .query<{ id: number }, [number, number | null, number | null, string, number]>(`
+        INSERT INTO statuses (chat_id, reply_to, message_thread_id, markdown, lease_expires_at)
+        VALUES (?, ?, ?, ?, ?) RETURNING id
+      `)
+      .get(
+        status.chatId,
+        status.replyTo,
+        status.messageThreadId,
+        status.markdown,
+        Date.now() + status.leaseSeconds * 1_000,
+      );
+    if (row === null) throw new Error("status insert returned no row");
+    this.#schedule(row.id);
+    return String(row.id);
+  }
+
+  update(id: number, update: StatusUpdate): boolean {
+    const changed = this.database
+      .query(`
+        UPDATE statuses SET
+          markdown = coalesce(?, markdown),
+          lease_expires_at = coalesce(?, lease_expires_at)
+        WHERE id = ?
+      `)
+      .run(
+        update.markdown,
+        update.leaseSeconds === null ? null : Date.now() + update.leaseSeconds * 1_000,
+        id,
+      ).changes;
+    if (changed === 0) return false;
+    this.#schedule(id);
+    return true;
+  }
+
+  finish(id: number, finish: StatusFinish): Promise<{ messageId: number | null } | null> {
+    return this.#enqueue(id, async () => {
+      const row = this.#take(id);
+      if (row === null) return null;
+      if (finish.keep) return { messageId: await this.#publishFinal(row, finish.markdown) };
+      if (!isPrivate(row) && row.message_id !== null)
+        await this.telegram.deleteMessage(row.chat_id, row.message_id);
+      return { messageId: null };
+    });
+  }
+
+  #row(id: number): StatusRow | null {
+    return this.database.query<StatusRow, [number]>("SELECT * FROM statuses WHERE id = ?").get(id);
+  }
+
+  #enqueue<T>(id: number, task: () => Promise<T>): Promise<T> {
+    const result = (this.#queues.get(id) ?? Promise.resolve()).then(task);
+    const settled = result.catch((error: unknown) => {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          component: "statuses",
+          statusId: id,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    });
+    this.#queues.set(id, settled);
+    void settled.then(() => {
+      if (this.#queues.get(id) === settled) this.#queues.delete(id);
+    });
+    return result;
+  }
+
+  #schedule(id: number): void {
+    if (this.#timers.has(id)) return;
+    const wait = Math.max(0, (this.#lastEditAt.get(id) ?? 0) + this.editIntervalMs - Date.now());
+    this.#timers.set(
+      id,
+      setTimeout(() => {
+        this.#timers.delete(id);
+        void this.#enqueue(id, () => this.#render(id)).catch(() => {});
+      }, wait),
+    );
+  }
+
+  async #render(id: number): Promise<void> {
+    const row = this.#row(id);
+    if (row === null || row.rendered === row.markdown) return;
+    const started = performance.now();
+    this.#lastEditAt.set(id, Date.now());
+    let messageId = row.message_id;
+    if (isPrivate(row)) {
+      await this.telegram.sendDraft(row.chat_id, row.id, row.markdown, row.message_thread_id);
+    } else {
+      messageId = await this.#publish(row, row.markdown, false);
+    }
+    this.database
+      .query("UPDATE statuses SET rendered = ?, message_id = ? WHERE id = ?")
+      .run(row.markdown, messageId, id);
+    this.metrics.record(
+      "status_edit",
+      isPrivate(row) ? "draft" : "message",
+      performance.now() - started,
+    );
+  }
+
+  async #publish(row: StatusRow, markdown: string, final: boolean): Promise<number> {
+    if (row.message_id !== null) {
+      const edited = await this.telegram.editRich(row.chat_id, row.message_id, markdown);
+      if (edited !== "missing") {
+        if (final && edited !== "unchanged") this.#recordSent(edited);
+        return row.message_id;
+      }
+    }
+    const message = await this.telegram.sendRich(row.chat_id, markdown, {
+      replyTo: row.reply_to,
+      threadId: row.message_thread_id,
+    });
+    this.#recordSent(message);
+    return message.message_id;
+  }
+
+  #recordSent(message: TelegramMessage): void {
+    this.log.append([{ kind: "sent", payload: message }]);
+  }
+
+  #take(id: number): StatusRow | null {
+    clearTimeout(this.#timers.get(id));
+    this.#timers.delete(id);
+    this.#lastEditAt.delete(id);
+    return this.database
+      .query<StatusRow, [number]>("DELETE FROM statuses WHERE id = ? RETURNING *")
+      .get(id);
+  }
+
+  #publishFinal(row: StatusRow, markdown: string): Promise<number> {
+    return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown, true);
+  }
+
+  #expire(): void {
+    for (const { id } of this.database
+      .query<{ id: number }, [number]>("SELECT id FROM statuses WHERE lease_expires_at <= ?")
+      .all(Date.now())) {
+      if (this.#expiring.has(id)) continue;
+      this.#expiring.add(id);
+      void this.#enqueue(id, async () => {
+        this.#expiring.delete(id);
+        if ((this.#row(id)?.lease_expires_at ?? Number.POSITIVE_INFINITY) > Date.now()) return;
+        const row = this.#take(id);
+        if (row === null) return;
+        const messageId = await this.#publishFinal(row, expiredNotice).catch(() => null);
+        this.log.append([
+          {
+            kind: "bridge",
+            payload: {
+              notice: "status_expired",
+              statusId: String(id),
+              chatId: row.chat_id,
+              messageId,
+            },
+          },
+        ]);
+      }).catch(() => {});
+    }
+  }
+}

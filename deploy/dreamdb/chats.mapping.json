@@ -1,0 +1,8 @@
+{
+  "id": "id",
+  "fields": {
+    "type": { "type": "string" },
+    "title": { "type": "string", "text": {} },
+    "username": { "type": "string" }
+  }
+}

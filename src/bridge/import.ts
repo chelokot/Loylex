@@ -1,19 +1,19 @@
 import { parseArgs } from "node:util";
 import { type TelegramExport, telegramExportMessages } from "../shared/telegram-export.ts";
-import { LoylexDatabase } from "./database.ts";
-import { importSummary } from "./import-summary.ts";
+import { loadDreamdbConfig } from "./config.ts";
+import { archiveMessages, Dreamdb } from "./dreamdb.ts";
+import { Metrics } from "./metrics.ts";
+
+const batchSize = 500;
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: {
-    db: { type: "string", default: process.env.LOYLEX_DATABASE_PATH ?? "/data/loylex.sqlite" },
-    "chat-id": { type: "string" },
-  },
+  options: { "chat-id": { type: "string" } },
 });
 const path = positionals[0];
 if (!path) {
-  throw new Error("Usage: bun src/bridge/import.ts result.json [--chat-id ID] [--db PATH]");
+  throw new Error("Usage: bun src/bridge/import.ts result.json [--chat-id ID]");
 }
 
 const exported = (await Bun.file(path).json()) as TelegramExport;
@@ -21,9 +21,20 @@ const chatId = values["chat-id"] ? Number(values["chat-id"]) : exported.id;
 if (!chatId || !Number.isSafeInteger(chatId)) {
   throw new Error("Telegram chat ID is missing; pass --chat-id");
 }
-const database = new LoylexDatabase(values.db);
-const messages = telegramExportMessages(exported, chatId);
-const imported = database.archiveExportMessages(messages);
-
-database.close();
-console.log(JSON.stringify(importSummary(imported, values.db)));
+const dreamdb = new Dreamdb(loadDreamdbConfig("DREAMDB_WRITE_KEY_FILE"), new Metrics());
+const messages = telegramExportMessages(exported, chatId).map((message) => ({
+  message,
+  source: "telegram_export" as const,
+}));
+let rejected = 0;
+for (let start = 0; start < messages.length; start += batchSize) {
+  for (const rejection of await archiveMessages(
+    dreamdb,
+    messages.slice(start, start + batchSize),
+    true,
+  )) {
+    rejected += 1;
+    console.error(JSON.stringify(rejection));
+  }
+}
+console.log(JSON.stringify({ chatId, messages: messages.length, rejected }));
