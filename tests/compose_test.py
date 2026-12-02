@@ -1,16 +1,14 @@
+import os
 import subprocess
 import sys
-import tempfile
 import unittest
-from pathlib import Path
 
-
-SCRIPTS = Path(__file__).parents[1] / "deploy/scripts"
-sys.path.insert(0, str(SCRIPTS))
+from host_fakes import SCRIPTS, FakeHost
 import loylex_compose as compose
-from loylex_supervisor_errors import SupervisorError
+from loylex_commands import SupervisorError
 
 DECLARED = (SCRIPTS.parent / "compose/compose.yaml").read_text()
+SHA = "abcdef0" + "1" * 33
 
 
 class ComposeTest(unittest.TestCase):
@@ -43,26 +41,45 @@ class ComposeTest(unittest.TestCase):
             with self.subTest(content=content), self.assertRaises(SupervisorError):
                 compose.compose_image(content, "agent-blue")
 
-    def test_reinstall_keeps_deployed_images_and_declared_settings(self) -> None:
+    def test_carrying_deployed_images_keeps_declared_settings(self) -> None:
         deployed = DECLARED
         for service, repository in compose.SERVICE_REPOSITORIES.items():
             deployed = compose.replace_compose_image_line(deployed, service, f"{repository}@sha256:{service}")
-        declared = DECLARED.replace("      CODEX_REASONING_EFFORT: low\n", "      CODEX_REASONING_EFFORT: high\n")
-        with tempfile.TemporaryDirectory() as directory:
-            deployed_path = Path(directory) / "deployed.yaml"
-            declared_path = Path(directory) / "declared.yaml"
-            deployed_path.write_text(deployed)
-            declared_path.write_text(declared)
-            result = subprocess.run(
-                [sys.executable, str(SCRIPTS / "loylex_compose.py"), str(deployed_path), str(declared_path)],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+        declared = DECLARED.replace("\nservices:\n", "\nservices:\n  # declared change\n", 1)
+        result = compose.carry_deployed_images(deployed, declared)
         for service, repository in compose.SERVICE_REPOSITORIES.items():
-            self.assertEqual(compose.compose_image(result.stdout, service), f"{repository}@sha256:{service}")
+            self.assertEqual(compose.compose_image(result, service), f"{repository}@sha256:{service}")
         self.assertEqual(
-            [line for line in result.stdout.splitlines() if not line.startswith("    image:")],
+            [line for line in result.splitlines() if not line.startswith("    image:")],
             [line for line in declared.splitlines() if not line.startswith("    image:")],
         )
-        self.assertEqual(result.stdout.count("CODEX_REASONING_EFFORT: high"), 2)
+
+
+class PinCommandTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.host = FakeHost()
+        self.addCleanup(self.host.close)
+
+    def pin(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "loylex_compose.py"), SHA],
+            input=DECLARED, capture_output=True, text=True, env=os.environ, check=False,
+        )
+
+    def test_pins_every_service_to_the_digest_of_the_commit_image(self) -> None:
+        self.host.state["images"] = {
+            "ghcr.io/chelokot/loylex-bridge:sha-abcdef0": "sha256:" + "b" * 64,
+            "ghcr.io/chelokot/loylex-agent:sha-abcdef0": "sha256:" + "a" * 64,
+        }
+        self.host.save()
+        result = self.pin()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(compose.compose_image(result.stdout, "bridge"), "ghcr.io/chelokot/loylex-bridge@sha256:" + "b" * 64)
+        for slot in ("agent-blue", "agent-green"):
+            self.assertEqual(compose.compose_image(result.stdout, slot), "ghcr.io/chelokot/loylex-agent@sha256:" + "a" * 64)
+
+    def test_missing_commit_image_fails_without_output(self) -> None:
+        result = self.pin()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("podman failed", result.stderr)

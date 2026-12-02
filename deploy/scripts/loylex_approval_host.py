@@ -1,4 +1,4 @@
-import hashlib
+
 import http.client
 import json
 import subprocess
@@ -8,64 +8,28 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any
 
-from loylex_supervisor_errors import git_failure_category
-
-
-MAX_PACKAGE_BYTES = 8 * 1024 * 1024
-
 
 class ApprovalError(Exception):
     pass
-
-
-def installed_file_sha256(path: Path) -> str | None:
-    if not path.exists() and not path.is_symlink():
-        return None
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def encoded(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode()
 
 
-def command(
-    arguments: list[str],
-    cwd: Path | None = None,
-    env: dict[str, str] | None = None,
-    input_bytes: bytes | None = None,
-    timeout: int = 120,
-) -> bytes:
+def command(arguments: list[str], input_bytes: bytes | None = None, timeout: int = 120) -> bytes:
     executable = arguments[0]
-    if executable == "git":
-        arguments = [
-            "prlimit",
-            "--as=1073741824",
-            "--fsize=134217728",
-            "--cpu=90",
-            "--",
-            *arguments,
-        ]
-    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+    with tempfile.TemporaryFile() as output:
         try:
             result = subprocess.run(
-                arguments,
-                cwd=cwd,
-                env=env,
-                input=input_bytes,
-                stdout=output,
-                stderr=errors,
-                timeout=timeout,
+                arguments, input=input_bytes, stdout=output, stderr=subprocess.DEVNULL, timeout=timeout
             )
         except subprocess.TimeoutExpired:
             raise ApprovalError(f"{executable} timed out after {timeout}s") from None
         except OSError as error:
             raise ApprovalError(f"{executable} could not start (errno {error.errno})") from None
         if result.returncode:
-            detail = ""
-            if executable == "git":
-                errors.seek(0)
-                detail = ": " + git_failure_category(errors.read(65536))
-            raise ApprovalError(f"{executable} failed (exit {result.returncode}){detail}")
+            raise ApprovalError(f"{executable} failed (exit {result.returncode})")
         if output.tell() > 128 * 1024 * 1024:
             raise ApprovalError("Command output exceeds size limit")
         output.seek(0)
@@ -77,22 +41,7 @@ def secret(name: str) -> str:
     return value[0]["SecretData"].strip()
 
 
-def https_request(
-    host: str, path: str, method: str, body: bytes | None, headers: dict[str, str]
-) -> tuple[int, bytes]:
-    connection = http.client.HTTPSConnection(host, timeout=60)
-    try:
-        connection.request(method, path, body, headers)
-        response = connection.getresponse()
-        data = response.read(MAX_PACKAGE_BYTES + 1)
-        if len(data) > MAX_PACKAGE_BYTES:
-            raise ApprovalError("Remote response exceeds size limit")
-        return response.status, data
-    finally:
-        connection.close()
-
-
-# Host-only T3 MCP transport; kept here for compatibility with existing updater file sets.
+# Host-only T3 MCP transport.
 MAX_RESPONSE = 2 * 1024 * 1024
 PROTOCOL = "2025-03-26"
 

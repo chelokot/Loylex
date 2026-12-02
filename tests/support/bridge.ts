@@ -7,6 +7,7 @@ import { type RunningBridge, startBridge } from "../../src/bridge/server.ts";
 import type { ApprovalAddress, DeploymentStatus, Supervisor } from "../../src/bridge/supervisor.ts";
 import type {
   ApprovalRequest,
+  ApprovalStatus,
   BridgeEvent,
   EventClientMessage,
 } from "../../src/shared/protocol.ts";
@@ -29,15 +30,15 @@ export class FakeSupervisor implements Supervisor {
   deployment: DeploymentStatus = {
     deployedSha: "0123abc",
     activeSlot: "blue",
-    components: { bridge: "running", "agent-blue": "running", "agent-green": "stopped" },
+    components: { bridge: "active", "agent-blue": "active", "agent-green": "inactive" },
   };
 
-  async submit(address: ApprovalAddress, request: ApprovalRequest): Promise<unknown> {
+  async submit(address: ApprovalAddress, request: ApprovalRequest): Promise<ApprovalStatus> {
     this.submitted.push({ address, request });
     return { id: "a".repeat(32), state: "pending", result: null };
   }
 
-  async status(identifier: string): Promise<unknown> {
+  async status(identifier: string): Promise<ApprovalStatus> {
     return { id: identifier, state: "done", result: { exitCode: 0, output: "ok" } };
   }
 

@@ -60,7 +60,7 @@ test("without a router the operator is told once, gets /status and /rollback, an
   command("/status");
   await eventually(() => expect(operatorMessages()).toHaveLength(2));
   expect(operatorMessages()[1]).toContain("активный слот: **blue**");
-  expect(operatorMessages()[1]).toContain("- agent-green: stopped");
+  expect(operatorMessages()[1]).toContain("- agent-green: inactive");
   command("/rollback@loylex_bot");
   await eventually(() => expect(operatorMessages()).toHaveLength(3));
   expect(bridge.supervisor.rollbacks).toBe(1);

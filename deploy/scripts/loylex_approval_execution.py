@@ -1,161 +1,27 @@
-import hashlib
 import hmac
-import json
-import os
-import re
-import shutil
-from pathlib import Path
+import sqlite3
 from typing import Any
 
-from loylex_approval_host import ApprovalError, command, encoded, https_request, installed_file_sha256, secret
-from loylex_approval_packages import (
-    HOST_CONFIG_MODES,
-    HOST_CONFIG_SOURCES,
-    carry_images,
-    host_config_normalized,
-    read_host_file,
-    replace_host_file,
-)
-from loylex_approval_validation import execute_t3
+from loylex_approval_host import ApprovalError, t3_read
+from loylex_http import HttpError
 
 
-class ApprovalExecution:
-    def _github(self, operation: dict[str, Any]) -> dict[str, Any]:
-        status, data = https_request(
-            "api.github.com",
-            f"/repos/{operation['repository']}/{operation['resource']}",
-            operation["method"],
-            encoded(operation["body"]),
-            {
-                "Authorization": f"Bearer {secret('loylex-github-token')}",
-                "Accept": "application/vnd.github+json",
-                "Content-Type": "application/json",
-                "User-Agent": "Loylex-Approvals",
-            },
-        )
-        if status < 200 or status >= 300:
-            raise ApprovalError(f"GitHub operation failed (HTTP {status})")
-        result = json.loads(data) if data else {}
-        return {
-            "status": status,
-            "url": result.get("html_url"),
-            "number": result.get("number"),
-            "id": result.get("id"),
-        }
-
-    def _execute(self, identifier: str) -> None:
-        with self.execution_lock:
-            self._execute_once(identifier)
-
-    def _execute_once(self, identifier: str) -> None:
+class T3Notices:
+    def _t3_result_notice(self, row: sqlite3.Row, snapshot: dict[str, Any], result: dict[str, Any]) -> None:
         try:
-            directory = self.root / identifier
-            package = (directory / "package.txt").read_bytes()
-            row = self._row(identifier)
-            if hashlib.sha256(package).hexdigest() != row["digest"]:
-                raise ApprovalError("Saved package changed")
-            operation = json.loads((directory / "operation.json").read_bytes())
-            if not package.startswith(encoded(operation) + b"\n\n"):
-                raise ApprovalError("Operation does not match package")
-            kind = operation["kind"]
-            if kind == "t3":
-                result = execute_t3(operation, lambda machine, state, attempt: self._t3_connection_notice(identifier, machine, state, attempt))
-            elif kind == "push":
-                if (
-                    hashlib.sha256((directory / "change.bundle").read_bytes()).hexdigest()
-                    != operation["bundleSha256"]
-                ):
-                    raise ApprovalError("Saved bundle changed")
-                self._git(
-                    directory,
-                    "push",
-                    "--porcelain",
-                    "--atomic",
-                    f"--force-with-lease={operation['ref']}:{operation['oldSha']}",
-                    f"https://github.com/{operation['repository']}.git",
-                    f"{operation['newSha']}:{operation['ref']}",
-                    privileged=True,
-                )
-                result = {"newSha": operation["newSha"], "ref": operation["ref"]}
-            elif kind == "pull-request":
-                head_repository = operation.get("headRepository", operation["repository"])
-                for key in ("head", "base"):
-                    repository = head_repository if key == "head" else operation["repository"]
-                    if (
-                        self._remote_sha(
-                            directory,
-                            repository,
-                            f"refs/heads/{operation[key]}",
-                        )
-                        != operation[f"{key}Sha"]
-                    ):
-                        raise ApprovalError("PR branch changed; submit a new request")
-                body = {key: operation[key] for key in ("head", "base", "title", "body")}
-                if head_repository != operation["repository"]:
-                    owner, repository = head_repository.split("/")
-                    body["head"] = f"{owner}:{operation['head']}"
-                    body["head_repo"] = repository
-                result = self._github(
-                    {
-                        "repository": operation["repository"],
-                        "resource": "pulls",
-                        "method": "POST",
-                        "body": body,
-                    }
-                )
-            elif kind in {"bridge", "infrastructure"}:
-                if self._installed_commit(kind) != operation["oldCommit"]:
-                    raise ApprovalError("Installed infrastructure changed; submit a new request")
-                result = self._deploy(directory, operation)
-            elif kind == "host-config":
-                if self._installed_commit(kind) != operation["oldCommit"]:
-                    raise ApprovalError("Installed host configuration changed; submit a new request")
-                result = self._host_config(directory, operation)
-            elif kind == "tailnet":
-                from loylex_tailnet_serve import tailnet_execute  # Lazy: installed separately.
-                result = tailnet_execute(identifier, operation)
-            else:
-                result = self._github(operation)
-            self._update(
-                identifier,
-                state="succeeded",
-                result=json.dumps(result, ensure_ascii=False),
-            )
-        except Exception as error:
-            detail = str(error) if isinstance(error, ApprovalError) else type(error).__name__
-            self._update(identifier, state="failed", result=detail)
-        row = self._row(identifier)
-        if row["state"] == "succeeded":
-            if operation['kind'] == 't3' and operation['action'] == 'confirm-connect':
-                try:
-                    self._telegram('sendMessage', {'chat_id': row['chat_id'], 'text': 'T3 подключён. Можно выбирать проект и запускать задачи.', 'reply_parameters': {'message_id': row['reply_id']}})
-                except Exception:
-                    pass
-            if operation['kind'] == 't3' and operation['action'] == 'connect':
-                try:
-                    self._telegram('sendMessage', {
-                        'chat_id': row['chat_id'],
-                        'text': 'Открой ссылку T3 Connect и подтверди код: ' + str(result.get('userCode', '')) + '. Затем здесь появится кнопка подтверждения конкретного компьютера.',
-                        'reply_parameters': {'message_id': row['reply_id']},
-                        **({'message_thread_id': row['thread_id']} if row['thread_id'] is not None else {}),
-                        'reply_markup': {'inline_keyboard': [[{'text': 'Подключить T3', 'url': result['authorizationUrl']}]]}})
-                except Exception:
-                    pass  # URL remains available through the approved result, never rerun login automatically.
-            return
-        try:
-            self._telegram(
-                "sendMessage",
-                {
-                    "chat_id": row["chat_id"],
-                    "text": f"{identifier}: {row['state']}\n{row['result']}",
-                    "reply_parameters": {"message_id": row["message_id"]},
-                },
-            )
-        except ApprovalError:
-            pass
+            if snapshot['action'] == 'confirm-connect':
+                self._telegram('sendMessage', {'chat_id': row['chat_id'], 'text': 'T3 подключён. Можно выбирать проект и запускать задачи.', 'reply_parameters': {'message_id': row['reply_id']}})
+            if snapshot['action'] == 'connect':
+                self._telegram('sendMessage', {
+                    'chat_id': row['chat_id'],
+                    'text': 'Открой ссылку T3 Connect и подтверди код: ' + str(result.get('userCode', '')) + '. Затем здесь появится кнопка подтверждения конкретного компьютера.',
+                    'reply_parameters': {'message_id': row['reply_id']},
+                    **({'message_thread_id': row['thread_id']} if row['thread_id'] is not None else {}),
+                    'reply_markup': {'inline_keyboard': [[{'text': 'Подключить T3', 'url': result['authorizationUrl']}]]}})
+        except HttpError:
+            pass  # URL remains available through the approved result, never rerun login automatically.
 
     def _t3_connection_notice(self, identifier: str, machine: str, state: str, attempt: str) -> None:
-        from loylex_approval_host import t3_read
         pending = t3_read('t3-pending.json', {}).get(machine, {})
         if pending.get('attemptId') != attempt:
             return
@@ -166,126 +32,6 @@ class ApprovalExecution:
         else:
             self._telegram('sendMessage', {'chat_id': row['chat_id'], 'text': 'Вход T3 не завершён. Запроси новую ссылку; команды на компьютере не запускались.',
                                            'reply_parameters': {'message_id': row['reply_id']}})
-
-    def _host_config(self, directory: Path, operation: dict[str, Any]) -> dict[str, Any]:
-        # Fail closed on any local edit since review; only the deployed image pins may differ.
-        home = Path.home()
-        installed: dict[str, bytes] = {}
-        for name, (_, destination) in HOST_CONFIG_SOURCES.items():
-            installed[name] = read_host_file(home / destination)
-            if (
-                hashlib.sha256(host_config_normalized(name, installed[name])).hexdigest()
-                != operation["files"][name]["installedSha256"]
-            ):
-                raise ApprovalError(f"Installed host file changed: {name}; submit a new request")
-        content: dict[str, bytes] = {}
-        for name, (source, _) in HOST_CONFIG_SOURCES.items():
-            content[name] = self._git(directory, "show", f"{operation['commit']}:{source}")
-            if name == "compose.yaml":
-                content[name] = carry_images(installed[name], content[name])
-            if (
-                hashlib.sha256(host_config_normalized(name, content[name])).hexdigest()
-                != operation["files"][name]["newSha256"]
-            ):
-                raise ApprovalError("Approved host configuration changed; submit a new request")
-        manifests = home / "backups/loylex-manifests"
-        manifests.mkdir(parents=True, exist_ok=True)
-        manifests.chmod(0o755)
-        replaced: list[str] = []
-        try:
-            for name, (_, destination) in HOST_CONFIG_SOURCES.items():
-                replace_host_file(home / destination, content[name], HOST_CONFIG_MODES[name])
-                replaced.append(name)
-        except OSError:
-            # Restore what this operation already replaced, so a failed install never leaves a mixed pair.
-            for name in replaced:
-                replace_host_file(home / HOST_CONFIG_SOURCES[name][1], installed[name], HOST_CONFIG_MODES[name])
-            raise
-        (self.root / "host-config-commit").write_text(operation["commit"])
-        return {"commit": operation["commit"], "files": list(HOST_CONFIG_SOURCES)}
-
-    def _deploy(self, directory: Path, operation: dict[str, Any]) -> dict[str, Any]:
-        commit = operation["commit"]
-        source = directory / "source"
-        source.mkdir()
-        archive = self._git(directory, "archive", commit)
-        command(
-            [
-                "tar",
-                "-x",
-                "-C",
-                str(source),
-                "--no-same-owner",
-                "--no-same-permissions",
-            ],
-            input_bytes=archive,
-        )
-        if operation["kind"] == "infrastructure":
-            for name in operation["files"]:
-                candidate = source / "deploy/scripts" / name
-                if not candidate.is_file() or not candidate.resolve().is_relative_to(
-                    source.resolve()
-                ):
-                    raise ApprovalError(f"Missing regular infrastructure file: {name}")
-                installed = Path.home() / ".local/bin" / name
-                if installed_file_sha256(installed) != operation["installedFiles"][name]:
-                    raise ApprovalError("Installed infrastructure file changed")
-            for name in operation["files"]:
-                destination = Path.home() / ".local/bin" / name
-                temporary = destination.with_suffix(".new")
-                shutil.copyfile(source / "deploy/scripts" / name, temporary)
-                temporary.chmod(0o755)
-                os.replace(temporary, destination)
-            (self.root / "infrastructure-commit").write_text(commit)
-            command(
-                [
-                    "systemd-run",
-                    "--user",
-                    "--on-active=10s",
-                    "systemctl",
-                    "--user",
-                    "restart",
-                    "loylex-supervisor.service",
-                ]
-            )
-            return {
-                "commit": commit,
-                "restart": "scheduled",
-                "files": operation["files"],
-            }
-        image = f"ghcr.io/chelokot/loylex-bridge:approved-{commit}"
-        recipe = directory / "bridge.Containerfile"
-        recipe.write_text(operation["buildRecipe"])
-        command(
-            [
-                "podman",
-                "build",
-                "--memory=1g",
-                "--cpu-period=100000",
-                "--cpu-quota=100000",
-                "--pull=never",
-                "--label",
-                f"org.opencontainers.image.revision={commit}",
-                "--label",
-                "org.opencontainers.image.source=https://github.com/chelokot/Loylex",
-                "--tag",
-                image,
-                "--file",
-                str(recipe),
-                str(source),
-            ],
-            timeout=900,
-        )
-        digest = (
-            command(["podman", "image", "inspect", "--format", "{{.Digest}}", image])
-            .decode()
-            .strip()
-        )
-        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
-            raise ApprovalError("Invalid built bridge image digest")
-        image = f"ghcr.io/chelokot/loylex-bridge@{digest}"
-        self.supervisor.deploy_bridge(image, operation["oldCommit"])
-        return {"commit": commit, "image": image}
 
 
 def complete_t3_enrollment(self: Any, machine: str, record: dict, account: str) -> None:

@@ -1,0 +1,51 @@
+# Approvals
+
+The host supervisor owns every action that needs the operator. The agent asks through the bridge
+(`POST /v1/approvals`); the bridge forwards to the supervisor's bridge listener.
+
+## Bridge listener
+
+TLS on port 8790 with the certificate in `~/.config/loylex/bridge-certificate.pem`, mounted in the
+bridge as `loylex-bridge-supervisor-ca`. Every route needs `Authorization: Bearer` with
+`~/.config/loylex/bridge-supervisor-token` (`loylex-bridge-supervisor-token` in the bridge).
+
+| Route | Result |
+| --- | --- |
+| `POST /v1/approvals/submit {chatId, replyId, threadId, operation}` | `ApprovalStatus`, after the Telegram notice is sent |
+| `GET /v1/approvals/<id>` | `ApprovalStatus` |
+| `POST /v1/approvals/callback <Telegram callback query>` | `{accepted, state}` |
+| `POST /v1/bridge/rollback-agent` | `{ok: true, slot}`: the previous agent slot is live again |
+| `GET /v1/bridge/status` | `{deployedSha, activeSlot, components}` |
+
+`operation` is `ApprovalRequest` from `src/shared/protocol.ts`.
+
+## Kinds
+
+| Kind | Telegram notice | Approve | Lifetime |
+| --- | --- | --- | --- |
+| `merge {pr}` | Title, link, author, head, files with +/- in `<details>` | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
+| `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd, timeout | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
+| `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
+| `t3` | Unchanged | Unchanged | 1 hour |
+
+Reject closes the request. For `merge` it also comments "Rejected by the operator in Telegram" and
+closes the PR. Every 30 seconds the supervisor polls pending merges: merged on GitHub becomes
+`done`, closed becomes `rejected`, an operator approval on GitHub becomes `approved` (waiting for
+the merge). Expired requests become `rejected`.
+
+## Rules
+
+- Only a live callback from user 426043802, not a bot, on the original unedited chat and message
+  of a pending, unexpired request decides it.
+- `pending -> executing` is committed before the single attempt. An execution interrupted by a
+  restart is marked failed and never replayed.
+- At most three active requests per chat, ten in total and thirty created per hour.
+- The operator token is the Podman secret `loylex-github-token`; the bot token is
+  `loylex-telegram-token`. Neither leaves the host.
+- State: `~/.local/state/loylex-supervisor/approvals.sqlite`.
+
+Admin bypass: branch protection does not apply to repository admins unless "Do not allow bypassing
+the above settings" is enabled
+([About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)),
+so the operator's merge of a PR that fails `guard` goes through. This path has not been exercised
+live yet.

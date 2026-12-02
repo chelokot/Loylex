@@ -66,7 +66,7 @@ export async function startBridge(
       await telegram.answerCallbackQuery(
         callback.id,
         result.accepted
-          ? result.state === "cancelled"
+          ? result.state === "rejected"
             ? "Заявка отменена"
             : "Одобрено; операция выполняется"
           : "Подтверждение отклонено: только оператор, исходная кнопка и действующая заявка",

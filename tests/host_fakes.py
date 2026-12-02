@@ -1,0 +1,235 @@
+import io
+import json
+import os
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from unittest import mock
+
+
+SCRIPTS = Path(__file__).parents[1] / "deploy/scripts"
+sys.path.insert(0, str(SCRIPTS))
+import loylex_approvals
+import loylex_github
+
+Respond = Callable[[str, str, bytes, dict[str, str]], tuple[int, Any]]
+
+
+class FakeServer:
+    def __init__(self, respond: Respond) -> None:
+        self.requests: list[tuple[str, str, bytes, dict[str, str]]] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_: Any) -> None:
+                return
+
+            def handle_one(self) -> None:
+                body = self.rfile.read(int(self.headers.get("content-length", "0")))
+                headers = {key.lower(): value for key, value in self.headers.items()}
+                outer.requests.append((self.command, self.path, body, headers))
+                status, payload = respond(self.command, self.path, body, headers)
+                data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = handle_one
+
+        outer = self
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class FakeTelegram(FakeServer):
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.next_message = 100
+        self.failing: set[str] = set()
+        super().__init__(self.respond)
+
+    def respond(self, _: str, path: str, body: bytes, __: dict[str, str]) -> tuple[int, Any]:
+        method = path.rpartition("/")[2]
+        payload = json.loads(body)
+        self.calls.append((method, payload))
+        if method in self.failing:
+            return 400, {"ok": False, "error_code": 400, "description": "Bad Request"}
+        if method.startswith("send"):
+            self.next_message += 1
+            return 200, {"ok": True, "result": {"message_id": self.next_message, "chat": {"id": payload["chat_id"]}}}
+        return 200, {"ok": True, "result": True}
+
+    def sent(self, method: str) -> list[dict[str, Any]]:
+        return [payload for name, payload in self.calls if name == method]
+
+
+class FakeGitHub(FakeServer):
+    def __init__(self) -> None:
+        self.head = ""
+        self.trees: dict[str, dict[str, Any]] = {}
+        self.tarballs: dict[str, bytes] = {}
+        self.viewer = "chelokot"
+        self.pulls: dict[int, dict[str, Any]] = {}
+        self.mutations: list[tuple[str, dict[str, Any]]] = []
+        super().__init__(self.respond)
+
+    def pull(self, number: int, head: str, author: str = "loylex-app[bot]") -> dict[str, Any]:
+        self.pulls[number] = {
+            "id": f"PR_{number}", "state": "OPEN", "title": "Teach the *router* <new> tricks", "headRefOid": head,
+            "author": {"login": author}, "additions": 5, "deletions": 1, "changedFiles": 2,
+            "files": {"nodes": [{"path": "src/agent/router.ts", "additions": 4, "deletions": 1},
+                                {"path": "docs/notes_v2.md", "additions": 1, "deletions": 0}]},
+            "viewerLatestReview": None,
+        }
+        return self.pulls[number]
+
+    def respond(self, method: str, path: str, body: bytes, headers: dict[str, str]) -> tuple[int, Any]:
+        if path == "/graphql":
+            assert headers["authorization"] == "Bearer operator-token"
+            request = json.loads(body)
+            return 200, self.graphql(request["query"], request["variables"])
+        if path == "/repos/chelokot/Loylex/git/ref/heads/main":
+            return 200, {"object": {"sha": self.head}}
+        if path.startswith("/repos/chelokot/Loylex/git/trees/"):
+            sha = path.rpartition("/")[2].partition("?")[0]
+            return (200, self.trees[sha]) if sha in self.trees else (404, {"message": "Not Found"})
+        if path.startswith("/chelokot/Loylex/tar.gz/"):
+            return 200, self.tarballs[path.rpartition("/")[2]]
+        assert headers["authorization"] == "Bearer operator-token"
+        return 201, {"method": method, "path": path, "body": json.loads(body) if body else None}
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if query.startswith("query"):
+            pull = self.pulls.get(variables["number"])
+            return {"data": {"viewer": {"login": self.viewer}, "repository": {"pullRequest": pull}}}
+        pull = next(item for item in self.pulls.values() if item["id"] == variables["id"])
+        self.mutations.append((query.split("(input")[0].split("{ ")[-1], variables))
+        if "mergePullRequest" in query:
+            if variables["head"] != pull["headRefOid"]:
+                return {"errors": [{"message": "Head branch was modified. Review and try the merge again."}]}
+            pull["state"] = "MERGED"
+        if "closePullRequest" in query:
+            pull["state"] = "CLOSED"
+        return {"data": {}}
+
+
+def tree(files: dict[str, str]) -> dict[str, Any]:
+    return {"truncated": False, "tree": [
+        {"path": path, "mode": "100755" if path.endswith("supervisor") else "100644", "type": "blob", "sha": content}
+        for path, content in files.items()
+    ]}
+
+
+def tarball(sha: str, files: dict[str, str]) -> bytes:
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        for path, content in files.items():
+            data = content.encode()
+            member = tarfile.TarInfo(f"chelokot-Loylex-{sha[:7]}/{path}")
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    return stream.getvalue()
+
+
+FAKE_CLI = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+path = Path(os.environ["LOYLEX_FAKE_HOST_STATE"])
+state = json.loads(path.read_text())
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+projects = {"loylex-bridge": "loylex-bridge", "loylex-worker-blue": "loylex-agent-blue", "loylex-worker-green": "loylex-agent-green"}
+code = 0
+if name == "podman" and args[:2] == ["secret", "inspect"]:
+    print(json.dumps([{"SecretData": state["secrets"][args[-1]]}]))
+    sys.exit(0)
+state["calls"].append([name, *args])
+if name == "pm3" and args[0] in ("start", "restart"):
+    state["containers"][projects[args[1]]] = "running"
+elif name == "pm3" and args[0] == "stop":
+    state["containers"][projects[args[1]]] = "exited"
+elif name == "podman" and args[0] == "inspect":
+    code = 0 if args[-1] in state["containers"] else 1
+    print(state["containers"].get(args[-1], ""))
+elif name == "podman" and args[:2] == ["healthcheck", "run"]:
+    code = 1 if args[2] in state["unhealthy"] else 0
+    if code:
+        state["unhealthy"].remove(args[2])
+elif name == "podman" and args[0] == "pull":
+    code = 0 if args[-1] in state["images"] else 1
+elif name == "podman" and args[:2] == ["image", "inspect"]:
+    print(state["images"][args[2]])
+path.write_text(json.dumps(state))
+sys.exit(code)
+'''
+
+
+class FakeHost:
+    def __init__(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.home = Path(self.temporary.name)
+        self.bin = self.home / "fake-bin"
+        self.bin.mkdir()
+        for name in ("podman", "pm3", "systemctl", "systemd-run"):
+            (self.bin / name).write_text(FAKE_CLI)
+            (self.bin / name).chmod(0o755)
+        self.state_path = self.home / "fake-host.json"
+        self.state = {
+            "calls": [], "unhealthy": [], "images": {},
+            "containers": {"loylex-bridge": "running", "loylex-agent-blue": "running", "loylex-agent-green": "exited"},
+            "secrets": {"loylex-github-token": "operator-token", "loylex-telegram-token": "bot-token"},
+        }
+        self.save()
+        self.environment = mock.patch.dict(os.environ, {
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "LOYLEX_FAKE_HOST_STATE": str(self.state_path),
+        })
+        self.environment.start()
+
+    def save(self) -> None:
+        self.state_path.write_text(json.dumps(self.state))
+
+    def load(self) -> dict[str, Any]:
+        self.state = json.loads(self.state_path.read_text())
+        return self.state
+
+    def calls(self, name: str) -> list[list[str]]:
+        return [call[1:] for call in self.load()["calls"] if call[0] == name]
+
+    def close(self) -> None:
+        self.environment.stop()
+        self.temporary.cleanup()
+
+
+class HostFixture:
+    def setUp(self) -> None:
+        self.host = FakeHost()
+        self.telegram = FakeTelegram()
+        self.github = FakeGitHub()
+        for patch in (
+            mock.patch.object(loylex_approvals, "TELEGRAM_API", self.telegram.origin),
+            mock.patch.object(loylex_github, "API", self.github.origin),
+            mock.patch.object(loylex_github, "CODELOAD", self.github.origin),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.host.close)
+        self.addCleanup(self.telegram.close)
+        self.addCleanup(self.github.close)
+
+
+def wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 10
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition was not reached within 10 seconds")
+        time.sleep(0.01)
