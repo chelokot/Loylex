@@ -51,8 +51,8 @@ File export is an approved full-access task for one non-secret project-relative
 file up to 32 KiB, followed by a separately approved result read:
 
 ```text
-loylex t3 export JOB home PROJECT_ID relative/report.txt
-loylex t3 read JOB home THREAD_ID
+loylex t3 export home PROJECT_ID relative/report.txt
+loylex t3 read home THREAD_ID
 loylex t3 save-export READ_APPROVAL_ID /tmp/report.txt relative/report.txt
 loylex upload CHAT_ID /tmp/report.txt
 ```
