@@ -92,7 +92,7 @@ function safeName(value: string | null, index: number, mimeType: string | null):
 }
 
 async function downloadOne(
-  bridge: BridgeClient,
+  bridge: Pick<BridgeClient, "downloadMedia">,
   attachment: AttachmentReference,
   path: string,
 ): Promise<number> {
@@ -110,7 +110,7 @@ export type StagedAttachments = {
 };
 
 export async function stageAttachments(
-  bridge: BridgeClient,
+  bridge: Pick<BridgeClient, "downloadMedia">,
   job: AgentJob,
 ): Promise<StagedAttachments> {
   const references = attachmentReferences(job.attachments);

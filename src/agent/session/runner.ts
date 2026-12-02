@@ -1,0 +1,226 @@
+import { randomUUID } from "node:crypto";
+import { unavailableAssessment } from "../../shared/assessment.ts";
+import type { AgentJob, TelegramMessage } from "../../shared/types.ts";
+import { type AgentTokenUsage, addAgentTokenUsage } from "../../shared/usage.ts";
+import type { AgentProvider } from "../agent-run.ts";
+import { assessConversation } from "../assessment.ts";
+import { stageAttachments } from "../attachments.ts";
+import type { BridgeClient } from "../bridge.ts";
+import type { AgentConfig } from "../config.ts";
+import { leylobucksFooter } from "../economy/economy-presentation.ts";
+import {
+  executeJobWithFallback,
+  ProviderLimitCooldown,
+  type ProviderRunner,
+  providerLabel,
+} from "../provider-runner.ts";
+import { responseOptions } from "../router/message-options.ts";
+import { failureMessage } from "../router/presentation.ts";
+import type { StateDatabase } from "../state/database.ts";
+import type { Telegram } from "../telegram.ts";
+import { LiveStatus } from "./live-status.ts";
+import type { ApprovalTarget } from "./socket.ts";
+import { SteerDelivery } from "./steer-delivery.ts";
+
+export const missingReplyNotice =
+  "Не получилось ответить: сессия завершилась, не отправив сообщение. Повторите запрос или ответьте на это сообщение, чтобы продолжить.";
+const heartbeatIntervalMs = 20_000;
+
+export type JobRunnerOptions = {
+  config: AgentConfig;
+  state: StateDatabase;
+  bridge: BridgeClient;
+  telegram: Telegram;
+  runners: Record<AgentProvider, ProviderRunner>;
+  generation: number;
+  isLeylobucksEnabled(userId: number | null): boolean;
+};
+
+export class JobRunner {
+  readonly #sessions = new Map<string, number>();
+  readonly #active = new Set<Promise<void>>();
+  readonly #cooldown = new ProviderLimitCooldown();
+  #claiming = true;
+  #wake: (() => void) | null = null;
+
+  constructor(private readonly options: JobRunnerOptions) {}
+
+  jobForToken(token: string): number | null {
+    return this.#sessions.get(token) ?? null;
+  }
+
+  approvalTarget(jobId: number): ApprovalTarget {
+    const address = this.options.state.jobAddress(jobId);
+    return {
+      chatId: address.chatId,
+      replyTo: address.messageId,
+      messageThreadId: address.threadId,
+    };
+  }
+
+  recordSent(jobId: number, message: TelegramMessage, text: string): void {
+    this.options.state.recordSessionMessage(jobId, message, text);
+  }
+
+  markSilent(jobId: number): void {
+    this.options.state.markSilent(jobId);
+  }
+
+  wake(): void {
+    this.#wake?.();
+  }
+
+  stopClaiming(): void {
+    this.#claiming = false;
+    this.wake();
+  }
+
+  async run(): Promise<void> {
+    const { config, state, generation, isLeylobucksEnabled } = this.options;
+    while (this.#claiming) {
+      if (this.#active.size >= config.maxConcurrentJobs) {
+        await Promise.race(this.#active);
+        continue;
+      }
+      const job = state.claimNext(generation, config.contextMessages, isLeylobucksEnabled);
+      if (job) {
+        const task: Promise<void> = this.#process(job).finally(() => this.#active.delete(task));
+        this.#active.add(task);
+        continue;
+      }
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve;
+        setTimeout(resolve, config.pollIntervalMs);
+      });
+    }
+    await Promise.allSettled(this.#active);
+  }
+
+  async #process(job: AgentJob): Promise<void> {
+    const { config, state, bridge, telegram, runners, generation } = this.options;
+    const token = randomUUID();
+    this.#sessions.set(token, job.id);
+    const cancellation = new AbortController();
+    const status = new LiveStatus(bridge, state, job);
+    const steers = new SteerDelivery(state, telegram, job, cancellation.signal);
+    const monitor = this.#monitor(job.id, status, cancellation);
+    let staged: Awaited<ReturnType<typeof stageAttachments>> | null = null;
+    let usage: AgentTokenUsage | null = null;
+    let threadId = job.resumeThreadId;
+    try {
+      await status.start();
+      staged = await stageAttachments(bridge, job);
+      const executed = await executeJobWithFallback({
+        config,
+        job,
+        stagedAttachments: staged.files,
+        signal: cancellation.signal,
+        environment: {
+          LOYLEX_SESSION_TOKEN: token,
+          LOYLEX_ROUTER_SOCKET: config.routerSocketPath,
+        },
+        cooldown: this.#cooldown,
+        runners,
+        isCancelled: async () => cancellation.signal.aborted || state.isJobCancelled(job.id),
+        loadFallbackContext: async () => state.fallbackContext(job.id, config.contextMessages),
+        onEvent: (event) => status.report(event),
+        onUsage: async (observedUsage, observedThreadId) => {
+          usage = observedUsage;
+          threadId = observedThreadId;
+          state.recordUsage(job.id, observedUsage, observedThreadId);
+        },
+        onReady: (control) => steers.attach(control),
+        onThreadId: (observedThreadId) => {
+          threadId = observedThreadId;
+        },
+        onFallback: (notice) =>
+          status.report({
+            kind: "status",
+            text: `Лимит ${providerLabel(notice.from)} — переключаюсь на ${providerLabel(notice.to)}`,
+          }),
+      });
+      await steers.settle();
+      threadId = executed.result.threadId;
+      usage = executed.usage ?? executed.result.usage ?? usage;
+      if (cancellation.signal.aborted) return;
+      const footer = await this.#settleEconomy(job, cancellation.signal, (evaluation) => {
+        usage = usage ? addAgentTokenUsage(usage, evaluation) : evaluation;
+      });
+      if (!state.jobReplied(job.id)) await this.#notify(job, missingReplyNotice);
+      state.complete(job.id, generation, threadId, usage);
+      await status.finish(footer);
+    } catch (error) {
+      if (cancellation.signal.aborted || state.isJobCancelled(job.id)) return;
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(JSON.stringify({ level: "error", jobId: job.id, message }));
+      await this.#notify(job, failureMessage(message));
+      state.fail(job.id, generation, message, usage, threadId);
+      await status.finish(null);
+    } finally {
+      this.#sessions.delete(token);
+      cancellation.abort();
+      await monitor;
+      await staged?.cleanup();
+      if (state.isJobCancelled(job.id)) await status.finish(null);
+      await steers.notifyUndelivered();
+    }
+  }
+
+  async #settleEconomy(
+    job: AgentJob,
+    signal: AbortSignal,
+    onUsage: (usage: AgentTokenUsage) => void,
+  ): Promise<string | null> {
+    const { config, state, isLeylobucksEnabled } = this.options;
+    if (!job.leylobucks || !isLeylobucksEnabled(job.userId)) return null;
+    const assessment = job.leylobucks.pendingAssessment
+      ? await assessConversation(config, job, signal, onUsage).catch(() => unavailableAssessment)
+      : unavailableAssessment;
+    state.settleLeylobucksAssessment(job.id, assessment);
+    const economy = state.jobEconomy(job.id);
+    return economy ? leylobucksFooter(economy) : null;
+  }
+
+  async #notify(job: AgentJob, markdown: string): Promise<void> {
+    try {
+      const message = await this.options.telegram.sendRich(
+        job.chatId,
+        markdown,
+        responseOptions(job.chatType, job.messageId, job.messageThreadId),
+      );
+      this.options.state.recordSessionMessage(job.id, message, "");
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: "warn",
+          jobId: job.id,
+          event: "notice_unavailable",
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+  }
+
+  async #monitor(jobId: number, status: LiveStatus, cancellation: AbortController): Promise<void> {
+    const { state, generation } = this.options;
+    let nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+    while (!cancellation.signal.aborted) {
+      if (state.isJobCancelled(jobId)) {
+        cancellation.abort();
+        return;
+      }
+      if (Date.now() >= nextHeartbeatAt) {
+        if (!state.heartbeat(jobId, generation)) {
+          cancellation.abort();
+          return;
+        }
+        await status.renew();
+        nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+      }
+      await Promise.race([
+        Bun.sleep(500),
+        new Promise((resolve) => cancellation.signal.addEventListener("abort", resolve)),
+      ]);
+    }
+  }
+}

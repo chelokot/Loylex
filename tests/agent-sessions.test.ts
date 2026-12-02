@@ -1,0 +1,139 @@
+import { afterEach, expect, test } from "bun:test";
+import { missingReplyNotice } from "../src/agent/session/runner.ts";
+import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
+import { AgentHarness, finalAssistantText, until } from "./support/agent-harness.ts";
+
+const group: TelegramChat = { id: -100777, type: "supergroup", title: "Group" };
+const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
+let harness: AgentHarness;
+
+afterEach(async () => {
+  await harness.stop();
+});
+
+function sendsTo(chatId: number) {
+  return harness.bridge.calls.filter(
+    (call) => call.method === "sendRichMessage" && call.params.chat_id === chatId,
+  );
+}
+
+test("a session replies through the CLI and a reply to that message continues its thread", async () => {
+  harness = new AgentHarness();
+  harness.script = async (_run, session) => {
+    const sent = await session.cli("send", String(group.id), `answer ${harness.runs.length}`);
+    expect(sent.code).toBe(0);
+  };
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex hello");
+  await until(() => sendsTo(group.id).length === 1);
+  const answer = harness.bridge.sent[0];
+  if (!answer) throw new Error("no answer sent");
+  expect(
+    harness.bridge.calls.some((call) => JSON.stringify(call.params).includes(finalAssistantText)),
+  ).toBe(false);
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+
+  harness.bridge.message(group, alice, "and more", {
+    reply_to_message: answer,
+  });
+  await until(() => harness.runs.length === 2);
+  expect(harness.runs[1]?.resumeThreadId).toBe("thread-1");
+});
+
+test("a turn without a reply or silent gets an automatic failure notice", async () => {
+  harness = new AgentHarness();
+  harness.script = async () => {};
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex do it");
+  await until(() => sendsTo(group.id).length === 1);
+  expect(JSON.stringify(sendsTo(group.id)[0]?.params)).toContain(missingReplyNotice);
+});
+
+test("loylex silent ends a turn without any message", async () => {
+  harness = new AgentHarness();
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex nothing to say");
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+  await Bun.sleep(100);
+  expect(sendsTo(group.id)).toHaveLength(0);
+});
+
+test("the live status is created with a lease, streamed and removed at the end", async () => {
+  harness = new AgentHarness();
+  harness.script = async (run, session) => {
+    await run.onEvent({ kind: "command", text: "ls -la" });
+    await session.cli("silent");
+  };
+  await harness.start();
+  const request = harness.bridge.message(group, alice, "loylex list files");
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+  const status = harness.bridge.statuses.get("1");
+  expect(status?.leaseSeconds).toBe(120);
+  expect(status?.replyTo).toBe(request.message_id);
+  expect(status?.markdown).toContain("ls -la");
+  expect(status?.finished?.keep).toBe(true);
+});
+
+for (const [name, interrupt] of [
+  ["an expired status", (statusId: string) => harness.bridge.expireStatus(statusId)],
+  [
+    "a stop press on the draft",
+    (statusId: string) =>
+      harness.bridge.update({
+        stopped_message_generation: { chat: group, draft_id: Number(statusId) },
+      }),
+  ],
+] as const) {
+  test(`${name} cancels the running job`, async () => {
+    harness = new AgentHarness();
+    let aborted = false;
+    harness.script = (run) =>
+      new Promise((_resolve, reject) => {
+        run.signal.addEventListener("abort", () => {
+          aborted = true;
+          reject(new Error("cancelled"));
+        });
+      });
+    await harness.start();
+    harness.bridge.message(group, alice, "loylex long work");
+    await until(() => harness.runs.length === 1);
+    interrupt("1");
+    await until(() => aborted);
+    await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+    expect(
+      sendsTo(group.id).every((call) => !JSON.stringify(call.params).includes(missingReplyNotice)),
+    ).toBe(true);
+  });
+}
+
+test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
+  harness = new AgentHarness();
+  const steered: string[] = [];
+  let finish: () => void = () => {};
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          steered.push(text);
+        },
+      });
+      finish = () => resolve(session.cli("silent"));
+    });
+  await harness.start();
+  const request = harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.runs.length === 1);
+  harness.bridge.message(group, alice, "/steer use tabs", {
+    reply_to_message: request,
+  });
+  await until(() => steered.length === 1);
+  harness.bridge.update({
+    edited_message: { ...request, text: "loylex start over", edit_date: 1 },
+  });
+  await until(() => steered.length === 2);
+  expect(steered[0]).toContain("use tabs");
+  expect(steered[1]).toContain("start over");
+  finish();
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+  expect(harness.runs).toHaveLength(1);
+});

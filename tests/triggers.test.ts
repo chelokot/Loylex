@@ -13,8 +13,11 @@ import {
   parseTestBumpCommand,
   promptWithQuote,
   steerCommandText,
-} from "../src/bridge/triggers.ts";
+} from "../src/agent/router/triggers.ts";
+import { defaultTriggerNames } from "../src/agent/state/schema.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
+
+const bot = { id: 42, username: "LoylexBot" };
 
 function message(
   text: string,
@@ -45,23 +48,59 @@ describe("detectTrigger", () => {
     ["Лойдекс найди это", "найди это"],
     ["Лейдекс найди это", "найди это"],
   ])("accepts case-insensitive prefix %s", (input, expected) => {
-    expect(detectTrigger(message(input), 42)).toEqual({ kind: "prefix", prompt: expected });
+    expect(detectTrigger(message(input), bot, defaultTriggerNames)).toEqual({
+      kind: "prefix",
+      prompt: expected,
+    });
   });
 
   test("does not match a longer word", () => {
-    expect(detectTrigger(message("loylexical"), 42)).toBeNull();
-    expect(detectTrigger(message("чмохов"), 42)).toBeNull();
+    expect(detectTrigger(message("loylexical"), bot, defaultTriggerNames)).toBeNull();
+    expect(detectTrigger(message("чмохов"), bot, defaultTriggerNames)).toBeNull();
   });
 
   test("ignores Лейло, which belongs to the other bot", () => {
-    expect(detectTrigger(message("Лейло это правда?"), 42)).toBeNull();
-    expect(detectTrigger(message("лейло"), 42)).toBeNull();
-    expect(detectTrigger(message("ЛЕЙЛО: привет"), 42)).toBeNull();
-    expect(detectTrigger(message("Лейлон это правда?"), 42)).toBeNull();
+    expect(detectTrigger(message("Лейло это правда?"), bot, defaultTriggerNames)).toBeNull();
+    expect(detectTrigger(message("лейло"), bot, defaultTriggerNames)).toBeNull();
+    expect(detectTrigger(message("ЛЕЙЛО: привет"), bot, defaultTriggerNames)).toBeNull();
+    expect(detectTrigger(message("Лейлон это правда?"), bot, defaultTriggerNames)).toBeNull();
+  });
+
+  test("takes trigger names as data and matches them literally", () => {
+    expect(detectTrigger(message("Лейло, привет"), bot, ["лейло"])).toEqual({
+      kind: "prefix",
+      prompt: "привет",
+    });
+    expect(detectTrigger(message("c++: собери"), bot, ["c++"])).toEqual({
+      kind: "prefix",
+      prompt: "собери",
+    });
+    expect(detectTrigger(message("cxx: собери"), bot, ["c.."])).toBeNull();
+    expect(detectTrigger(message("loylex status"), bot, ["чипа"])).toBeNull();
+    expect(detectTrigger(message(""), bot, [])).toBeNull();
+    expect(detectTrigger(message(", привет"), bot, [])).toBeNull();
+  });
+
+  test("starts on a mention of the bot anywhere in the text", () => {
+    expect(detectTrigger(message("глянь, @loylexbot, что тут"), bot, [])).toEqual({
+      kind: "mention",
+      prompt: "глянь, что тут",
+    });
+    expect(detectTrigger(message("@LoylexBot"), bot, [])).toEqual({
+      kind: "mention",
+      prompt: "Ответь на это сообщение.",
+    });
+    expect(detectTrigger(message("@LoylexBot2 привет"), bot, [])).toBeNull();
+    expect(detectTrigger(message("mail@LoylexBot привет"), bot, [])).toBeNull();
+    expect(detectTrigger(message("/help@LoylexBot"), bot, [])).toBeNull();
+    expect(detectTrigger(message("лойлекс спроси @LoylexBot"), bot, defaultTriggerNames)).toEqual({
+      kind: "prefix",
+      prompt: "спроси @LoylexBot",
+    });
   });
 
   test("accepts plain messages in private chats", () => {
-    expect(detectTrigger(message("проверь сервер", "private"), 42)).toEqual({
+    expect(detectTrigger(message("проверь сервер", "private"), bot, defaultTriggerNames)).toEqual({
       kind: "private",
       prompt: "проверь сервер",
     });
@@ -75,7 +114,10 @@ describe("detectTrigger", () => {
       chat: input.chat,
       from: { id: 42, is_bot: true, first_name: "Loylex" },
     };
-    expect(detectTrigger(input, 42)).toEqual({ kind: "reply", prompt: "продолжай" });
+    expect(detectTrigger(input, bot, defaultTriggerNames)).toEqual({
+      kind: "reply",
+      prompt: "продолжай",
+    });
   });
 
   test("recognizes /stop as a reply to Loylex", () => {
@@ -89,7 +131,7 @@ describe("detectTrigger", () => {
 
     expect(isStopCommand(input, 42, "LoylexBot")).toBe(true);
     expect(isStopCommand(input, 42, "AnotherBot")).toBe(false);
-    expect(detectTrigger(input, 42)).toBeNull();
+    expect(detectTrigger(input, bot, defaultTriggerNames)).toBeNull();
 
     input.reply_to_message.from = { id: 8, is_bot: true, first_name: "Other bot" };
     expect(isStopCommand(input, 42, "LoylexBot")).toBe(false);
@@ -115,7 +157,7 @@ describe("detectTrigger", () => {
     };
 
     expect(isSlashCommand(input)).toBe(true);
-    expect(detectTrigger(input, 42)).toBeNull();
+    expect(detectTrigger(input, bot, defaultTriggerNames)).toBeNull();
   });
 
   test("recognizes /tasks with an optional Loylex mention", () => {
@@ -211,27 +253,31 @@ describe("promptWithQuote", () => {
 
 describe("blindTrigger", () => {
   test("strips an inline marker from a normal request", () => {
-    expect(blindTrigger(message("лойлекс тест /blind"), 42)).toEqual({
+    expect(blindTrigger(message("лойлекс тест /blind"), bot, defaultTriggerNames)).toEqual({
       kind: "prefix",
       prompt: "тест",
     });
   });
   test("supports standalone commands and bot mentions", () => {
-    expect(blindTrigger(message("/blind@LoylexBot тест"), 42, "loylexbot")?.prompt).toBe("тест");
-    expect(blindTrigger(message("/blind@OtherBot тест"), 42, "loylexbot")).toBeNull();
+    expect(blindTrigger(message("/blind@LoylexBot тест"), bot, defaultTriggerNames)?.prompt).toBe(
+      "тест",
+    );
+    expect(blindTrigger(message("/blind@OtherBot тест"), bot, defaultTriggerNames)).toBeNull();
   });
   test("requires a separate token and an invocation", () => {
-    expect(blindTrigger(message("лойлекс /blindness"), 42)).toBeNull();
-    expect(blindTrigger(message("тест /blind"), 42)).toBeNull();
+    expect(blindTrigger(message("лойлекс /blindness"), bot, defaultTriggerNames)).toBeNull();
+    expect(blindTrigger(message("тест /blind"), bot, defaultTriggerNames)).toBeNull();
   });
   test("supports private and reply requests", () => {
-    expect(blindTrigger(message("тест /blind", "private"), 42)?.prompt).toBe("тест");
+    expect(blindTrigger(message("тест /blind", "private"), bot, defaultTriggerNames)?.prompt).toBe(
+      "тест",
+    );
     const reply = message("тест /blind");
     reply.reply_to_message = {
       ...message("спойлер"),
       from: { id: 42, is_bot: true, first_name: "bot" },
     };
-    expect(blindTrigger(reply, 42)?.prompt).toBe("тест");
+    expect(blindTrigger(reply, bot, defaultTriggerNames)?.prompt).toBe("тест");
   });
 });
 

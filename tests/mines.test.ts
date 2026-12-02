@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
-import { MinesGame, minefield, neighbors, reveal } from "../src/bridge/mines.ts";
-import type { TelegramClient } from "../src/bridge/telegram.ts";
+import { afterEach, expect, test } from "bun:test";
+import { MinesGame, minefield, neighbors, reveal } from "../src/agent/economy/mines.ts";
+import { Telegram } from "../src/agent/telegram.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
+import { removeStateDirectories, setup } from "./fixtures/state.ts";
+
+afterEach(removeStateDirectories);
 
 test("shared seeds have six mines and a safe expanding fixed start", () => {
   for (let i = 0; i < 100; i++) {
@@ -21,11 +24,18 @@ test("shared seeds have six mines and a safe expanding fixed start", () => {
 
 test("players have separate progress, foreign clicks fail, attempts cannot reset", async () => {
   let id = 100;
-  const telegram = {
-    call: async () => ({ message_id: id++ }),
-    answerCallbackQuery: async () => true,
-  } as unknown as TelegramClient;
-  const game = new MinesGame(":memory:", telegram);
+  const calls: string[] = [];
+  const telegram = new Telegram({
+    telegram: async (method) => {
+      calls.push(method);
+      return method === "editMessageText"
+        ? { ok: false, error_code: 400, description: "Bad Request: message is not modified" }
+        : { ok: true, result: method === "sendMessage" ? { message_id: id++ } : true };
+    },
+  });
+  const state = setup();
+  const connection = state.connection;
+  const game = new MinesGame(connection, telegram);
   const message = (user: number, text: string): TelegramMessage => ({
     message_id: 1,
     date: 0,
@@ -34,7 +44,7 @@ test("players have separate progress, foreign clicks fail, attempts cannot reset
     text,
   });
   await game.command(message(1, "/mines"));
-  const seed = (game.db.query("SELECT seed FROM mines_players").get() as { seed: string }).seed;
+  const seed = (connection.query("SELECT seed FROM mines_players").get() as { seed: string }).seed;
   await game.command(message(2, `/mines ${seed}`));
   const click = (user: number, owner: number, cell: number, messageId: number) =>
     game.callback({
@@ -56,5 +66,6 @@ test("players have separate progress, foreign clicks fail, attempts cannot reset
   expect(game.player(-1, seed, 1)?.lost).toBe(1);
   await game.command(message(1, `/mines ${seed}`));
   expect(game.player(-1, seed, 1)?.lost).toBe(1);
-  game.db.close();
+  expect(calls.filter((method) => method === "editMessageText")).toHaveLength(2);
+  state.close();
 });

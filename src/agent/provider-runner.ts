@@ -108,6 +108,7 @@ export type ExecuteJobOptions = {
   job: AgentJob;
   stagedAttachments: StagedAttachment[];
   signal: AbortSignal;
+  environment: Record<string, string>;
   cooldown: ProviderLimitCooldown;
   runners: Record<AgentProvider, ProviderRunner>;
   isCancelled(): Promise<boolean>;
@@ -179,12 +180,12 @@ async function prepareFallbackJob(
 export async function executeJobWithFallback(
   options: ExecuteJobOptions,
 ): Promise<ExecuteJobResult> {
-  const { config, job, stagedAttachments, signal, cooldown, runners } = options;
+  const { config, job, stagedAttachments, signal, environment, cooldown, runners } = options;
   // A thread stays with the provider that created it unless that provider hits a limit.
   const initialThread: ThreadState =
     job.resumeThreadId === null
       ? { provider: config.provider, injectedBuckets: [] }
-      : await readThreadState(config.statePath, job.resumeThreadId);
+      : await readThreadState(config.threadStatePath, job.resumeThreadId);
 
   const startProvider = initialThread.provider;
   const candidates: AgentProvider[] = [startProvider, ...fallbackChain[startProvider]];
@@ -210,7 +211,7 @@ export async function executeJobWithFallback(
     const rememberThread = async (observedThreadId: string): Promise<void> => {
       if (observedThreadId === rememberedThreadId) return;
       rememberedThreadId = observedThreadId;
-      await writeThreadState(config.statePath, observedThreadId, attemptThread);
+      await writeThreadState(config.threadStatePath, observedThreadId, attemptThread);
     };
     // Public group context must not pull private memory into a shared Telegram thread.
     const buckets =
@@ -231,6 +232,7 @@ export async function executeJobWithFallback(
         resumeThreadId,
         complex: isComplexRequest(attemptJob.prompt),
         signal,
+        environment,
         onEvent: async (event) => {
           const summary = summarizeActivity(event);
           if (summary && activities.length < maxInterruptedActivities) {
@@ -255,7 +257,7 @@ export async function executeJobWithFallback(
       cooldown.clear(provider);
       const totalUsage = combineUsage(accumulatedUsage, result.usage ?? attemptUsage);
       options.onThreadId?.(result.threadId);
-      await writeThreadState(config.statePath, result.threadId, {
+      await writeThreadState(config.threadStatePath, result.threadId, {
         provider,
         injectedBuckets: [...injected, ...buckets.keys],
       });

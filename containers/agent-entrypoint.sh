@@ -5,7 +5,8 @@ umask 077
 repository_path="${LOYLEX_REPOSITORY_PATH:-/workspace/Loylex}"
 worker_ready_path="${LOYLEX_WORKER_READY_PATH:-/tmp/loylex-worker-ready}"
 rm -f "$worker_ready_path"
-mkdir -p "$CODEX_HOME" /memory/buckets /memory/journal /memory/knowledge "$(dirname "$repository_path")"
+mkdir -p "$CODEX_HOME" /memory/buckets /memory/journal /memory/knowledge "$(dirname "$repository_path")" \
+  "$(dirname "${LOYLEX_STATE_PATH:-/home/loylex/state/loylex.sqlite}")"
 
 if [[ ! -f /memory/buckets/index.json ]]; then
   cp -a /opt/loylex/memory-seed/. /memory/
@@ -51,15 +52,21 @@ if [[ -x /usr/local/bin/loylex-warp-supervisor ]] && command -v sudo >/dev/null 
   warp_pid=$!
 fi
 
-while [[ ! -d "$repository_path/.git" ]]; do
-  if [[ -f /home/loylex/.ssh/id_ed25519 ]]; then
-    rm -rf "$repository_path"
-    git clone git@github.com:chelokot/Loylex.git "$repository_path"
-  else
-    mkdir -p "$repository_path"
-    sleep 5
-  fi
+bridge_git_url="${LOYLEX_BRIDGE_URL:-http://loylex-bridge:8787}/v1/git/"
+if [[ -n "${LOYLEX_BRIDGE_TOKEN_FILE:-}" ]]; then
+  bridge_token="$(<"$LOYLEX_BRIDGE_TOKEN_FILE")"
+else
+  bridge_token="$LOYLEX_BRIDGE_TOKEN"
+fi
+git config --global --replace-all url."$bridge_git_url".insteadOf https://github.com/
+git config --global --replace-all http."$bridge_git_url".extraHeader "Authorization: Bearer $bridge_token"
+repository_url="https://github.com/chelokot/Loylex.git"
+
+until [[ -d "$repository_path/.git" ]]; do
+  rm -rf "$repository_path"
+  git clone "$repository_url" "$repository_path" || sleep 5
 done
+git -C "$repository_path" remote set-url origin "$repository_url"
 
 while [[ ! -f "$CODEX_HOME/auth.json" ]]; do
   sleep 5
