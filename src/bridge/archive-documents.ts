@@ -166,13 +166,13 @@ export function eventMessages(event: LoggedEvent): ArchivedMessage[] {
   if (event.kind === "sent") return [{ message: event.payload, source: "sent" }];
   if (event.kind === "bridge") return [];
   const update = event.payload;
+  const callbackMessage = update.callback_query?.message;
   return [
-    update.message,
-    update.edited_message,
-    update.channel_post,
-    update.edited_channel_post,
-    update.callback_query?.message,
-  ].flatMap((message) =>
-    message && message.date !== 0 ? [{ message, source: "bot_api" as const }] : [],
-  );
+    ...[update.message, update.edited_message, update.channel_post, update.edited_channel_post]
+      .filter((message) => message !== undefined)
+      .map((message) => ({ message, source: "bot_api" as const })),
+    ...(callbackMessage && callbackMessage.date !== 0
+      ? [{ message: callbackMessage, source: "sent" as const }]
+      : []),
+  ];
 }

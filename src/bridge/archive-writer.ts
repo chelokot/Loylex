@@ -12,7 +12,7 @@ function report(level: "warn" | "error", event: string, details: Record<string, 
 
 export class ArchiveWriter {
   #stopped = false;
-  #idle = false;
+  #wakeOnAppend = false;
   #resume: () => void = () => {};
   readonly done: Promise<void>;
 
@@ -22,7 +22,7 @@ export class ArchiveWriter {
     private readonly windowMs: number,
   ) {
     log.onAppend(() => {
-      if (this.#idle) this.#resume();
+      if (this.#wakeOnAppend) this.#resume();
     });
     this.done = this.#run();
   }
@@ -33,8 +33,8 @@ export class ArchiveWriter {
     return this.done;
   }
 
-  #wait(milliseconds: number | null): Promise<void> {
-    this.#idle = milliseconds === null;
+  #wait(milliseconds: number | null, wakeOnAppend: boolean): Promise<void> {
+    this.#wakeOnAppend = wakeOnAppend;
     return new Promise<void>((resolve) => {
       const timer = milliseconds === null ? undefined : setTimeout(resolve, milliseconds);
       this.#resume = () => {
@@ -42,22 +42,30 @@ export class ArchiveWriter {
         resolve();
       };
     }).finally(() => {
-      this.#idle = false;
+      this.#wakeOnAppend = false;
     });
+  }
+
+  #pending(): number {
+    return this.log.countAfter(this.log.cursor("archive"), windowEvents);
+  }
+
+  async #windowClosed(): Promise<boolean> {
+    if (this.#pending() === 0) {
+      await this.#wait(null, true);
+      return false;
+    }
+    const flushAt = Date.now() + this.windowMs;
+    while (!this.#stopped && this.#pending() < windowEvents && Date.now() < flushAt)
+      await this.#wait(flushAt - Date.now(), true);
+    return !this.#stopped;
   }
 
   async #run(): Promise<void> {
     let retryMs = firstRetryMs;
     let backlog = false;
     while (!this.#stopped) {
-      if (!backlog) {
-        if (this.log.after(this.log.cursor("archive"), 1).length === 0) {
-          await this.#wait(null);
-          continue;
-        }
-        await this.#wait(this.windowMs);
-        if (this.#stopped) return;
-      }
+      if (!backlog && !(await this.#windowClosed())) continue;
       const events = this.log.after(this.log.cursor("archive"), windowEvents);
       const last = events.at(-1);
       if (last === undefined) {
@@ -80,7 +88,8 @@ export class ArchiveWriter {
           retryMs,
           message: error instanceof Error ? error.message : String(error),
         });
-        await this.#wait(retryMs);
+        if (this.#stopped) return;
+        await this.#wait(retryMs, false);
         retryMs = Math.min(retryMs * 2, lastRetryMs);
         backlog = true;
       }

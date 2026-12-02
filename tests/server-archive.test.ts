@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { eventually, TestBridge } from "./support/bridge.ts";
+import { fakeBot } from "./support/fake-telegram.ts";
 
 let bridge: TestBridge;
 
@@ -111,6 +112,53 @@ test("a callback on an inaccessible message does not erase the archived message"
   await router.waitFor((event) => event.seq === 2);
   await eventually(() => expect(archiveCursor()).toBe(2));
   expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({ text: "with buttons" });
+
+  const button = { ...bridge.telegram.message(-100, "pick one"), from: fakeBot };
+  bridge.telegram.push({
+    callback_query: {
+      id: "fresh-button",
+      from: { id: 7, is_bot: false, first_name: "User" },
+      chat_instance: "instance",
+      data: "x",
+      message: button,
+    },
+  });
+  await eventually(() =>
+    expect(bridge.dreamdb.documents("messages").get(`-100:${button.message_id}`)).toMatchObject({
+      text: "pick one",
+      source: "sent",
+    }),
+  );
+});
+
+test("500 pending events flush before the window ends, in chunks of 500", async () => {
+  bridge = await new TestBridge({ timings: { archiveWindowMs: 10_000 } }).start();
+  for (let index = 0; index < 600; index++)
+    bridge.telegram.push({ message: bridge.telegram.message(-100, `burst ${index}`) });
+  await eventually(
+    () =>
+      expect(
+        bridge.dreamdb.upserts
+          .filter((upsert) => upsert.collection === "messages")
+          .map((upsert) => upsert.ids.length),
+      ).toEqual([500, 100]),
+    3_000,
+  );
+});
+
+test("stopping during a failing write does not wait for the retry", async () => {
+  bridge = await new TestBridge().start();
+  bridge.dreamdb.latencyMs = 300;
+  bridge.dreamdb.failures = 1_000;
+  const router = await bridge.router({ generation: 1, after: null });
+  bridge.telegram.push({ message: bridge.telegram.message(-100, "in flight") });
+  await router.waitFor((event) => event.kind === "update");
+  await Bun.sleep(150);
+  expect(bridge.dreamdb.failures).toBe(1_000);
+  const started = performance.now();
+  await bridge.running?.stop();
+  bridge.running = null;
+  expect(performance.now() - started).toBeLessThan(450);
 });
 
 test("events archive across a restart from the durable cursor", async () => {

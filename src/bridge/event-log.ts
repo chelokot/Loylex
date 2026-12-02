@@ -80,6 +80,16 @@ export class EventLog {
       );
   }
 
+  countAfter(seq: number, limit: number): number {
+    return (
+      this.database
+        .query<{ count: number }, [number, number]>(
+          "SELECT count(*) AS count FROM (SELECT 1 FROM events WHERE seq > ? LIMIT ?)",
+        )
+        .get(seq, limit)?.count ?? 0
+    );
+  }
+
   cursor(name: Cursor): number {
     return (
       this.database

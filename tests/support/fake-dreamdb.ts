@@ -68,6 +68,7 @@ export class FakeDreamdb {
   readonly #server: ReturnType<typeof Bun.serve>;
   readonly upserts: Array<{ collection: string; ids: string[] }> = [];
   failures = 0;
+  latencyMs = 0;
 
   constructor() {
     for (const file of readdirSync(mappingDirectory).filter((name) =>
@@ -128,6 +129,7 @@ export class FakeDreamdb {
     const key = operation === "aggregate" ? fakeDreamdbReadKey : fakeDreamdbWriteKey;
     if (request.headers.get("authorization") !== `Bearer ${key}`)
       return Response.json({ error: { code: "ACTION_FORBIDDEN" } }, { status: 403 });
+    await Bun.sleep(this.latencyMs);
     if (this.failures > 0) {
       this.failures -= 1;
       return Response.json({ error: { code: "INTERNAL" } }, { status: 500 });

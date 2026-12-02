@@ -178,3 +178,22 @@ test("the legacy export reads the v1 tables that move to the agent from a read-o
     "user_progress",
   ]);
 });
+
+test("the legacy export refuses a database whose writer did not stop cleanly", async () => {
+  bridge = await new TestBridge().start();
+  const writer = new Database(bridge.config.legacyDatabasePath, { create: true });
+  writer.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA wal_autocheckpoint = 0;
+    CREATE TABLE mines_players (user_id INTEGER PRIMARY KEY, balance INTEGER);
+    INSERT INTO mines_players VALUES (7, 120);
+  `);
+  const refused = await bridge.fetch("/v1/legacy/export");
+  expect(refused.status).toBe(502);
+  expect(((await refused.json()) as { error: string }).error).toContain("stop the v1 bridge");
+  writer.close();
+  expect(
+    ((await (await bridge.fetch("/v1/legacy/export")).json()) as { mines_players: unknown[] })
+      .mines_players,
+  ).toEqual([{ user_id: 7, balance: 120 }]);
+});

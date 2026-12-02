@@ -1,4 +1,5 @@
 import { constants, Database } from "bun:sqlite";
+import { existsSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { LegacyExport, LegacyTable } from "../shared/protocol.ts";
 
@@ -15,6 +16,9 @@ const legacyTables: LegacyTable[] = [
 ];
 
 export function openLegacyDatabase(path: string): Database {
+  const wal = `${path}-wal`;
+  if (existsSync(wal) && statSync(wal).size > 0)
+    throw new Error(`${wal} holds uncheckpointed writes; stop the v1 bridge cleanly first`);
   return new Database(
     `${pathToFileURL(path).href}?immutable=1`,
     constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI,
