@@ -1,27 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/bridge/database.ts";
 import { LeylobucksActivity, leylobucksIdleMs } from "../src/agent/economy/leylobucks-activity.ts";
 import { LeylobucksCommands } from "../src/agent/economy/leylobucks-commands.ts";
 import { LeylobucksMode } from "../src/agent/economy/leylobucks-mode.ts";
+import { StateDatabase } from "../src/agent/state/database.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
+import { removeStateDirectories, stateDirectory } from "./fixtures/state.ts";
 
-const directories: string[] = [];
-const databases: LoylexDatabase[] = [];
+const databases: StateDatabase[] = [];
 afterEach(() => {
-  for (const database of databases.splice(0)) database.connection.close();
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
+  for (const database of databases.splice(0)) database.close();
+  removeStateDirectories();
 });
 
-function setup(path?: string) {
-  if (!path) {
-    const directory = mkdtempSync(join(tmpdir(), "loylex-bucks-activity-"));
-    directories.push(directory);
-    path = join(directory, "test.sqlite");
-  }
-  const database = new LoylexDatabase(path);
+function setup(path = join(stateDirectory(), "state.sqlite")) {
+  const database = new StateDatabase(path);
   databases.push(database);
   const activity = new LeylobucksActivity(database.connection);
   const mode = new LeylobucksMode(
@@ -112,22 +105,17 @@ describe("idle Loylebucks", () => {
     expect(commands.quizAnswer(7, "A")).toBeNull();
     expect(mode.isEnabled(7)).toBe(false);
     expect(database.leylobucksStatus(7).quiz).toBeNull();
-    // The bridge HTTP mode endpoint also uses the database setter directly.
     idle(activity);
-    database.setLeylobucksEnabled(7, true);
+    expect(await commands.handle(message("/bucks on"), 7)).toBe(true);
     expect(mode.isEnabled(7)).toBe(true);
   });
 
-  test("existing accounts seed inactivity once and retain it after passive updates", () => {
-    const { database, path } = setup();
+  test("an explicit mode change from the CLI also resets idle state", () => {
+    const { database, activity, mode } = setup();
     database.setLeylobucksEnabled(7, true);
-    database.connection.query("DELETE FROM leylobucks_activity WHERE user_id = 7").run();
-    database.connection
-      .query("UPDATE leylobucks_accounts SET updated_at = ? WHERE user_id = 7")
-      .run(Date.now() - leylobucksIdleMs - 1);
-    const migrated = setup(path);
-    expect(migrated.mode.isEnabled(7)).toBe(false);
-    database.testBumpLeylobucks(7, 1030);
-    expect(setup(path).mode.isEnabled(7)).toBe(false);
+    idle(activity);
+    expect(mode.isEnabled(7)).toBe(false);
+    database.setLeylobucksEnabled(7, true);
+    expect(mode.isEnabled(7)).toBe(true);
   });
 });

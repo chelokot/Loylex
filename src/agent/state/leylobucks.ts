@@ -6,8 +6,8 @@ import {
   quizAnswerIndex,
   quizPassingScore,
 } from "../economy/leylobucks.ts";
-import { leylobucksQuestionView, parseQuizAnswers, quizReview } from "../../bridge/database/records.ts";
-import { DatabaseThreads } from "./threads.ts";
+import { leylobucksQuestionView, parseQuizAnswers, quizReview } from "./records.ts";
+import { StateThreads } from "./threads.ts";
 import type {
   LeylobucksAccountRow,
   LeylobucksJobEconomy,
@@ -16,9 +16,9 @@ import type {
   LeylobucksQuizSessionRow,
   LeylobucksStatus,
   LeylobucksTestBumpResult,
-} from "../../bridge/database/types.ts";
+} from "./types.ts";
 
-export abstract class DatabaseLeylobucks extends DatabaseThreads {
+export abstract class StateLeylobucks extends StateThreads {
   protected ensureLeylobucksAccount(userId: number, now = Date.now()): LeylobucksAccountRow {
     this.connection
       .query(`

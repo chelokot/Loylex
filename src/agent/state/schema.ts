@@ -57,7 +57,8 @@ export abstract class StateSchema extends StateConnection {
       CREATE TABLE IF NOT EXISTS jobs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         update_id INTEGER NOT NULL UNIQUE,
-        event_seq INTEGER,
+        event_seq INTEGER NOT NULL DEFAULT 0,
+        context_first_seq INTEGER,
         chat_id INTEGER NOT NULL,
         chat_type TEXT NOT NULL,
         message_id INTEGER NOT NULL,
@@ -168,6 +169,36 @@ export abstract class StateSchema extends StateConnection {
         correct_count INTEGER NOT NULL DEFAULT 0,
         attempt INTEGER NOT NULL DEFAULT 0,
         started_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS leylobucks_activity (
+        user_id INTEGER PRIMARY KEY,
+        last_interaction_at INTEGER NOT NULL,
+        auto_hidden INTEGER NOT NULL DEFAULT 0 CHECK (auto_hidden IN (0, 1))
+      );
+
+      -- Separate from the explicit enabled preference: waking an idle account must never
+      -- undo a manual /bucks off. Ordinary earnings and response footers are not activity.
+      CREATE TRIGGER IF NOT EXISTS leylobucks_manual_mode_activity
+      AFTER UPDATE OF enabled ON leylobucks_accounts
+      BEGIN
+        INSERT INTO leylobucks_activity (user_id, last_interaction_at, auto_hidden)
+        VALUES (NEW.user_id, NEW.updated_at, 0)
+        ON CONFLICT(user_id) DO UPDATE SET
+          last_interaction_at = excluded.last_interaction_at, auto_hidden = 0;
+      END;
+
+      CREATE TABLE IF NOT EXISTS mines_players (
+        chat INTEGER NOT NULL,
+        seed TEXT NOT NULL,
+        user INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        opened TEXT NOT NULL DEFAULT '[]',
+        started INTEGER,
+        ended INTEGER,
+        lost INTEGER NOT NULL DEFAULT 0,
+        message INTEGER,
+        PRIMARY KEY (chat, seed, user)
       );
     `);
     if (fresh) {

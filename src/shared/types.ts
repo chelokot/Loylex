@@ -160,6 +160,7 @@ export type AgentJob = {
   replyContext?: string | null;
   attachments: JsonValue[];
   leylobucks?: AgentJobLeylobucks;
+  botExchangesLeft?: number;
 };
 
 export type AgentEvent = {

@@ -1,162 +1,40 @@
-import type { AgentJob } from "../../shared/types.ts";
-import type { AgentTokenUsage } from "../../shared/usage.ts";
-import { DatabaseJobs } from "./jobs.ts";
-import { type JobOwnershipRow, jobLeaseDurationMs } from "../../bridge/database/types.ts";
+import { StateJobClaims } from "./job-claims.ts";
+import type { ChatType } from "./types.ts";
 
-export abstract class DatabaseJobProgress extends DatabaseJobs {
-  appendStatus(
-    jobId: number,
-    text: string,
-    threadId: string | undefined,
-    workerId?: string,
-  ): string | null {
+const stoppedByUser = "Остановлено пользователем";
+
+export abstract class StateJobProgress extends StateJobClaims {
+  setStatusId(jobId: number, statusId: string): void {
+    this.connection.query("UPDATE jobs SET status_id = ? WHERE id = ?").run(statusId, jobId);
+  }
+
+  appendStatus(jobId: number, line: string, threadId: string | null): string | null {
     const result = this.connection
-      .query(`
+      .query<{ status_log: string }, [string, string | null, number]>(`
         UPDATE jobs SET
-          status_log = status_log || CASE WHEN status_log = '' THEN '' ELSE '\n\n' END || ?,
-          codex_thread_id = COALESCE(?, codex_thread_id)
-        WHERE id = ? AND state = 'running'
-          AND (? IS NULL OR worker_id = ?)
-          AND instr('\n\n' || status_log || '\n\n', '\n\n' || ? || '\n\n') = 0
+          status_log = status_log || CASE WHEN status_log = '' THEN '' ELSE '\n\n' END || ?1,
+          codex_thread_id = COALESCE(?2, codex_thread_id)
+        WHERE id = ?3 AND state = 'running'
+          AND instr('\n\n' || status_log || '\n\n', '\n\n' || ?1 || '\n\n') = 0
+        RETURNING status_log
       `)
-      .run(text, threadId ?? null, jobId, workerId ?? null, workerId ?? null, text);
-    if (result.changes === 0) {
-      return null;
-    }
-    if (threadId) {
+      .get(line, threadId, jobId);
+    if (result && threadId !== null) {
       this.connection
         .query(
-          `UPDATE outbound_messages
-           SET codex_thread_id = ?
-           WHERE job_id = ? AND codex_thread_id IS NULL`,
+          "UPDATE outbound_messages SET codex_thread_id = ? WHERE job_id = ? AND codex_thread_id IS NULL",
         )
         .run(threadId, jobId);
     }
-    return (
-      this.connection
-        .query<{ status_log: string }, [number]>("SELECT status_log FROM jobs WHERE id = ?")
-        .get(jobId)?.status_log ?? null
-    );
+    return result?.status_log ?? null;
   }
 
-  heartbeat(jobId: number, workerId: string): boolean {
-    const result = this.connection
-      .query(
-        "UPDATE jobs SET lease_expires_at = ? WHERE id = ? AND state = 'running' AND worker_id = ?",
-      )
-      .run(Date.now() + jobLeaseDurationMs, jobId, workerId);
-    return result.changes > 0;
-  }
-
-  isJobOwned(jobId: number, workerId: string): boolean {
+  statusLog(jobId: number): string {
     const row = this.connection
-      .query<JobOwnershipRow, [number]>("SELECT state, worker_id FROM jobs WHERE id = ?")
+      .query<{ status_log: string }, [number]>("SELECT status_log FROM jobs WHERE id = ?")
       .get(jobId);
-    return Boolean(row && row.state === "running" && row.worker_id === workerId);
-  }
-
-  thinkingMessage(jobId: number): number | null {
-    return (
-      this.connection
-        .query<{ thinking_message_id: number | null }, [number]>(
-          "SELECT thinking_message_id FROM jobs WHERE id = ?",
-        )
-        .get(jobId)?.thinking_message_id ?? null
-    );
-  }
-
-  statusLog(jobId: number): string | null {
-    return (
-      this.connection
-        .query<{ status_log: string }, [number]>("SELECT status_log FROM jobs WHERE id = ?")
-        .get(jobId)?.status_log ?? null
-    );
-  }
-
-  jobThreadId(jobId: number): string | null {
-    return (
-      this.connection
-        .query<{ thread_id: string | null }, [number]>(
-          "SELECT COALESCE(codex_thread_id, resume_thread_id) AS thread_id FROM jobs WHERE id = ?",
-        )
-        .get(jobId)?.thread_id ?? null
-    );
-  }
-
-  setThinkingMessage(jobId: number, messageId: number): void {
-    this.connection
-      .query("UPDATE jobs SET thinking_message_id = ? WHERE id = ?")
-      .run(messageId, jobId);
-    this.recordOutboundMessage(jobId, messageId);
-  }
-
-  recordOutboundMessage(
-    jobId: number,
-    messageId: number,
-    codexThreadId: string | null = null,
-  ): void {
-    const address = this.jobAddress(jobId);
-    this.connection
-      .query(`
-        INSERT INTO outbound_messages (chat_id, message_id, job_id, codex_thread_id, sent_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(chat_id, message_id) DO UPDATE SET
-          job_id = excluded.job_id,
-          codex_thread_id = COALESCE(excluded.codex_thread_id, outbound_messages.codex_thread_id),
-          sent_at = excluded.sent_at
-      `)
-      .run(address.chatId, messageId, jobId, codexThreadId, Date.now());
-  }
-
-  activeJobsForMessage(chatId: number, messageId: number): { id: number }[] {
-    const outbound = this.connection
-      .query<{ job_id: number | null; codex_thread_id: string | null }, [number, number]>(
-        "SELECT job_id, codex_thread_id FROM outbound_messages WHERE chat_id = ? AND message_id = ?",
-      )
-      .get(chatId, messageId);
-    const sourceJob = this.connection
-      .query<
-        { id: number; codex_thread_id: string | null; resume_thread_id: string | null },
-        [number, number]
-      >(
-        "SELECT id, codex_thread_id, resume_thread_id FROM jobs WHERE chat_id = ? AND message_id = ?",
-      )
-      .get(chatId, messageId);
-    const targetJobId = outbound?.job_id ?? sourceJob?.id ?? -1;
-    const targetThreadId =
-      outbound?.codex_thread_id ??
-      sourceJob?.codex_thread_id ??
-      sourceJob?.resume_thread_id ??
-      null;
-    return this.connection
-      .query<
-        { id: number },
-        [number, number, number, number, string | null, string | null, string | null]
-      >(`
-          SELECT DISTINCT id
-          FROM jobs
-          WHERE chat_id = ?
-            AND state IN ('pending', 'running')
-            AND (
-              id = ?
-              OR message_id = ?
-              OR thinking_message_id = ?
-              OR (
-                ? IS NOT NULL
-                AND (resume_thread_id = ? OR codex_thread_id = ?)
-              )
-            )
-          ORDER BY id
-        `)
-      .all(
-        chatId,
-        targetJobId,
-        messageId,
-        messageId,
-        targetThreadId,
-        targetThreadId,
-        targetThreadId,
-      );
+    if (!row) throw new Error(`Unknown job ${jobId}`);
+    return row.status_log;
   }
 
   queueSteer(
@@ -177,9 +55,9 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
             .query(
               "INSERT OR IGNORE INTO job_steers (job_id, message_id, reply_message_id, user_id, prompt) VALUES (?, ?, ?, ?, ?)",
             )
-            .run(job.id, messageId, replyId, userId, prompt);
+            .run(job, messageId, replyId, userId, prompt);
         }
-        return jobs.map((job) => job.id);
+        return jobs;
       })
       .immediate();
   }
@@ -189,44 +67,41 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
   queueEditSteer(chatId: number, messageId: number, userId: number, prompt: string): number[] {
     return this.connection
       .transaction(() => {
-        const running = this.activeJobsForMessage(chatId, messageId).filter(
-          (job) =>
-            this.connection
-              .query<{ id: number }, [number]>(
-                "SELECT id FROM jobs WHERE id = ? AND state = 'running'",
-              )
-              .get(job.id) !== null,
-        );
+        const running = this.activeJobsForMessage(chatId, messageId, ["running"]);
         for (const job of running) {
           // A message can be edited repeatedly; each edit replaces its settled predecessor.
           this.connection
             .query(
               "DELETE FROM job_steers WHERE job_id = ? AND message_id = ? AND state <> 'pending'",
             )
-            .run(job.id, messageId);
+            .run(job, messageId);
           this.connection
             .query(
               "INSERT OR REPLACE INTO job_steers (job_id, message_id, reply_message_id, user_id, prompt) VALUES (?, ?, ?, ?, ?)",
             )
-            .run(job.id, messageId, messageId, userId, prompt);
+            .run(job, messageId, messageId, userId, prompt);
         }
-        return running.map((job) => job.id);
+        return running;
       })
       .immediate();
   }
 
   pendingSteers(
     jobId: number,
-    workerId: string,
   ): { id: number; messageId: number; replyToMessageId: number; userId: number; prompt: string }[] {
-    if (!this.isJobOwned(jobId, workerId)) return [];
     return this.connection
       .query<
         { id: number; messageId: number; replyToMessageId: number; userId: number; prompt: string },
         [number]
-      >(
-        "SELECT id, message_id AS messageId, reply_message_id AS replyToMessageId, user_id AS userId, prompt FROM job_steers WHERE job_id = ? AND state = 'pending' ORDER BY id LIMIT 20",
-      )
+      >(`
+        SELECT s.id, s.message_id AS messageId, s.reply_message_id AS replyToMessageId,
+               s.user_id AS userId, s.prompt
+        FROM job_steers AS s
+        JOIN jobs AS j ON j.id = s.job_id
+        WHERE s.job_id = ? AND s.state = 'pending' AND j.state = 'running'
+        ORDER BY s.id
+        LIMIT 20
+      `)
       .all(jobId);
   }
 
@@ -260,18 +135,7 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
     );
   }
 
-  private hasFollowUpJob(jobId: number, messageId: number): boolean {
-    return (
-      this.connection
-        .query<{ id: number }, [number, number]>(
-          "SELECT followUp.id FROM jobs AS followUp JOIN jobs AS steered ON steered.chat_id = followUp.chat_id WHERE steered.id = ? AND followUp.message_id = ?",
-        )
-        .get(jobId, messageId) !== null
-    );
-  }
-
-  finishSteer(jobId: number, steerId: number, workerId: string, accepted: boolean): number | null {
-    if (!this.isJobOwned(jobId, workerId)) return null;
+  finishSteer(jobId: number, steerId: number, accepted: boolean): number | null {
     return this.connection
       .transaction(() => {
         const messageId = this.connection
@@ -302,43 +166,40 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
   }
 
   cancelJobsForMessage(chatId: number, messageId: number): number[] {
-    const transaction = this.connection.transaction(() => {
-      const jobs = this.activeJobsForMessage(chatId, messageId);
-      const cancelledAt = Date.now();
-      for (const job of jobs) {
-        this.connection
-          .query(
-            "UPDATE jobs SET state = 'cancelled', completed_at = ?, error = ?, worker_id = NULL, lease_expires_at = NULL WHERE id = ? AND state IN ('pending', 'running')",
-          )
-          .run(cancelledAt, "Остановлено пользователем", job.id);
-      }
-      return jobs.map((job) => job.id);
-    });
-    return transaction.immediate();
+    return this.connection
+      .transaction(() => this.cancelJobs(this.activeJobsForMessage(chatId, messageId)))
+      .immediate();
+  }
+
+  cancelJobsForStatus(chatId: number, statusId: string): number[] {
+    return this.connection
+      .transaction(() =>
+        this.cancelJobs(
+          this.connection
+            .query<{ id: number }, [number, string]>(
+              "SELECT id FROM jobs WHERE chat_id = ? AND status_id = ? AND state IN ('pending', 'running')",
+            )
+            .all(chatId, statusId)
+            .map((job) => job.id),
+        ),
+      )
+      .immediate();
   }
 
   cancelLatestJobForUser(chatId: number, userId: number): number[] {
     return this.connection
-      .query<{ id: number }, [number, string, number, number]>(`
-        UPDATE jobs SET state = 'cancelled', completed_at = ?, error = ?,
-          worker_id = NULL, lease_expires_at = NULL
-        WHERE id = (
-          SELECT id FROM jobs WHERE chat_id = ? AND user_id = ?
-            AND state IN ('pending', 'running') ORDER BY id DESC LIMIT 1
-        ) AND state IN ('pending', 'running')
-        RETURNING id
-      `)
-      .all(Date.now(), "Остановлено пользователем", chatId, userId)
-      .map((row) => row.id);
-  }
-
-  cancelJobsForDraft(chatId: number, draftId: number): number[] {
-    const messageId = this.connection
-      .query<{ message_id: number }, [number, number]>(
-        "SELECT message_id FROM jobs WHERE id = ? AND chat_id = ?",
+      .transaction(() =>
+        this.cancelJobs(
+          this.connection
+            .query<{ id: number }, [number, number]>(`
+              SELECT id FROM jobs WHERE chat_id = ? AND user_id = ?
+                AND state IN ('pending', 'running') ORDER BY id DESC LIMIT 1
+            `)
+            .all(chatId, userId)
+            .map((job) => job.id),
+        ),
       )
-      .get(draftId, chatId)?.message_id;
-    return messageId === undefined ? [] : this.cancelJobsForMessage(chatId, messageId);
+      .immediate();
   }
 
   resumableThread(chatId: number, messageId: number): string | null {
@@ -361,18 +222,18 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
   }
 
   isJobCancelled(jobId: number): boolean {
-    return Boolean(
+    return (
       this.connection
         .query<{ value: number }, [number]>(
           "SELECT 1 AS value FROM jobs WHERE id = ? AND state = 'cancelled'",
         )
-        .get(jobId),
+        .get(jobId) !== null
     );
   }
 
   jobAddress(jobId: number): {
     chatId: number;
-    chatType: AgentJob["chatType"];
+    chatType: ChatType;
     messageId: number;
     threadId: number | null;
     userId: number | null;
@@ -381,7 +242,7 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
       .query<
         {
           chat_id: number;
-          chat_type: AgentJob["chatType"];
+          chat_type: ChatType;
           message_id: number;
           message_thread_id: number | null;
           user_id: number | null;
@@ -401,146 +262,100 @@ export abstract class DatabaseJobProgress extends DatabaseJobs {
     };
   }
 
-  recordUsage(
-    jobId: number,
-    usage: AgentTokenUsage,
-    workerId?: string,
-    codexThreadId?: string | null,
-  ): boolean {
-    const result = this.connection
-      .query(`
-        UPDATE jobs SET
-          codex_thread_id = COALESCE(?, codex_thread_id),
-          input_tokens = ?,
-          cached_input_tokens = ?,
-          cache_write_input_tokens = ?,
-          output_tokens = ?,
-          reasoning_output_tokens = ?,
-          total_tokens = ?
-        WHERE id = ?
-          AND state IN ('pending', 'running', 'completed', 'failed', 'cancelled')
-          AND (? IS NULL OR worker_id = ?)
-      `)
-      .run(
-        codexThreadId ?? null,
-        usage.inputTokens,
-        usage.cachedInputTokens,
-        usage.cacheWriteInputTokens,
-        usage.outputTokens,
-        usage.reasoningOutputTokens,
-        usage.totalTokens,
-        jobId,
-        workerId ?? null,
-        workerId ?? null,
-      );
-    return result.changes > 0;
-  }
-
-  complete(
-    jobId: number,
-    answerMessageId: number,
-    codexThreadId: string,
-    workerId?: string,
-    usage: AgentTokenUsage | null = null,
-    answer: string | null = null,
-  ): boolean {
-    const address = this.jobAddress(jobId);
-    const transaction = this.connection.transaction(() => {
-      const result = this.connection
-        .query(`
-          UPDATE jobs
-          SET state = 'completed',
-              completed_at = ?,
-              codex_thread_id = COALESCE(?, codex_thread_id),
-              thinking_message_id = COALESCE(?, thinking_message_id),
-              answer = COALESCE(?, answer),
-              input_tokens = COALESCE(?, input_tokens),
-              cached_input_tokens = COALESCE(?, cached_input_tokens),
-              cache_write_input_tokens = COALESCE(?, cache_write_input_tokens),
-              output_tokens = COALESCE(?, output_tokens),
-              reasoning_output_tokens = COALESCE(?, reasoning_output_tokens),
-              total_tokens = COALESCE(?, total_tokens)
-          WHERE id = ? AND state = 'running'
-            AND (? IS NULL OR worker_id = ?)
-        `)
-        .run(
-          Date.now(),
-          codexThreadId,
-          answerMessageId,
-          answer,
-          usage?.inputTokens ?? null,
-          usage?.cachedInputTokens ?? null,
-          usage?.cacheWriteInputTokens ?? null,
-          usage?.outputTokens ?? null,
-          usage?.reasoningOutputTokens ?? null,
-          usage?.totalTokens ?? null,
-          jobId,
-          workerId ?? null,
-          workerId ?? null,
-        );
-      if (result.changes === 0) {
-        return false;
-      }
+  private cancelJobs(jobIds: number[]): number[] {
+    const cancelledAt = Date.now();
+    for (const jobId of jobIds) {
       this.connection
-        .query("UPDATE outbound_messages SET codex_thread_id = ? WHERE job_id = ?")
-        .run(codexThreadId, jobId);
-      this.connection
-        .query("INSERT OR REPLACE INTO outbound_messages VALUES (?, ?, ?, ?, ?)")
-        .run(address.chatId, answerMessageId, jobId, codexThreadId, Date.now());
-      return true;
-    });
-    return transaction.immediate();
-  }
-
-  fail(
-    jobId: number,
-    error: string,
-    workerId?: string,
-    codexThreadId?: string | null,
-    usage: AgentTokenUsage | null = null,
-  ): void {
-    const transaction = this.connection.transaction(() => {
-      const result = this.connection
         .query(
-          `
-            UPDATE jobs SET
-              state = 'failed',
-              completed_at = ?,
-              error = ?,
-              codex_thread_id = COALESCE(?, codex_thread_id),
-              input_tokens = COALESCE(?, input_tokens),
-              cached_input_tokens = COALESCE(?, cached_input_tokens),
-              cache_write_input_tokens = COALESCE(?, cache_write_input_tokens),
-              output_tokens = COALESCE(?, output_tokens),
-              reasoning_output_tokens = COALESCE(?, reasoning_output_tokens),
-              total_tokens = COALESCE(?, total_tokens)
-            WHERE id = ? AND state = 'running' AND (? IS NULL OR worker_id = ?)
-          `,
+          "UPDATE jobs SET state = 'cancelled', completed_at = ?, error = ?, lease_expires_at = NULL WHERE id = ? AND state IN ('pending', 'running')",
         )
-        .run(
-          Date.now(),
-          error,
-          codexThreadId ?? null,
-          usage?.inputTokens ?? null,
-          usage?.cachedInputTokens ?? null,
-          usage?.cacheWriteInputTokens ?? null,
-          usage?.outputTokens ?? null,
-          usage?.reasoningOutputTokens ?? null,
-          usage?.totalTokens ?? null,
-          jobId,
-          workerId ?? null,
-          workerId ?? null,
-        );
-      if (result.changes > 0 && codexThreadId) {
-        this.connection
-          .query(
-            `UPDATE outbound_messages
-             SET codex_thread_id = ?
-             WHERE job_id = ? AND codex_thread_id IS NULL`,
+        .run(cancelledAt, stoppedByUser, jobId);
+      this.advanceThreadContext(jobId);
+    }
+    return jobIds;
+  }
+
+  private activeJobsForMessage(
+    chatId: number,
+    messageId: number,
+    states: readonly ("pending" | "running")[] = ["pending", "running"],
+  ): number[] {
+    const outbound = this.connection
+      .query<{ job_id: number | null; codex_thread_id: string | null }, [number, number]>(
+        "SELECT job_id, codex_thread_id FROM outbound_messages WHERE chat_id = ? AND message_id = ?",
+      )
+      .get(chatId, messageId);
+    const sourceJob = this.connection
+      .query<
+        { id: number; codex_thread_id: string | null; resume_thread_id: string | null },
+        [number, number]
+      >(
+        "SELECT id, codex_thread_id, resume_thread_id FROM jobs WHERE chat_id = ? AND message_id = ?",
+      )
+      .get(chatId, messageId);
+    return this.connection
+      .query<
+        { id: number },
+        { chat: number; job: number; message: number; thread: string | null; states: string }
+      >(`
+        SELECT DISTINCT id
+        FROM jobs
+        WHERE chat_id = $chat
+          AND state IN (SELECT value FROM json_each($states))
+          AND (
+            id = $job
+            OR message_id = $message
+            OR ($thread IS NOT NULL AND (resume_thread_id = $thread OR codex_thread_id = $thread))
           )
-          .run(codexThreadId, jobId);
-      }
-    });
-    transaction.immediate();
+        ORDER BY id
+      `)
+      .all({
+        chat: chatId,
+        job: outbound?.job_id ?? sourceJob?.id ?? -1,
+        message: messageId,
+        thread:
+          outbound?.codex_thread_id ??
+          sourceJob?.codex_thread_id ??
+          sourceJob?.resume_thread_id ??
+          null,
+        states: JSON.stringify(states),
+      })
+      .map((job) => job.id);
+  }
+
+  private ownSteerTargets(
+    chatId: number,
+    topicId: number | null,
+    replyId: number,
+    userId: number,
+  ): number[] {
+    return this.connection
+      .query<{ id: number }, [number, number | null, number, number]>(`
+        SELECT j.id FROM jobs AS j
+        WHERE j.chat_id = ?1 AND j.message_thread_id IS ?2
+          AND j.state IN ('pending', 'running')
+          AND (
+            (j.message_id = ?3 AND j.user_id = ?4)
+            OR EXISTS (
+              SELECT 1 FROM job_steers AS s
+              WHERE s.job_id = j.id AND s.message_id = ?3
+                AND s.user_id = ?4 AND s.state IN ('pending', 'accepted')
+            )
+          )
+        ORDER BY j.id DESC
+        LIMIT 1
+      `)
+      .all(chatId, topicId, replyId, userId)
+      .map((job) => job.id);
+  }
+
+  private hasFollowUpJob(jobId: number, messageId: number): boolean {
+    return (
+      this.connection
+        .query<{ id: number }, [number, number]>(
+          "SELECT followUp.id FROM jobs AS followUp JOIN jobs AS steered ON steered.chat_id = followUp.chat_id WHERE steered.id = ? AND followUp.message_id = ?",
+        )
+        .get(jobId, messageId) !== null
+    );
   }
 }
