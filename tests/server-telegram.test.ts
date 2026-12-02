@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { BridgeEvent } from "../src/shared/protocol.ts";
+import { type BridgeEvent, originHeader } from "../src/shared/protocol.ts";
 import { eventually, type RouterClient, TestBridge } from "./support/bridge.ts";
 
 let bridge: TestBridge;
@@ -14,10 +14,10 @@ afterEach(async () => {
   await bridge.stop();
 });
 
-function post(method: string, body: unknown): Promise<Response> {
+function post(method: string, body: unknown, headers: Record<string, string> = {}) {
   return bridge.fetch(`/v1/telegram/${method}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
 }
@@ -53,7 +53,11 @@ test("a JSON call returns Telegram's body unchanged and archives the sent messag
     text: "hello",
   });
 
-  expect(await router.waitFor(sent)).toMatchObject({ kind: "sent", payload: body.result });
+  expect(await router.waitFor(sent)).toMatchObject({
+    kind: "sent",
+    payload: body.result,
+    origin: null,
+  });
   await eventually(() =>
     expect(
       bridge.dreamdb.documents("messages").get(`-100:${body.result.message_id}`),
@@ -63,6 +67,20 @@ test("a JSON call returns Telegram's body unchanged and archives the sent messag
       from_user_id: 123,
     }),
   );
+});
+
+test("the sent event carries the origin the caller named", async () => {
+  const response = await post(
+    "sendMessage",
+    { chat_id: -100, text: "attributed" },
+    { [originHeader]: "job:42" },
+  );
+  const body = (await response.json()) as { result: { message_id: number } };
+  expect(
+    await router.waitFor(
+      (event) => event.kind === "sent" && event.payload.message_id === body.result.message_id,
+    ),
+  ).toMatchObject({ origin: "job:42" });
 });
 
 test("Telegram errors pass through with their status and emit nothing", async () => {

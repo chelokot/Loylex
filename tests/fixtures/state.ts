@@ -101,7 +101,16 @@ export function claim(
   return job;
 }
 
-export function send(database: StateDatabase, jobId: number, outgoing: TelegramMessage): void {
-  database.recordSessionMessage(jobId, outgoing, outgoing.text ?? "");
-  receive(database, outgoing);
+export function send(
+  database: StateDatabase,
+  jobId: number,
+  outgoing: TelegramMessage,
+  text = outgoing.text ?? "",
+): void {
+  database.recordReply(jobId, outgoing.chat.id, text);
+  const seq = database.handledSeq() + 1;
+  database.commitEvent(seq, () => {
+    database.cacheMessage(outgoing, seq);
+    database.recordOutboundMessage(jobId, outgoing.chat.id, outgoing.message_id);
+  });
 }

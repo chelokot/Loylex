@@ -1,9 +1,10 @@
-import type {
-  LegacyExport,
-  StatusCreate,
-  StatusCreated,
-  StatusFinish,
-  StatusUpdate,
+import {
+  type LegacyExport,
+  originHeader,
+  type StatusCreate,
+  type StatusCreated,
+  type StatusFinish,
+  type StatusUpdate,
 } from "../shared/protocol.ts";
 import type { JsonObject } from "../shared/types.ts";
 import { retryTransient } from "./retry.ts";
@@ -15,6 +16,15 @@ export type TelegramResponse = {
   error_code?: number;
   parameters?: { retry_after?: number };
 };
+
+export function jobOrigin(jobId: number): string {
+  return `job:${jobId}`;
+}
+
+export function originJob(origin: string | null): number | null {
+  const jobId = Number(origin?.match(/^job:(\d+)$/)?.[1]);
+  return Number.isSafeInteger(jobId) ? jobId : null;
+}
 
 export class BridgeClient {
   constructor(
@@ -39,10 +49,15 @@ export class BridgeClient {
     return (await response.json()) as T;
   }
 
-  async telegram(method: string, params: JsonObject): Promise<TelegramResponse> {
+  async telegram(
+    method: string,
+    params: JsonObject,
+    origin: string | null,
+  ): Promise<TelegramResponse> {
     const response = await this.fetch(`/v1/telegram/${method}`, {
       method: "POST",
       body: JSON.stringify(params),
+      headers: origin === null ? {} : { [originHeader]: origin },
     });
     return (await response.json()) as TelegramResponse;
   }

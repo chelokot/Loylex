@@ -1,6 +1,7 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { BridgeEvent, BridgeNotice } from "../../shared/protocol.ts";
 import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
+import { originJob } from "../bridge.ts";
 import { LeylobucksActivity } from "../economy/leylobucks-activity.ts";
 import { LeylobucksCommands } from "../economy/leylobucks-commands.ts";
 import { LeylobucksMode } from "../economy/leylobucks-mode.ts";
@@ -76,7 +77,13 @@ export class Router {
   async handle(event: BridgeEvent): Promise<void> {
     if (event.seq <= this.state.handledSeq()) return;
     if (event.kind === "sent") {
-      this.state.commitEvent(event.seq, () => this.state.cacheMessage(event.payload, event.seq));
+      const { payload, origin } = event;
+      const jobId = originJob(origin);
+      this.state.commitEvent(event.seq, () => {
+        this.state.cacheMessage(payload, event.seq);
+        if (jobId !== null)
+          this.state.recordOutboundMessage(jobId, payload.chat.id, payload.message_id);
+      });
       return;
     }
     if (event.kind === "bridge") {
@@ -162,12 +169,14 @@ export class Router {
     log("dislike_feedback_queued", { jobId, targetMessageId: reaction.message_id });
     const address = this.state.jobAddress(jobId);
     try {
-      const acknowledgement = await this.telegram.sendRich(
-        address.chatId,
-        feedbackAcknowledgement(),
-        responseOptions(address.chatType, address.messageId, address.threadId),
-      );
-      this.state.recordSessionMessage(jobId, acknowledgement, "");
+      await this.telegram
+        .forJob(jobId)
+        .sendRich(
+          address.chatId,
+          feedbackAcknowledgement(),
+          responseOptions(address.chatType, address.messageId, address.threadId),
+        );
+      this.state.recordReply(jobId, address.chatId, "");
     } catch (error) {
       log("feedback_acknowledgement_unavailable", {
         jobId,

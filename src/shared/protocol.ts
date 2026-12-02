@@ -15,9 +15,18 @@ export type BridgeNotice =
   | { notice: "router_online" }
   | { notice: "status_expired"; statusId: string; chatId: number; messageId: number | null };
 
+export const originHeader = "x-loylex-origin";
+
 export type BridgeEvent =
   | { seq: number; at: string; replayed: boolean; kind: "update"; payload: TelegramUpdate }
-  | { seq: number; at: string; replayed: boolean; kind: "sent"; payload: TelegramMessage }
+  | {
+      seq: number;
+      at: string;
+      replayed: boolean;
+      kind: "sent";
+      payload: TelegramMessage;
+      origin: string | null;
+    }
   | { seq: number; at: string; replayed: boolean; kind: "bridge"; payload: BridgeNotice };
 
 export type EventClientMessage =
@@ -32,9 +41,10 @@ export type StatusCreate = {
   messageThreadId: number | null;
   markdown: string;
   leaseSeconds: number;
+  origin: string | null;
 };
 
-export type StatusCreated = { statusId: string; messageId: number | null; draftId: number | null };
+export type StatusCreated = { statusId: string };
 
 export type StatusUpdate = { markdown: string | null; leaseSeconds: number | null };
 

@@ -59,7 +59,7 @@ export class JobRunner {
   }
 
   recordSent(jobId: number, message: TelegramMessage, text: string): void {
-    this.options.state.recordSessionMessage(jobId, message, text);
+    this.options.state.recordReply(jobId, message.chat.id, text);
   }
 
   markSilent(jobId: number): void {
@@ -183,12 +183,13 @@ export class JobRunner {
 
   async #notify(job: AgentJob, markdown: string): Promise<void> {
     try {
-      const message = await this.options.telegram.sendRich(
-        job.chatId,
-        markdown,
-        responseOptions(job.chatType, job.messageId, job.messageThreadId),
-      );
-      this.options.state.recordSessionMessage(job.id, message, "");
+      await this.options.telegram
+        .forJob(job.id)
+        .sendRich(
+          job.chatId,
+          markdown,
+          responseOptions(job.chatType, job.messageId, job.messageThreadId),
+        );
     } catch (error) {
       console.error(
         JSON.stringify({

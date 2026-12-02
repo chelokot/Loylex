@@ -4,7 +4,7 @@ import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
 
 export type EventBody =
   | { kind: "update"; payload: TelegramUpdate }
-  | { kind: "sent"; payload: TelegramMessage }
+  | { kind: "sent"; payload: TelegramMessage; origin: string | null }
   | { kind: "bridge"; payload: BridgeNotice };
 
 export type LoggedEvent = EventBody & { seq: number; createdAt: number };
@@ -28,6 +28,7 @@ export class EventLog {
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         kind TEXT NOT NULL CHECK (kind IN ('update', 'sent', 'bridge')),
         payload TEXT NOT NULL,
+        origin TEXT,
         created_at INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS cursors (
@@ -65,8 +66,11 @@ export class EventLog {
 
   after(seq: number, limit: number): LoggedEvent[] {
     return this.database
-      .query<{ seq: number; kind: string; payload: string; created_at: number }, [number, number]>(
-        "SELECT seq, kind, payload, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
+      .query<
+        { seq: number; kind: string; payload: string; origin: string | null; created_at: number },
+        [number, number]
+      >(
+        "SELECT seq, kind, payload, origin, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?",
       )
       .all(seq, limit)
       .map(
@@ -76,6 +80,7 @@ export class EventLog {
             createdAt: row.created_at,
             kind: row.kind,
             payload: JSON.parse(row.payload),
+            ...(row.kind === "sent" ? { origin: row.origin } : {}),
           }) as LoggedEvent,
       );
   }
@@ -134,8 +139,13 @@ export class EventLog {
 
   #insert(event: EventBody): void {
     this.database
-      .query("INSERT INTO events (kind, payload, created_at) VALUES (?, ?, ?)")
-      .run(event.kind, JSON.stringify(event.payload), Date.now());
+      .query("INSERT INTO events (kind, payload, origin, created_at) VALUES (?, ?, ?, ?)")
+      .run(
+        event.kind,
+        JSON.stringify(event.payload),
+        event.kind === "sent" ? event.origin : null,
+        Date.now(),
+      );
   }
 
   #setCursor(name: Cursor, value: number): void {

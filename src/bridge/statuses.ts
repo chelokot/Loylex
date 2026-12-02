@@ -19,6 +19,7 @@ type StatusRow = {
   rendered: string | null;
   message_id: number | null;
   lease_expires_at: number;
+  origin: string | null;
 };
 
 const expiredNotice =
@@ -53,7 +54,8 @@ export class Statuses {
         markdown TEXT NOT NULL,
         rendered TEXT,
         message_id INTEGER,
-        lease_expires_at INTEGER NOT NULL
+        lease_expires_at INTEGER NOT NULL,
+        origin TEXT
       );
     `);
     for (const { id } of database
@@ -68,11 +70,15 @@ export class Statuses {
     for (const timer of this.#timers.values()) clearTimeout(timer);
   }
 
-  async create(status: StatusCreate): Promise<StatusCreated> {
+  create(status: StatusCreate): StatusCreated {
     const row = this.database
-      .query<{ id: number }, [number, number | null, number | null, string, number]>(`
-        INSERT INTO statuses (chat_id, reply_to, message_thread_id, markdown, lease_expires_at)
-        VALUES (?, ?, ?, ?, ?) RETURNING id
+      .query<
+        { id: number },
+        [number, number | null, number | null, string, number, string | null]
+      >(`
+        INSERT INTO statuses (
+          chat_id, reply_to, message_thread_id, markdown, lease_expires_at, origin
+        ) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
       `)
       .get(
         status.chatId,
@@ -80,14 +86,11 @@ export class Statuses {
         status.messageThreadId,
         status.markdown,
         Date.now() + status.leaseSeconds * 1_000,
+        status.origin,
       );
     if (row === null) throw new Error("status insert returned no row");
-    await this.#enqueue(row.id, () => this.#render(row.id)).catch(() => {});
-    return {
-      statusId: String(row.id),
-      messageId: this.#row(row.id)?.message_id ?? null,
-      draftId: status.chatId > 0 ? row.id : null,
-    };
+    this.#schedule(row.id);
+    return { statusId: String(row.id) };
   }
 
   update(id: number, update: StatusUpdate): boolean {
@@ -179,7 +182,7 @@ export class Statuses {
     if (row.message_id !== null) {
       const edited = await this.telegram.editRich(row.chat_id, row.message_id, markdown);
       if (edited !== "missing") {
-        if (final && edited !== "unchanged") this.#recordSent(edited);
+        if (final && edited !== "unchanged") this.#recordSent(edited, row.origin);
         return row.message_id;
       }
     }
@@ -187,12 +190,12 @@ export class Statuses {
       replyTo: row.reply_to,
       threadId: row.message_thread_id,
     });
-    this.#recordSent(message);
+    this.#recordSent(message, row.origin);
     return message.message_id;
   }
 
-  #recordSent(message: TelegramMessage): void {
-    this.log.append([{ kind: "sent", payload: message }]);
+  #recordSent(message: TelegramMessage, origin: string | null): void {
+    this.log.append([{ kind: "sent", payload: message, origin }]);
   }
 
   #take(id: number): StatusRow | null {

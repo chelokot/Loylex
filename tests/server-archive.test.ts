@@ -309,6 +309,7 @@ test("reactions, member changes, callbacks on inaccessible messages and bridge n
       messageThreadId: null,
       markdown: "working",
       leaseSeconds: 0.2,
+      origin: null,
     }),
   });
   expect(status.status).toBe(201);

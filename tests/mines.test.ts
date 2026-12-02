@@ -25,14 +25,17 @@ test("shared seeds have six mines and a safe expanding fixed start", () => {
 test("players have separate progress, foreign clicks fail, attempts cannot reset", async () => {
   let id = 100;
   const calls: string[] = [];
-  const telegram = new Telegram({
-    telegram: async (method) => {
-      calls.push(method);
-      return method === "editMessageText"
-        ? { ok: false, error_code: 400, description: "Bad Request: message is not modified" }
-        : { ok: true, result: method === "sendMessage" ? { message_id: id++ } : true };
+  const telegram = new Telegram(
+    {
+      telegram: async (method) => {
+        calls.push(method);
+        return method === "editMessageText"
+          ? { ok: false, error_code: 400, description: "Bad Request: message is not modified" }
+          : { ok: true, result: method === "sendMessage" ? { message_id: id++ } : true };
+      },
     },
-  });
+    null,
+  );
   const state = setup();
   const connection = state.connection;
   const game = new MinesGame(connection, telegram);

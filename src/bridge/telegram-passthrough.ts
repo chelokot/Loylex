@@ -1,4 +1,4 @@
-import { bridgeOnlyTelegramMethods } from "../shared/protocol.ts";
+import { bridgeOnlyTelegramMethods, originHeader } from "../shared/protocol.ts";
 import {
   isJsonObject,
   isTelegramApiFieldName,
@@ -86,9 +86,14 @@ export async function telegramPassthrough(
     : await jsonPayload(request);
   if (typeof payload === "string") return refusal(400, payload);
   const reply = await telegram.forward(method, payload);
+  const origin = request.headers.get(originHeader);
   if (reply.body.ok)
     log.append(
-      sentMessages(reply.body.result).map((message) => ({ kind: "sent", payload: message })),
+      sentMessages(reply.body.result).map((message) => ({
+        kind: "sent",
+        payload: message,
+        origin,
+      })),
     );
   return new Response(reply.text, {
     status: reply.status,

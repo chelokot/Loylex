@@ -38,6 +38,33 @@ test("prompts are append-only: each turn carries only context the thread has not
   expect(harness.runs[1]?.resumeThreadId).toBe("thread-1");
 });
 
+test("a reply routed before the session's send returns still continues the thread with only the delta", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const sendReturned = Promise.withResolvers<void>();
+  harness.bridge.sentResponseGate = sendReturned.promise;
+  harness.script = (_run, session) =>
+    session.cli("send", String(group.id), `reply ${harness.runs.length}`);
+  await harness.start();
+  harness.bridge.message(group, bob, "first background");
+  harness.bridge.message(group, alice, "loylex summarize");
+  await until(() => harness.bridge.sent.length === 1);
+  harness.bridge.message(group, bob, "second background");
+  harness.bridge.message(group, alice, "and now?", {
+    reply_to_message: harness.bridge.sent[0] as TelegramMessage,
+  });
+  const replySeq = harness.bridge.latestSeq;
+  await until(() => harness.bridge.cursor === replySeq);
+  sendReturned.resolve();
+  await until(() => harness.runs.length === 2);
+
+  const second = harness.runs[1];
+  expect(second?.resumeThreadId).toBe("thread-1");
+  expect(second?.prompt).toContain("second background");
+  for (const seen of ["first background", "loylex summarize", "reply 1"]) {
+    expect(second?.prompt).not.toContain(seen);
+  }
+});
+
 test("a private thread resumes only for the user who owns it", async () => {
   harness = new AgentHarness(new FakeBridge());
   const privateChat: TelegramChat = { id: alice.id, type: "private" };

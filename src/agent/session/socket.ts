@@ -1,7 +1,8 @@
 import { rmSync } from "node:fs";
+import { originHeader } from "../../shared/protocol.ts";
 import { isJsonObject } from "../../shared/telegram-api.ts";
 import type { JsonObject, TelegramMessage } from "../../shared/types.ts";
-import type { BridgeClient } from "../bridge.ts";
+import { type BridgeClient, jobOrigin } from "../bridge.ts";
 
 export const sessionTokenHeader = "x-loylex-session";
 
@@ -17,7 +18,13 @@ export type SessionRegistry = {
 export type SessionSocket = { stop(): void };
 
 const bridgeTimeoutMs = 600_000;
-const unforwardedHeaders = [sessionTokenHeader, "authorization", "host", "content-length"];
+const unforwardedHeaders = [
+  sessionTokenHeader,
+  originHeader,
+  "authorization",
+  "host",
+  "content-length",
+];
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -99,6 +106,7 @@ export function startSessionSocket(options: {
     }
     const headers = new Headers(request.headers);
     for (const name of unforwardedHeaders) headers.delete(name);
+    if (jobId !== null) headers.set(originHeader, jobOrigin(jobId));
     const forward = (body: string | ArrayBuffer | null) =>
       bridge
         .fetch(

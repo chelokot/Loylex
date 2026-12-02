@@ -24,6 +24,7 @@ async function createStatus(chatId: number, leaseSeconds = 30): Promise<StatusCr
     messageThreadId: null,
     markdown: "working",
     leaseSeconds,
+    origin: "job:7",
   });
   expect(response.status).toBe(201);
   return (await response.json()) as StatusCreated;
@@ -35,7 +36,7 @@ const markdownOf = (call: RecordedCall) =>
 test("a group status is one message whose edits are coalesced and which keeps a final version", async () => {
   bridge = await new TestBridge().start();
   const router = await bridge.router({ generation: 1, after: null });
-  const { statusId, messageId } = await createStatus(-100);
+  const { statusId } = await createStatus(-100);
   const [sent] = await eventually(() => {
     const calls = bridge.telegram.callsOf("sendRichMessage");
     expect(calls).toHaveLength(1);
@@ -46,11 +47,11 @@ test("a group status is one message whose edits are coalesced and which keeps a 
     reply_parameters: { message_id: 5, allow_sending_without_reply: true },
     rich_message: { markdown: "working" },
   });
-  const { payload } = (await router.waitFor((event) => event.kind === "sent")) as Extract<
+  const { payload, origin } = (await router.waitFor((event) => event.kind === "sent")) as Extract<
     BridgeEvent,
     { kind: "sent" }
   >;
-  expect(messageId).toBe(payload.message_id);
+  expect(origin).toBe("job:7");
 
   for (const step of ["step 1", "step 2", "step 3"])
     expect((await send("PATCH", `/v1/status/${statusId}`, { markdown: step })).status).toBe(200);
@@ -69,7 +70,9 @@ test("a group status is one message whose edits are coalesced and which keeps a 
   expect(markdownOf(bridge.telegram.callsOf("editMessageText").at(-1) as RecordedCall)).toBe(
     "done",
   );
-  await router.waitFor((event) => event.kind === "sent" && event.payload.text === "done");
+  expect(
+    await router.waitFor((event) => event.kind === "sent" && event.payload.text === "done"),
+  ).toMatchObject({ origin: "job:7" });
   expect((await send("PATCH", `/v1/status/${statusId}`, { markdown: "late" })).status).toBe(404);
   expect((await send("DELETE", `/v1/status/${statusId}`, { keep: false })).status).toBe(404);
 });
@@ -86,16 +89,15 @@ test("deleting a group status removes its message", async () => {
 
 test("a private status streams a stoppable draft and leaves either a final message or nothing", async () => {
   bridge = await new TestBridge().start();
-  const { statusId: kept, draftId } = await createStatus(5);
+  const { statusId: kept } = await createStatus(5);
   await eventually(() =>
     expect(bridge.telegram.callsOf("sendRichMessageDraft")[0]?.params).toEqual({
       chat_id: 5,
-      draft_id: draftId,
+      draft_id: Number(kept),
       rich_message: { markdown: "working" },
       can_stop: true,
     }),
   );
-  expect(draftId).toBe(Number(kept));
   const final = await send("DELETE", `/v1/status/${kept}`, { keep: true, markdown: "answer" });
   expect(await final.json()).toMatchObject({ messageId: expect.any(Number) });
   expect(bridge.telegram.callsOf("sendRichMessage").map(markdownOf)).toEqual(["answer"]);

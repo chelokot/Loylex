@@ -29,7 +29,7 @@ export async function startAgent(
   const bridge = new BridgeClient(config.bridgeUrl, config.bridgeToken);
   const state = new StateDatabase(config.stateDatabasePath);
   await importLegacyState(state, bridge);
-  const telegram = new Telegram(bridge);
+  const telegram = new Telegram(bridge, null);
   const bot = await telegram.getMe();
   const router = new Router(state, telegram, bot);
   const runner = new JobRunner({

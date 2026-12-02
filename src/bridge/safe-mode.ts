@@ -100,7 +100,7 @@ export class SafeMode {
         replyTo: null,
         threadId: null,
       });
-      this.log.append([{ kind: "sent", payload: message }]);
+      this.log.append([{ kind: "sent", payload: message, origin: null }]);
     } catch (error) {
       console.error(
         JSON.stringify({ level: "error", component: "safe-mode", message: failure(error) }),

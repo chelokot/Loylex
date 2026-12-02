@@ -100,7 +100,7 @@ export async function startBridge(
       handle: async (request) => {
         const body = await fields(request);
         const status = body && statusCreate(body);
-        return status ? json(await statuses.create(status), 201) : invalid("status");
+        return status ? json(statuses.create(status), 201) : invalid("status");
       },
     },
     {

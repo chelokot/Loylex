@@ -11,6 +11,7 @@ import {
   queued,
   removeStateDirectories,
   request,
+  send,
   setup,
   stateDirectory,
 } from "./fixtures/state.ts";
@@ -89,7 +90,7 @@ test("bot chains count exchanges from the job that sent the replied message", ()
   const database = setup();
   const jobId = queued(request(database, message(1, "Лойлекс, позови бота"), "позови бота"));
   claim(database);
-  database.recordSessionMessage(jobId, botMessage(2, "@otherbot привет"), "@otherbot привет");
+  send(database, jobId, botMessage(2, "@otherbot привет"));
   expect(database.botExchangesForReply(-10042, 2)).toBe(0);
   expect(database.botExchangesForReply(-10042, 1)).toBeNull();
 
@@ -107,15 +108,11 @@ test("session messages mark the reply, collect the answer, and learn the thread 
   const jobId = queued(request(database, message(1, "Лойлекс, ответь"), "ответь"));
   claim(database);
   expect(database.jobReplied(jobId)).toBe(false);
-  database.recordSessionMessage(
-    jobId,
-    { ...botMessage(5, "в личку"), chat: { id: 42, type: "private" } },
-    "в личку",
-  );
+  send(database, jobId, { ...botMessage(5, "в личку"), chat: { id: 42, type: "private" } });
   expect(database.jobReplied(jobId)).toBe(false);
-  database.recordSessionMessage(jobId, botMessage(2, "первая часть"), "первая часть");
-  database.recordSessionMessage(jobId, botMessage(3, ""), "");
-  database.recordSessionMessage(jobId, botMessage(4, "вторая часть"), "вторая часть");
+  send(database, jobId, botMessage(2, "первая часть"));
+  send(database, jobId, botMessage(3, ""));
+  send(database, jobId, botMessage(4, "вторая часть"));
   expect(database.jobReplied(jobId)).toBe(true);
   database.complete(jobId, generation, "thread-answer", null);
   expect(database.resumeThread(-10042, 4)).toBe("thread-answer");

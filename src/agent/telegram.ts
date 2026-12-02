@@ -1,5 +1,5 @@
 import type { JsonObject, TelegramMessage, TelegramUser } from "../shared/types.ts";
-import type { BridgeClient } from "./bridge.ts";
+import { type BridgeClient, jobOrigin } from "./bridge.ts";
 
 export class TelegramApiError extends Error {
   constructor(
@@ -21,10 +21,17 @@ export type RichOptions = {
 };
 
 export class Telegram {
-  constructor(private readonly bridge: Pick<BridgeClient, "telegram">) {}
+  constructor(
+    private readonly bridge: Pick<BridgeClient, "telegram">,
+    private readonly origin: string | null,
+  ) {}
+
+  forJob(jobId: number): Telegram {
+    return new Telegram(this.bridge, jobOrigin(jobId));
+  }
 
   async call<T>(method: string, params: JsonObject = {}): Promise<T> {
-    const response = await this.bridge.telegram(method, params);
+    const response = await this.bridge.telegram(method, params, this.origin);
     if (!response.ok) {
       throw new TelegramApiError(
         method,

@@ -44,7 +44,8 @@ export function statusCreate(body: Fields): StatusCreate | null {
     replyTo === undefined ||
     messageThreadId === undefined ||
     !isText(body.markdown) ||
-    !isPositive(body.leaseSeconds)
+    !isPositive(body.leaseSeconds) ||
+    (body.origin !== null && !isText(body.origin))
   )
     return null;
   return {
@@ -53,6 +54,7 @@ export function statusCreate(body: Fields): StatusCreate | null {
     messageThreadId,
     markdown: body.markdown,
     leaseSeconds: body.leaseSeconds,
+    origin: body.origin,
   };
 }
 

@@ -1,4 +1,3 @@
-import type { TelegramMessage } from "../../shared/types.ts";
 import type { AgentTokenUsage } from "../../shared/usage.ts";
 import { StateJobProgress } from "./job-progress.ts";
 
@@ -40,24 +39,19 @@ export abstract class StateJobResults extends StateJobProgress {
       .run(chatId, messageId, Date.now(), jobId);
   }
 
-  recordSessionMessage(jobId: number, message: TelegramMessage, text: string): void {
+  recordReply(jobId: number, chatId: number, text: string): void {
     this.connection
-      .transaction(() => {
-        this.recordOutboundMessage(jobId, message.chat.id, message.message_id);
-        this.connection
-          .query(`
-            UPDATE jobs SET
-              replied = replied OR chat_id = ?1,
-              answer = CASE
-                WHEN ?2 = '' THEN answer
-                WHEN answer IS NULL OR answer = '' THEN ?2
-                ELSE answer || '\n\n' || ?2
-              END
-            WHERE id = ?3
-          `)
-          .run(message.chat.id, text, jobId);
-      })
-      .immediate();
+      .query(`
+        UPDATE jobs SET
+          replied = replied OR chat_id = ?1,
+          answer = CASE
+            WHEN ?2 = '' THEN answer
+            WHEN answer IS NULL OR answer = '' THEN ?2
+            ELSE answer || '\n\n' || ?2
+          END
+        WHERE id = ?3
+      `)
+      .run(chatId, text, jobId);
   }
 
   markSilent(jobId: number): void {

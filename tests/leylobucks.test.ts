@@ -9,6 +9,7 @@ import {
   generation,
   removeStateDirectories,
   request,
+  send,
   setup,
   stateDirectory,
 } from "./fixtures/state.ts";
@@ -89,7 +90,7 @@ describe("StateDatabase Loylebucks", () => {
     request(database, original, original.text ?? "");
     const first = claim(database);
     const answer = "Постоянное правило оставлено без изменений.";
-    database.recordSessionMessage(first.id, botMessage(81, ""), answer);
+    send(database, first.id, botMessage(81, ""), answer);
     database.complete(first.id, generation, "thread", null);
     const incoming = message(82, "Не меняй, всё правильно");
     incoming.reply_to_message = { message_id: 81, date: incoming.date - 1, chat: incoming.chat };

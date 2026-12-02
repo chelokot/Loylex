@@ -1,13 +1,14 @@
 import type { Server, ServerWebSocket } from "bun";
-import type {
-  BridgeEvent,
-  BridgeNotice,
-  EventClientMessage,
-  LegacyExport,
-  StatusCreate,
-  StatusCreated,
-  StatusFinish,
-  StatusUpdate,
+import {
+  type BridgeEvent,
+  type BridgeNotice,
+  type EventClientMessage,
+  type LegacyExport,
+  originHeader,
+  type StatusCreate,
+  type StatusCreated,
+  type StatusFinish,
+  type StatusUpdate,
 } from "../../src/shared/protocol.ts";
 import type {
   JsonObject,
@@ -50,6 +51,7 @@ export class FakeBridge {
   readonly hellos: Array<{ generation: number; after: number | null }> = [];
   legacyExport: LegacyExport | null = null;
   telegramResponder: (call: TelegramCall) => JsonObject | null = () => null;
+  sentResponseGate: Promise<unknown> = Promise.resolve();
   #events: BridgeEvent[] = [];
   #cursor = 0;
   #connections: Connection[] = [];
@@ -77,6 +79,10 @@ export class FakeBridge {
 
   get cursor(): number {
     return this.#cursor;
+  }
+
+  get latestSeq(): number {
+    return this.#events.length;
   }
 
   dropConnections(): void {
@@ -125,13 +131,18 @@ export class FakeBridge {
     );
   }
 
-  #emit(kind: BridgeEvent["kind"], payload: BridgeEvent["payload"]): BridgeEvent {
+  #emit(
+    kind: BridgeEvent["kind"],
+    payload: BridgeEvent["payload"],
+    origin: string | null = null,
+  ): BridgeEvent {
     const event = {
       seq: this.#events.length + 1,
       at: new Date().toISOString(),
       replayed: false,
       kind,
       payload,
+      ...(kind === "sent" ? { origin } : {}),
     } as BridgeEvent;
     this.#events.push(event);
     const active = this.#active();
@@ -240,7 +251,8 @@ export class FakeBridge {
       ),
     };
     this.sent.push(sent);
-    this.#emit("sent", sent);
+    this.#emit("sent", sent, request.headers.get(originHeader));
+    await this.sentResponseGate;
     return Response.json({ ok: true, result: sent });
   }
 
@@ -256,11 +268,7 @@ export class FakeBridge {
         leaseSeconds: create.leaseSeconds,
         finished: null,
       });
-      const created: StatusCreated = {
-        statusId,
-        messageId: null,
-        draftId: create.chatId > 0 ? Number(statusId) : null,
-      };
+      const created: StatusCreated = { statusId };
       return Response.json(created);
     }
     const status = id === undefined ? undefined : this.statuses.get(id);
