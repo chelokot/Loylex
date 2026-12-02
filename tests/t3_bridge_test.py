@@ -90,13 +90,16 @@ class T3BrokerTests(ApprovalTestCase):
         call.side_effect = [{"workspaceRoot": "/home/user/project"}, {"threadId": "t", "status": "running"}]
         identifier = self.submit(operation())
         call.assert_not_called()
-        package = (self.approvals.root / identifier / "package.txt").read_text()
-        self.assertIn('"executionMode": "full-access"', package)
-        self.assertIn('"endpoint": "https://home.example/mcp"', package)
+        snapshot = json.loads(self.approvals._row(identifier)["snapshot"])
+        self.assertEqual(snapshot["executionMode"], "full-access")
+        self.assertEqual(snapshot["connection"]["endpoint"], "https://home.example/mcp")
+        shown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]
+        self.assertIn('"executionMode": "full-access"', shown)
+        self.assertIn('"endpoint": "https://home.example/mcp"', shown)
         self.assertFalse(self.callback(identifier, user=1)["accepted"])
         call.assert_not_called()
         self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
         self.assertFalse(self.callback(identifier)["accepted"])
         self.assertEqual(call.call_count, 2)
 
@@ -115,7 +118,7 @@ class T3BrokerTests(ApprovalTestCase):
         result = self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None,
                                        "operation": {"kind": "t3-status", "machine": "home", "threadId": "mcp:t"}})
         self.assertEqual(result, {"machine": "home", "threadId": "mcp:t", "runId": "r", "status": "completed"})
-        self.assertEqual(self.approvals.messages, [])
+        self.assertEqual(self.telegram.calls, [])
         self.assertEqual(self.approvals.database.execute("SELECT COUNT(*) FROM approvals").fetchone()[0], 0)
         call.assert_called_once()
 

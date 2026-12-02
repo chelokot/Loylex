@@ -1,9 +1,11 @@
+import re
 import sys
-from pathlib import Path
+import time
 
-from loylex_supervisor_errors import SupervisorError
+from loylex_commands import SupervisorError, run_command
 
 
+IMAGE_POLL_SECONDS = 15
 SERVICE_REPOSITORIES = {
     "bridge": "ghcr.io/chelokot/loylex-bridge",
     "agent-blue": "ghcr.io/chelokot/loylex-agent",
@@ -55,12 +57,32 @@ def replace_compose_image_line(content: str, service: str, reference: str) -> st
 
 
 def carry_deployed_images(deployed: str, declared: str) -> str:
-    """Keep the images the supervisor deployed when the installer refreshes the declared Compose file."""
+    """Keep the images the supervisor deployed when a deploy installs the Compose file of a new commit."""
     for service in SERVICE_REPOSITORIES:
         declared = replace_compose_image_line(declared, service, compose_image(deployed, service))
     return declared
 
 
+def pinned_image(service: str, sha: str, wait_seconds: int) -> str:
+    repository = SERVICE_REPOSITORIES[service]
+    tag = f"{repository}:sha-{sha[:7]}"
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            run_command(["podman", "pull", "--quiet", tag])
+            break
+        except SupervisorError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(IMAGE_POLL_SECONDS)
+    digest = run_command(["podman", "image", "inspect", tag, "--format", "{{.Digest}}"])
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        raise SupervisorError(f"Invalid digest returned for {tag}")
+    return f"{repository}@{digest}"
+
+
 if __name__ == "__main__":
-    deployed_path, declared_path = sys.argv[1:]
-    sys.stdout.write(carry_deployed_images(Path(deployed_path).read_text(), Path(declared_path).read_text()))
+    content = sys.stdin.read()
+    for service in SERVICE_REPOSITORIES:
+        content = replace_compose_image_line(content, service, pinned_image(service, sys.argv[1], 0))
+    sys.stdout.write(content)

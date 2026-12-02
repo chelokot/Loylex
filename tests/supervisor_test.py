@@ -16,12 +16,6 @@ LOADER.exec_module(SUPERVISOR)
 
 
 class SupervisorTest(unittest.TestCase):
-    def test_selects_only_fixed_components(self) -> None:
-        self.assertEqual(SUPERVISOR.selected_components("agent"), ["agent"])
-        self.assertEqual(SUPERVISOR.selected_components("all"), ["bridge", "agent"])
-        with self.assertRaises(SUPERVISOR.SupervisorError):
-            SUPERVISOR.selected_components("host")
-
     def test_initial_compose_images_are_immutable(self) -> None:
         compose = (SCRIPT_PATH.parents[1] / "compose/compose.yaml").read_text()
         self.assertNotIn("ghcr.io/chelokot/loylex-agent:main", compose)
@@ -111,28 +105,6 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(compose.count("- /home/loylex/backups/loylex-manifests:/backup-manifests:ro,z\n"), 2)
         self.assertNotIn("backups/loylex:", compose)
         self.assertIn("install -d -m 0755 -o loylex -g loylex /home/loylex/backups/loylex-manifests", installer)
-
-    def test_failed_agent_start_releases_the_target_slot(self) -> None:
-        supervisor = object.__new__(SUPERVISOR.Supervisor)
-        supervisor.active_agent_slot = "green"
-        commands: list[list[str]] = []
-
-        def run_pm3(arguments: list[str], timeout: int = 900) -> str:
-            raise subprocess.TimeoutExpired(arguments, timeout)
-
-        def try_command(command: list[str], timeout: int = 900, cwd: Path | None = None) -> None:
-            commands.append(command[1:])
-
-        with (
-            mock.patch.object(SUPERVISOR, "service_state", lambda slot: "active" if slot == "green" else "inactive"),
-            mock.patch.object(supervisor, "_run_pm3", run_pm3),
-            mock.patch.object(supervisor, "_try_command", try_command),
-        ):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                supervisor._roll_agent("blue")
-
-        self.assertEqual(commands, [["stop", "loylex-worker-blue"], ["disable", "loylex-worker-blue"]])
-
 
     def test_supervisor_restart_leaves_container_monitors_running(self) -> None:
         unit = (SCRIPT_PATH.parents[1] / "systemd/loylex-supervisor.service").read_text()

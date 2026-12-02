@@ -1,132 +1,48 @@
 import hmac
 import json
 import os
+import re
 import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from loylex_approval_host import ApprovalError
 from loylex_approvals import Approvals
-from loylex_supervisor_errors import BusyError, SupervisorError
+from loylex_commands import ConflictError, SupervisorError
+from loylex_http import HttpError
 
 
-LISTEN_HOST = os.environ.get("LOYLEX_SUPERVISOR_LISTEN_HOST", "0.0.0.0")
-LISTEN_PORT = int(os.environ.get("LOYLEX_SUPERVISOR_LISTEN_PORT", "8790"))
-TOKEN_PATH = Path(
-    os.environ.get("LOYLEX_SUPERVISOR_TOKEN_FILE", str(Path.home() / ".config/loylex/supervisor-token"))
+CONFIG = Path.home() / ".config/loylex"
+BRIDGE_ADDRESS = (
+    os.environ.get("LOYLEX_SUPERVISOR_LISTEN_HOST", "0.0.0.0"),
+    int(os.environ.get("LOYLEX_SUPERVISOR_LISTEN_PORT", "8790")),
 )
-BRIDGE_TOKEN_PATH = Path.home() / ".config/loylex/bridge-supervisor-token"
-BRIDGE_CERTIFICATE_PATH = Path.home() / ".config/loylex/bridge-certificate.pem"
-BRIDGE_KEY_PATH = Path.home() / ".config/loylex/bridge-key.pem"
-
-SUPERVISOR: Any
-APPROVALS: Approvals
-TOKEN = ""
-BRIDGE_TOKEN = ""
+DEPLOY_ADDRESS = (os.environ.get("LOYLEX_DEPLOY_LISTEN_HOST", "127.0.0.1"), 8791)
+SHA = re.compile(r"[0-9a-f]{40}")
+BODY_LIMIT = 1024 * 1024
 
 
-class BridgeHTTPServer(ThreadingHTTPServer):
-    pass
+class SupervisorServer(ThreadingHTTPServer):
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], supervisor: Any) -> None:
+        super().__init__(address, handler)
+        self.supervisor = supervisor
 
 
-class RequestHandler(BaseHTTPRequestHandler):
-    server_version = "LoylexSupervisor/1"
+class BridgeServer(SupervisorServer):
+    def __init__(self, address: tuple[str, int], supervisor: Any, approvals: Approvals, token: str) -> None:
+        super().__init__(address, BridgeHandler, supervisor)
+        self.approvals = approvals
+        self.token = token
 
-    def do_GET(self) -> None:
-        if not self._authorized():
-            self._json(401, {"error": "unauthorized"})
-            return
-        if self.path.startswith("/v1/approvals/") and self._bridge_authorized():
-            try:
-                self._json(
-                    200, APPROVALS.status(self.path.removeprefix("/v1/approvals/"))
-                )
-            except ApprovalError as error:
-                self._json(404, {"error": str(error)})
-            return
-        if self.path != "/v1/status":
-            self._json(404, {"error": "not found"})
-            return
-        self._json(200, SUPERVISOR.status())
 
-    def do_POST(self) -> None:
-        if not self._authorized():
-            self._json(401, {"error": "unauthorized"})
-            return
-        parts = self.path.strip("/").split("/")
-        if len(parts) != 3 or parts[0] != "v1":
-            self._json(404, {"error": "not found"})
-            return
-        try:
-            content_length = int(self.headers.get("content-length", "0"))
-            limit = (
-                30 * 1024 * 1024 if self.path == "/v1/approvals/submit" else 1024 * 1024
-            )
-            if content_length < 0 or content_length > limit:
-                self._json(413, {"error": "request too large"})
-                return
-            payload = json.loads(self.rfile.read(content_length) or b"{}")
-            if not isinstance(payload, dict):
-                raise ValueError("JSON object required")
-            if parts[1] == "approvals":
-                if not self._bridge_authorized():
-                    self._json(403, {"error": "Bridge authorization required"})
-                    return
-                if parts[2] == "submit":
-                    self._json(202, APPROVALS.submit(payload))
-                elif parts[2] == "callback":
-                    self._json(200, APPROVALS.callback(payload))
-                elif parts[2] == "telegram-guard":
-                    self._json(
-                        200,
-                        {
-                            "allowed": APPROVALS.telegram_allowed(
-                                payload["method"], payload["params"]
-                            )
-                        },
-                    )
-                else:
-                    self._json(404, {"error": "not found"})
-                return
-            if parts[1] == "deploy" and parts[2] in {"bridge", "all"}:
-                self._json(
-                    403,
-                    {
-                        "error": "Bridge deployment requires a commit-specific Telegram approval; deploy agent separately"
-                    },
-                )
-                return
-            delay_seconds = int(payload.get("delaySeconds", 15))
-            result = SUPERVISOR.schedule(parts[1], parts[2], delay_seconds)
-            self._json(202, result)
-        except BusyError as error:
-            self._json(409, {"error": str(error)})
-        except (
-            SupervisorError,
-            ApprovalError,
-            ValueError,
-            KeyError,
-            TypeError,
-            json.JSONDecodeError,
-        ) as error:
-            self._json(400, {"error": str(error)})
+class Handler(BaseHTTPRequestHandler):
+    server: SupervisorServer
+    server_version = "LoylexSupervisor/2"
 
     def log_message(self, _: str, *arguments: Any) -> None:
         return
-
-    def _authorized(self) -> bool:
-        if isinstance(self.server, BridgeHTTPServer):
-            return self._bridge_authorized()
-        expected = f"Bearer {TOKEN}"
-        supplied = self.headers.get("authorization", "")
-        return hmac.compare_digest(supplied, expected)
-
-    def _bridge_authorized(self) -> bool:
-        return isinstance(self.server, BridgeHTTPServer) and bool(BRIDGE_TOKEN) and hmac.compare_digest(
-            self.headers.get("authorization", ""), f"Bearer {BRIDGE_TOKEN}"
-        )
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode()
@@ -136,23 +52,90 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _payload(self) -> dict[str, Any]:
+        length = int(self.headers.get("content-length", "0"))
+        if not 0 <= length <= BODY_LIMIT:
+            raise ValueError("Request body too large")
+        payload = json.loads(self.rfile.read(length) or b"{}")
+        if not isinstance(payload, dict):
+            raise ValueError("JSON object required")
+        return payload
+
+    def _respond(self, status: int, route: Callable[[], dict[str, Any]]) -> None:
+        try:
+            self._json(status, route())
+        except ConflictError as error:
+            self._json(409, {"error": str(error)})
+        except (ApprovalError, ValueError, KeyError, TypeError) as error:
+            self._json(400, {"error": str(error)})
+        except (SupervisorError, HttpError) as error:
+            self._json(500, {"error": str(error)})
+
+
+class BridgeHandler(Handler):
+    server: BridgeServer
+
+    def do_GET(self) -> None:
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized"})
+        elif self.path == "/v1/bridge/status":
+            self._respond(200, self.server.supervisor.status)
+        elif re.fullmatch(r"/v1/approvals/[a-f0-9]{32}", self.path):
+            try:
+                self._json(200, self.server.approvals.status(self.path.rpartition("/")[2]))
+            except ApprovalError as error:
+                self._json(404, {"error": str(error)})
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        approvals = self.server.approvals
+        routes: dict[str, tuple[int, Callable[[], dict[str, Any]]]] = {
+            "/v1/approvals/submit": (202, lambda: approvals.submit(self._payload())),
+            "/v1/approvals/callback": (200, lambda: approvals.callback(self._payload())),
+            "/v1/bridge/rollback-agent": (200, self.server.supervisor.rollback_agent),
+        }
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized"})
+        elif self.path in routes:
+            self._respond(*routes[self.path])
+        else:
+            self._json(404, {"error": "not found"})
+
+    def _authorized(self) -> bool:
+        return hmac.compare_digest(self.headers.get("authorization", ""), f"Bearer {self.server.token}")
+
+
+class DeployHandler(Handler):
+    def do_POST(self) -> None:
+        if self.path != "/v1/deploy":
+            self._json(404, {"error": "not found"})
+            return
+
+        def deploy() -> dict[str, Any]:
+            sha = self._payload()["sha"]
+            if not isinstance(sha, str) or not SHA.fullmatch(sha):
+                raise ValueError("sha must be a full lowercase commit SHA")
+            return self.server.supervisor.deploy(sha)
+
+        self._respond(200, deploy)
+
 
 def serve(supervisor: Any) -> None:
-    global SUPERVISOR, APPROVALS, TOKEN, BRIDGE_TOKEN
-    TOKEN = TOKEN_PATH.read_text().strip()
-    if not TOKEN:
-        raise SupervisorError("Supervisor token is empty")
-    SUPERVISOR = supervisor
-    BRIDGE_TOKEN = BRIDGE_TOKEN_PATH.read_text().strip()
-    if not BRIDGE_TOKEN:
+    token = (CONFIG / "bridge-supervisor-token").read_text().strip()
+    if not token:
         raise SupervisorError("Bridge supervisor token is empty")
-    APPROVALS = Approvals(SUPERVISOR, loopback=True)
+    approvals = Approvals(Path.home() / ".local/state/loylex-supervisor")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(BRIDGE_CERTIFICATE_PATH, BRIDGE_KEY_PATH)
-    with ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), RequestHandler) as server, BridgeHTTPServer((LISTEN_HOST, 8791), RequestHandler) as bridge:
+    context.load_cert_chain(CONFIG / "bridge-certificate.pem", CONFIG / "bridge-key.pem")
+    with (
+        BridgeServer(BRIDGE_ADDRESS, supervisor, approvals, token) as bridge,
+        SupervisorServer(DEPLOY_ADDRESS, DeployHandler, supervisor) as deployer,
+    ):
         bridge.socket = context.wrap_socket(bridge.socket, server_side=True)
-        threading.Thread(target=bridge.serve_forever, daemon=True).start()
-        server.serve_forever()
+        threading.Thread(target=approvals.poll_forever, daemon=True).start()
+        threading.Thread(target=deployer.serve_forever, daemon=True).start()
+        bridge.serve_forever()
 
 
 # Native T3 Connect device sign-in. Enrollment is a host-owned worker, with no

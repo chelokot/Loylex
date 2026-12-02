@@ -185,7 +185,7 @@ class ConnectBrokerTests(ApprovalTestCase):
             oauth.begin.assert_not_called()
             self.assertFalse(self.callback(identifier, user=1)['accepted'])
             self.assertTrue(self.callback(identifier)['accepted'])
-            self.assertEqual(self.wait_execution(identifier)['state'], 'succeeded')
+            self.assertEqual(self.wait_execution(identifier)['state'], 'done')
             self.assertEqual(oauth.begin.call_args.args, ('home',))
             self.assertEqual(oauth.begin.call_args.kwargs['environmentName'], 'laptop-fedora')
             oauth.complete.assert_not_called()
@@ -198,7 +198,7 @@ class ConnectBrokerTests(ApprovalTestCase):
             identifier = self.submit({'kind': 't3', 'machine': 'home', 'action': 'confirm-connect', 'arguments': {'attemptId': 'attempt'}})
             oauth.complete.assert_not_called()
             self.assertTrue(self.callback(identifier)['accepted'])
-            self.assertEqual(self.wait_execution(identifier)['state'], 'succeeded')
+            self.assertEqual(self.wait_execution(identifier)['state'], 'done')
             oauth.complete.assert_called_once_with('home', oauth.confirmation.return_value)
 
 
