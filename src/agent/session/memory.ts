@@ -66,7 +66,7 @@ function sessionViews(jobId: number): string {
   return `
     CREATE TEMP VIEW turns AS
       SELECT log.seq, ${iso("log.at")} AS at, log.job_id,
-        COALESCE(log.thread_id, job.codex_thread_id) AS thread_id, log.provider, log.chat_id,
+        COALESCE(log.thread_id, job.codex_thread_id, job.resume_thread_id) AS thread_id, log.provider, log.chat_id,
         log.chat_type, log.user_id, log.kind, log.text, log.raw
       FROM main.session_log AS log JOIN main.jobs AS job ON job.id = log.job_id
       WHERE ${visible("log")};

@@ -100,6 +100,33 @@ test("a full turn is logged verbatim and later sessions read it through loylex m
   }
 });
 
+test("silent and failed turns are logged", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex hush");
+  await finished("1");
+  harness.script = async () => {
+    throw new Error("provider exploded");
+  };
+  harness.bridge.message(group, alice, "loylex break");
+  await finished("2");
+  const state = new Database(harness.config.stateDatabasePath, { readonly: true });
+  try {
+    const rows = state
+      .query(
+        "SELECT job_id, kind, text FROM session_log WHERE kind IN ('silent', 'failure', 'final')",
+      )
+      .all();
+    expect(rows).toEqual([
+      { job_id: 1, kind: "silent", text: "" },
+      { job_id: 1, kind: "final", text: finalAssistantText },
+      { job_id: 2, kind: "failure", text: "provider exploded" },
+    ]);
+  } finally {
+    state.close();
+  }
+});
+
 test("search folds ё into е and private rows stay inside their own private chat", async () => {
   harness = new AgentHarness(new FakeBridge());
   harness.script = (_run, session) =>

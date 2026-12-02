@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -63,6 +64,20 @@ test("a group trigger runs a session whose reply is archived, and a reply contin
   expect(second?.prompt).toContain("фоновое сообщение");
   expect(second?.prompt).toContain("а дальше?");
   for (const seen of ["привет", "ответ 1"]) expect(second?.prompt).not.toContain(seen);
+
+  const state = new Database(stack.config.stateDatabasePath, { readonly: true });
+  try {
+    await eventually(() =>
+      expect(
+        state.query("SELECT count(*) AS count FROM outbound_messages WHERE job_id = 1").get(),
+      ).toEqual({ count: 2 }),
+    );
+    expect(
+      state.query("SELECT text FROM session_log WHERE job_id = 1 AND kind = 'sent'").all(),
+    ).toEqual([{ text: "ответ 1" }]);
+  } finally {
+    state.close();
+  }
 });
 
 test("an edit of the trigger steers the turn and a /stop reply to its group status cancels it", async () => {
