@@ -313,10 +313,13 @@ test("reactions, member changes, callbacks on inaccessible messages and bridge n
   });
   expect(status.status).toBe(201);
   const notices = () => events().filter((event) => event.kind === "bridge");
-  await eventually(() => expect(notices()).toHaveLength(1));
+  await eventually(() => {
+    expect(notices()).toHaveLength(1);
+    expect([...bridge.dreamdb.documents("messages").values()]).toMatchObject([
+      { source: "sent", edit_count: 1 },
+    ]);
+  });
   const [statusMessage] = [...bridge.dreamdb.documents("messages").values()];
-  expect(bridge.dreamdb.documents("messages").size).toBe(1);
-  expect(statusMessage).toMatchObject({ source: "sent", edit_count: 1 });
   const subject = (event: Record<string, unknown>) => ({
     kind: event.kind,
     update_type: event.update_type,
