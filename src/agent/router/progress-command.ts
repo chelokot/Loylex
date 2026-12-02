@@ -1,5 +1,5 @@
 import type { TelegramMessage } from "../../shared/types.ts";
-import type { LoylexDatabase } from "../../bridge/database.ts";
+import type { StateDatabase } from "../state/database.ts";
 
 export function isProgressCommand(message: TelegramMessage, botUsername?: string): boolean {
   const match = (message.text ?? "").trim().match(/^\/progress(?:@([a-z0-9_]+))?$/iu);
@@ -9,7 +9,7 @@ export function isProgressCommand(message: TelegramMessage, botUsername?: string
 }
 
 export async function handleProgressCommand(
-  database: LoylexDatabase,
+  database: StateDatabase,
   message: TelegramMessage,
   botUsername: string | undefined,
   userId: number | null,

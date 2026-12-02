@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { detectTrigger } from "../src/agent/router/triggers.ts";
+import { defaultTriggerNames } from "../src/agent/state/schema.ts";
 import { messageText } from "../src/shared/message-text.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
@@ -30,7 +31,9 @@ test("reads the Rich-only request that previously became an attachment fallback"
     },
   };
   expect(messageText(message)).toBe("Найди примеры видео генераций\n• LTX-2.3 FP8");
-  expect(detectTrigger(message, 3)?.prompt).toBe(messageText(message));
+  expect(
+    detectTrigger(message, { id: 3, username: "LoylexBot" }, defaultTriggerNames)?.prompt,
+  ).toBe(messageText(message));
 });
 
 test("preserves nested reply content, links and table cells without reading identity fields", () => {

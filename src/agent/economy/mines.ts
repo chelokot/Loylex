@@ -1,7 +1,7 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import type { JsonObject, TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
-import type { TelegramClient } from "../../bridge/telegram.ts";
+import type { Telegram } from "../telegram.ts";
 
 const size = 6;
 const start = 14;
@@ -51,17 +51,10 @@ type Player = {
 };
 
 export class MinesGame {
-  readonly db: Database;
   constructor(
-    path: string,
-    readonly telegram: TelegramClient,
-  ) {
-    this.db = new Database(path);
-    this.db.exec(`CREATE TABLE IF NOT EXISTS mines_players (
-      chat INTEGER NOT NULL, seed TEXT NOT NULL, user INTEGER NOT NULL, name TEXT NOT NULL,
-      opened TEXT NOT NULL DEFAULT '[]', started INTEGER, ended INTEGER, lost INTEGER NOT NULL DEFAULT 0,
-      message INTEGER, PRIMARY KEY(chat, seed, user));`);
-  }
+    readonly db: Database,
+    readonly telegram: Telegram,
+  ) {}
   player(chat: number, seed: string, user: number): Player | null {
     return this.db
       .query<Player, [number, string, number]>(

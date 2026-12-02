@@ -140,50 +140,6 @@ function visibleActivityEntries(status: string, includeStatus = false): Activity
   return activityEntries(status, includeStatus).slice(-8);
 }
 
-export const richMessageLimitBytes = 30_000;
-
-function byteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-function takeRichChunk(value: string, maxBytes: number): [string, string] {
-  let bytes = 0;
-  let end = 0;
-  for (const character of value) {
-    const characterBytes = byteLength(character);
-    if (bytes + characterBytes > maxBytes) {
-      break;
-    }
-    bytes += characterBytes;
-    end += character.length;
-  }
-  if (end === 0) {
-    throw new Error("Rich message chunk limit is too small for one character");
-  }
-  const candidate = value.slice(0, end);
-  const newline = candidate.lastIndexOf("\n");
-  // Prefer paragraph/line boundaries while keeping very long lines deliverable.
-  const boundary = newline >= Math.floor(candidate.length / 2) ? newline + 1 : end;
-  return [value.slice(0, boundary), value.slice(boundary)];
-}
-
-export function splitRichMarkdown(markdown: string, maxBytes = richMessageLimitBytes): string[] {
-  if (maxBytes <= 0) {
-    throw new Error("Rich message chunk limit must be positive");
-  }
-  if (byteLength(markdown) <= maxBytes) {
-    return [markdown];
-  }
-  const chunks: string[] = [];
-  let remaining = markdown;
-  while (remaining.length > 0) {
-    const [chunk, rest] = takeRichChunk(remaining, maxBytes);
-    chunks.push(chunk);
-    remaining = rest;
-  }
-  return chunks;
-}
-
 export function activityLines(status: string): string[] {
   return visibleActivityEntries(status).map(activityText);
 }
@@ -204,20 +160,6 @@ export function failedDocument(status: string, error: string): string {
   return work ? `${work}\n\n${failureMessage(error)}` : failureMessage(error);
 }
 
-export function completedDocuments(status: string, answer: string): string[] {
-  const work = workDocument(status);
-  const prefix = work ? `${work}\n\n` : "";
-  const availableAnswerBytes = richMessageLimitBytes - byteLength(prefix);
-  if (availableAnswerBytes <= 0) {
-    return [prefix, ...splitRichMarkdown(answer)];
-  }
-  const answerChunks = splitRichMarkdown(answer, availableAnswerBytes);
-  return answerChunks.map((chunk, index) => {
-    const first = index === 0 ? prefix : "";
-    return `${first}${chunk}`;
-  });
-}
-
 export function helpMessage(leylobucksEnabled = true): string {
   const lines = [
     "# 🤖 Loylex — универсальный Linux-агент",
@@ -228,7 +170,7 @@ export function helpMessage(leylobucksEnabled = true): string {
     "- Ответ на старое сообщение переключает запрос в тред этого сообщения.",
     "- `лойлекс сообщение /blind` или `/blind сообщение` — новый тред без истории чата.",
     "- `/newchat сообщение` начинает новый чистый тред.",
-    "- В группах используй `Лойлекс, ...` или reply на сообщение Loylex.",
+    "- В группах используй `Лойлекс, ...`, упоминание бота или reply на сообщение Loylex.",
     "",
     "## Команды",
     "",

@@ -1,11 +1,11 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
-import { media } from "../../bridge/database/records.ts";
-import type { LoylexDatabase } from "../../bridge/database.ts";
+import type { StateDatabase } from "../state/database.ts";
+import { media } from "../state/records.ts";
 import { isOwnReply, promptWithQuote, steerCommandText } from "./triggers.ts";
 
 export async function handleSteerCommand(
-  database: LoylexDatabase,
+  database: StateDatabase,
   message: TelegramMessage,
   currentUserId: number | null,
   bot: { id: number; username?: string },
@@ -37,7 +37,7 @@ export async function handleSteerCommand(
 }
 
 export function queueOwnReplySteer(
-  database: LoylexDatabase,
+  database: StateDatabase,
   message: TelegramMessage,
   currentUserId: number | null,
   prompt?: string,

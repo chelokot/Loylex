@@ -12,7 +12,13 @@ export class TelegramApiError extends Error {
   }
 }
 
-export type RichOptions = { replyTo?: number; threadId?: number | null };
+export type BotIdentity = { id: number; username: string };
+
+export type RichOptions = {
+  replyTo?: number;
+  threadId?: number | null;
+  disableLinkPreview?: boolean;
+};
 
 export class Telegram {
   constructor(private readonly bridge: Pick<BridgeClient, "telegram">) {}
@@ -29,8 +35,10 @@ export class Telegram {
     return response.result as T;
   }
 
-  getMe(): Promise<TelegramUser> {
-    return this.call<TelegramUser>("getMe");
+  async getMe(): Promise<BotIdentity> {
+    const bot = await this.call<TelegramUser>("getMe");
+    if (!bot.username) throw new Error("getMe returned a bot without a username");
+    return { id: bot.id, username: bot.username };
   }
 
   sendRich(chatId: number, markdown: string, options: RichOptions = {}): Promise<TelegramMessage> {
@@ -45,6 +53,7 @@ export class Telegram {
       ...(options.threadId === undefined || options.threadId === null
         ? {}
         : { message_thread_id: options.threadId }),
+      ...(options.disableLinkPreview ? { link_preview_options: { is_disabled: true } } : {}),
     });
   }
 
@@ -98,13 +107,5 @@ export class Telegram {
 
   setThinkingReaction(chatId: number, messageId: number): Promise<boolean> {
     return this.setMessageReaction(chatId, messageId, "🤔");
-  }
-
-  clearMessageReaction(chatId: number, messageId: number): Promise<boolean> {
-    return this.call<boolean>("setMessageReaction", {
-      chat_id: chatId,
-      message_id: messageId,
-      reaction: [],
-    });
   }
 }

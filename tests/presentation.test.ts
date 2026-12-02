@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   activityLines,
-  completedDocuments,
   failedDocument,
   failureMessage,
   helpMessage,
@@ -82,39 +81,23 @@ describe("activityLines", () => {
   });
 });
 
-describe("completedDocuments", () => {
-  test("preserves answer emoji without converting them to a pack", () => {
-    const [document] = completedDocuments("status: Готово", "да 😂");
-    expect(document).toContain("да 😂");
-    expect(document).not.toContain("tg-emoji");
-  });
-
+describe("workDocument", () => {
   test("omits the work summary when there are no visible activity items", () => {
-    expect(completedDocuments("status: Готово", "Ответ пользователю")).toEqual([
-      "Ответ пользователю",
-    ]);
     expect(workDocument("status: Готово")).toBe("");
   });
 
   test("keeps a work summary when it contains one visible item", () => {
-    expect(
-      completedDocuments("commentary: Проверяю код\n\nstatus: Готово", "Ответ пользователю").map(
-        normalizeWorkSummary,
-      ),
-    ).toEqual([
-      "<details><summary>WORK</summary>\n\n- Проверяю код\n\n</details>\n\nОтвет пользователю",
-    ]);
+    expect(normalizeWorkSummary(workDocument("commentary: Проверяю код\n\nstatus: Готово"))).toBe(
+      "<details><summary>WORK</summary>\n\n- Проверяю код\n\n</details>",
+    );
   });
 
   test("keeps useful multi-step work history", () => {
     expect(
-      completedDocuments(
-        "commentary: Проверяю код\n\ncommentary: Запускаю тесты\n\nstatus: Готово",
-        "Ответ пользователю",
-      ).map(normalizeWorkSummary),
-    ).toEqual([
-      "<details><summary>WORK</summary>\n\n- Проверяю код\n- Запускаю тесты\n\n</details>\n\nОтвет пользователю",
-    ]);
+      normalizeWorkSummary(
+        workDocument("commentary: Проверяю код\n\ncommentary: Запускаю тесты\n\nstatus: Готово"),
+      ),
+    ).toBe("<details><summary>WORK</summary>\n\n- Проверяю код\n- Запускаю тесты\n\n</details>");
   });
 });
 
@@ -170,19 +153,6 @@ test("formats narrative work alongside concrete actions", () => {
   ).toBe(
     "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** `git diff -- src/agent/router/presentation.ts`\n- **Used** `apply_patch`\n\n</details>",
   );
-});
-
-test("keeps the only work dropdown on the first chunk of a long answer", () => {
-  const status = "tool: Used 'new_tool' [tool-call:one]";
-  const documents = completedDocuments(status, "ответ ".repeat(6_000));
-  const firstDocument = normalizeWorkSummary(documents[0] ?? "");
-  const lastDocument = documents.at(-1) ?? "";
-
-  expect(documents.length).toBeGreaterThan(1);
-  expect(firstDocument).toContain("<summary>WORK</summary>");
-  expect(firstDocument).toContain("- **Used** `new_tool`");
-  expect(documents.join("\n")).not.toContain("Использованные инструменты");
-  expect(lastDocument).not.toContain("<details>");
 });
 
 test("keeps the work summary stable across repeated renders", () => {

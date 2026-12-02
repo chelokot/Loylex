@@ -1,6 +1,4 @@
 import type { TelegramMessage } from "../../shared/types.ts";
-import type { LoylexDatabase } from "../../bridge/database.ts";
-import type { LeylobucksMode } from "./leylobucks-mode.ts";
 import {
   leylobucksInvalidCommandMessage,
   leylobucksModeMessage,
@@ -16,10 +14,12 @@ import {
   parseQuizCommand,
   parseTestBumpCommand,
 } from "../router/triggers.ts";
+import type { StateDatabase } from "../state/database.ts";
+import type { LeylobucksMode } from "./leylobucks-mode.ts";
 
 export class LeylobucksCommands {
   constructor(
-    private readonly database: LoylexDatabase,
+    private readonly database: StateDatabase,
     private readonly mode: LeylobucksMode,
     private readonly botUsername: string | undefined,
     private readonly send: (message: TelegramMessage, markdown: string) => Promise<void>,

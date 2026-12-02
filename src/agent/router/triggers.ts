@@ -1,8 +1,7 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
+import type { BotIdentity } from "../telegram.ts";
 
-const prefixPattern =
-  /^\s*(?:loylex|лойлекс|лойликс|чмох|чипа|сипа|лилс|лейлоекс|лейлодекс|лойдекс|лейдекс)(?=$|[\s:;,—–-])[\s:;,—–-]*/iu;
 const stopPattern = /^\/stop(?:@[a-z0-9_]+)?$/iu;
 const tasksPattern = /^\/tasks(?:@[a-z0-9_]+)?$/iu;
 const cancelPattern = /^\/cancel_(\d+)(?:@([a-z0-9_]+))?$/iu;
@@ -30,8 +29,30 @@ export type TestBumpCommand = { amount: number | null };
 
 export type TriggerDecision = {
   prompt: string;
-  kind: "prefix" | "private" | "reply";
+  kind: "prefix" | "mention" | "private" | "reply";
 };
+
+const triggerDelimiters = "[\\s:;,—–-]";
+const emptyPrompt = "Ответь на это сообщение.";
+
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[\\^$.*+?()[\]{}|/]/gu, "\\$&");
+}
+
+function triggerPrefix(text: string, triggerNames: readonly string[]): RegExpExecArray | null {
+  if (triggerNames.length === 0) return null;
+  return new RegExp(
+    `^\\s*(?:${triggerNames.map(escapeRegExp).join("|")})(?=$|${triggerDelimiters})${triggerDelimiters}*`,
+    "iu",
+  ).exec(text);
+}
+
+function mentionPattern(username: string): RegExp {
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}_@])@${escapeRegExp(username)}(?![\\p{L}\\p{N}_])${triggerDelimiters}*`,
+    "giu",
+  );
+}
 
 export function promptWithQuote(message: TelegramMessage, prompt: string): string {
   const quote = message.quote?.text.trim();
@@ -57,7 +78,7 @@ export function newChatPrompt(message: TelegramMessage, botUsername?: string): s
   if (!match || mentionsAnotherBot(match[1], botUsername)) {
     return null;
   }
-  return match[2]?.trim() || "Ответь на это сообщение.";
+  return match[2]?.trim() || emptyPrompt;
 }
 
 export function isStopCommand(
@@ -232,15 +253,15 @@ export function resumeTaskMessageId(message: TelegramMessage, botUsername?: stri
 
 export function blindTrigger(
   message: TelegramMessage,
-  botUserId: number,
-  botUsername?: string,
+  bot: BotIdentity,
+  triggerNames: readonly string[],
 ): TriggerDecision | null {
   const text = messageText(message);
   const marker = /(^|\s)\/blind(?:@([a-z0-9_]+))?(?=\s|$)/giu;
   let found = false;
   const cleaned = text
     .replace(marker, (token, space: string, mention: string | undefined) => {
-      if (!commandMentionMatches(mention, botUsername)) {
+      if (!commandMentionMatches(mention, bot.username)) {
         return token;
       }
       found = true;
@@ -252,33 +273,42 @@ export function blindTrigger(
   }
   const stripped = { ...message, text: cleaned };
   delete stripped.caption;
-  const trigger = detectTrigger(stripped, botUserId);
+  const trigger = detectTrigger(stripped, bot, triggerNames);
   if (trigger) {
     return trigger;
   }
   // A leading /blind is also a standalone command in groups.
   return /^\/blind(?:@[a-z0-9_]+)?(?=\s|$)/iu.test(text.trim())
-    ? { kind: "prefix", prompt: cleaned || "Ответь на это сообщение." }
+    ? { kind: "prefix", prompt: cleaned || emptyPrompt }
     : null;
 }
 
-export function detectTrigger(message: TelegramMessage, botUserId: number): TriggerDecision | null {
+export function detectTrigger(
+  message: TelegramMessage,
+  bot: BotIdentity,
+  triggerNames: readonly string[],
+): TriggerDecision | null {
   const text = messageText(message);
   if (isSlashCommand(message)) {
     return null;
   }
-  const prefix = text.match(prefixPattern);
+  const prefix = triggerPrefix(text, triggerNames);
   if (prefix) {
     const prompt = text.slice(prefix[0].length).trim();
-    return { kind: "prefix", prompt: prompt || "Ответь на это сообщение." };
+    return { kind: "prefix", prompt: prompt || emptyPrompt };
   }
 
-  if (message.reply_to_message?.from?.id === botUserId) {
+  const withoutMention = text.replace(mentionPattern(bot.username), "");
+  if (withoutMention !== text) {
+    return { kind: "mention", prompt: withoutMention.trim() || emptyPrompt };
+  }
+
+  if (message.reply_to_message?.from?.id === bot.id) {
     return { kind: "reply", prompt: text.trim() || "Продолжай по вложению." };
   }
 
   if (message.chat.type === "private") {
-    return { kind: "private", prompt: text.trim() || "Ответь на это сообщение." };
+    return { kind: "private", prompt: text.trim() || emptyPrompt };
   }
 
   return null;

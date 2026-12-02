@@ -5,7 +5,7 @@ import type {
   LeylobucksQuizReview,
   LeylobucksStatus,
   LeylobucksTestBumpResult,
-} from "../../bridge/database.ts";
+} from "../state/types.ts";
 import { leylobucksPackages } from "./leylobucks.ts";
 
 function escapeHtml(value: string): string {
@@ -28,8 +28,6 @@ export function leylobucksModeMessage(enabled: boolean): string {
     "Новые запросы обрабатываются как раньше — без проверок долгов, начислений и списаний, информации о лейлобаксах в prompt и футере ответа.",
     "",
     "> Сохранённые балансы и история в базе данных не изменены.",
-    "",
-    "_Переключатель хранится только в памяти bridge; после его перезапуска режим снова включится._",
   ].join("\n");
 }
 

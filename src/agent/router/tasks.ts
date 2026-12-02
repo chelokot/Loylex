@@ -1,7 +1,8 @@
 import type { TelegramMessage } from "../../shared/types.ts";
-import type { JobSummary, LoylexDatabase } from "../../bridge/database.ts";
+import type { StateDatabase } from "../state/database.ts";
+import type { JobSummary } from "../state/types.ts";
+import type { Telegram } from "../telegram.ts";
 import { responseOptions } from "./message-options.ts";
-import type { TelegramClient } from "../../bridge/telegram.ts";
 
 const recentTasksLimit = 5;
 const taskLabelLength = 40;
@@ -44,12 +45,11 @@ function formatDate(timestamp: number | null): string {
 }
 
 function messageLink(task: JobSummary): string {
-  const messageId = task.thinkingMessageId ?? task.messageId;
   const chatId = String(task.chatId);
   if (chatId.startsWith("-100")) {
-    return `https://t.me/c/${chatId.slice(4)}/${messageId}`;
+    return `https://t.me/c/${chatId.slice(4)}/${task.messageId}`;
   }
-  return `tg://openmessage?chat_id=${encodeURIComponent(chatId)}&message_id=${messageId}`;
+  return `tg://openmessage?chat_id=${encodeURIComponent(chatId)}&message_id=${task.messageId}`;
 }
 
 function statusEmoji(state: JobSummary["state"], useCustomEmoji: boolean): string {
@@ -95,8 +95,8 @@ export function formatTasksDocument(tasks: JobSummary[], useCustomEmoji = true):
 }
 
 export async function sendTasks(
-  database: LoylexDatabase,
-  telegram: TelegramClient,
+  database: StateDatabase,
+  telegram: Telegram,
   message: TelegramMessage,
 ): Promise<void> {
   const tasks = database.listRecentJobs(message.chat.id, recentTasksLimit);
