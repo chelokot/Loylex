@@ -1,5 +1,3 @@
-import type { AgentTokenUsage } from "./usage.ts";
-
 export type JsonObject = { [key: string]: JsonValue };
 export type JsonValue = boolean | JsonObject | JsonValue[] | null | number | string;
 
@@ -18,12 +16,12 @@ export type TelegramChat = {
   username?: string;
 };
 
-export type TelegramReactionType =
+type TelegramReactionType =
   | { type: "emoji"; emoji: string }
   | { type: "custom_emoji"; custom_emoji_id: string }
   | { type: "paid" };
 
-export type TelegramReactionCount = {
+type TelegramReactionCount = {
   type: TelegramReactionType;
   total_count: number;
 };
@@ -38,14 +36,14 @@ export type TelegramMessageReactionUpdated = {
   new_reaction: TelegramReactionType[];
 };
 
-export type TelegramMessageReactionCountUpdated = {
+type TelegramMessageReactionCountUpdated = {
   chat: TelegramChat;
   message_id: number;
   date: number;
   reactions: TelegramReactionCount[];
 };
 
-export type TelegramMessageOrigin =
+type TelegramMessageOrigin =
   | {
       type: "user";
       date: number;
@@ -103,7 +101,7 @@ export type TelegramCallbackQuery = {
   data?: string;
 };
 
-export type TelegramMessageGenerationStopped = {
+type TelegramMessageGenerationStopped = {
   chat: TelegramChat;
   message_thread_id?: number;
   draft_id: number;
@@ -167,16 +165,4 @@ export type AgentEvent = {
   text: string;
   threadId?: string;
   toolCallId?: string;
-};
-
-export type AgentCompletion = {
-  assessment?: { qualityScore: number; reason: string };
-  answer: string;
-  threadId: string;
-  usage?: AgentTokenUsage;
-};
-
-export type WorkerRegistration = {
-  generation: number;
-  state: "active" | "draining";
 };

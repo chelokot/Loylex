@@ -81,8 +81,8 @@ export class FakeBridge {
     return this.#cursor;
   }
 
-  get latestSeq(): number {
-    return this.#events.length;
+  get events(): readonly BridgeEvent[] {
+    return this.#events;
   }
 
   dropConnections(): void {

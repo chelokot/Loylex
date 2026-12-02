@@ -323,7 +323,17 @@ test("query routes search to the search server and reads to the sync server", as
       body: {},
     },
   ]);
-  expect((await loylex("query", "messages", "summarize", "{}")).exitCode).toBe(1);
+});
+
+test("query refuses every endpoint except search, query, aggregate and documents", async () => {
+  for (const endpoint of ["sync/upsert", "sync/delete", "summarize", "../search", "QUERY"]) {
+    const refused = await loylex("query", "messages", endpoint, "{}");
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain(
+      "Usage: loylex query COLLECTION search|query|aggregate|documents",
+    );
+  }
+  expect(dreamdbRequests).toEqual([]);
 });
 
 test("trigger, bucks-mode and usage edit the agent state database", async () => {

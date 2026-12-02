@@ -126,6 +126,25 @@ test("records sent messages only for a valid session token and a successful resu
   ]);
 });
 
+test("a sent message is attributed to the session's job and never to a job the caller names", async () => {
+  const spoofed = { "x-loylex-origin": "job:99" };
+  const send = (token: string | null) =>
+    call(
+      "/v1/telegram/sendMessage",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...spoofed },
+        body: JSON.stringify({ chat_id: -100, text: "hi" }),
+      },
+      token,
+    );
+  await send("session-7");
+  await send(null);
+  expect(bridge.events.map((event) => (event.kind === "sent" ? event.origin : event.kind))).toEqual(
+    ["job:7", null],
+  );
+});
+
 test("forwards multipart files and records every message of an album", async () => {
   bridge.telegramResponder = (telegramCall) =>
     telegramCall.method === "sendMediaGroup"

@@ -31,6 +31,7 @@ export async function startAgent(
   await importLegacyState(state, bridge);
   const telegram = new Telegram(bridge, null);
   const bot = await telegram.getMe();
+  await telegram.setCommands();
   const router = new Router(state, telegram, bot);
   const runner = new JobRunner({
     config,

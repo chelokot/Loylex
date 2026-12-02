@@ -77,7 +77,7 @@ export class Telegram {
       });
     } catch (error) {
       if (!(error instanceof TelegramApiError) || error.errorCode !== 400) throw error;
-      if (/message is not modified/i.test(error.message)) {
+      if (/message is not modified|canceled by new edit message request/i.test(error.message)) {
         return {
           message_id: messageId,
           date: Math.floor(Date.now() / 1_000),
@@ -87,6 +87,24 @@ export class Telegram {
       if (/message to edit not found/i.test(error.message)) return null;
       throw error;
     }
+  }
+
+  setCommands(): Promise<boolean> {
+    return this.call<boolean>("setMyCommands", {
+      commands: [
+        { command: "start", description: "Как обратиться к Loylex" },
+        { command: "help", description: "Возможности и синтаксис" },
+        { command: "stop", description: "Остановить работу" },
+        { command: "steer", description: "Уточнить активную задачу" },
+        { command: "mines", description: "Сапёр: одинаковое поле для друзей" },
+        { command: "progress", description: "Включить или выключить ход работы для себя" },
+        { command: "tasks", description: "Показать последние задачи" },
+        { command: "resume", description: "Продолжить задачу по ID" },
+        { command: "blind", description: "Запрос без истории чата" },
+        { command: "newchat", description: "Начать новый тред в личке" },
+        { command: "bucks", description: "Баланс и магазин лейлобаксов" },
+      ],
+    });
   }
 
   answerCallbackQuery(callbackQueryId: string, text?: string): Promise<boolean> {

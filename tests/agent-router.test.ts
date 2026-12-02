@@ -52,7 +52,7 @@ test("a reply routed before the session's send returns still continues the threa
   harness.bridge.message(group, alice, "and now?", {
     reply_to_message: harness.bridge.sent[0] as TelegramMessage,
   });
-  const replySeq = harness.bridge.latestSeq;
+  const replySeq = harness.bridge.events.length;
   await until(() => harness.bridge.cursor === replySeq);
   sendReturned.resolve();
   await until(() => harness.runs.length === 2);
