@@ -39,12 +39,16 @@ def changed_paths(pull: str) -> set[str]:
 
 def main() -> int:
     pull = f"/repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{os.environ['PR_NUMBER']}"
-    changed_files = get(pull)["changed_files"]
-    if changed_files > FILE_LIMIT:
-        print(f"The pull request changes {changed_files} files; GitHub lists at most {FILE_LIMIT}: needs operator approval")
+    head = os.environ["HEAD_SHA"]
+    before = get(pull)
+    if before["changed_files"] > FILE_LIMIT:
+        print(f"The pull request changes {before['changed_files']} files; GitHub lists at most {FILE_LIMIT}: needs operator approval")
         return 1
-    patterns = PROTECTED_PATHS.read_text().split()
-    matched = protected(changed_paths(pull), patterns)
+    paths = changed_paths(pull)
+    if before["head"]["sha"] != head or get(pull)["head"]["sha"] != head:
+        print(f"The pull request head moved away from {head}; the run for the new head decides")
+        return 1
+    matched = protected(paths, PROTECTED_PATHS.read_text().split())
     if matched:
         print("\n".join(matched))
         print(f"{len(matched)} protected paths changed: needs operator approval")

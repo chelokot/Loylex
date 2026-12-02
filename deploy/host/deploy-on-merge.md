@@ -70,8 +70,10 @@ repository secrets `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET`. Add to the tailne
 
 ## 4. Repository variable
 
+Set it to the output of `tailscale ip -4` on the host:
+
 ```sh
-gh variable set LOYLEX_DEPLOY_HOST -R chelokot/Loylex --body "$(ssh loylex-host tailscale ip -4)"
+gh variable set LOYLEX_DEPLOY_HOST -R chelokot/Loylex --body 100.x.y.z
 ```
 
 ## 5. Host

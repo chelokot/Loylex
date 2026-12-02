@@ -162,6 +162,26 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
         self.assertEqual(self.host.calls("pm3"), [["restart", "loylex-bridge", "--no-build"]] * 2)
 
+    def test_failed_agent_health_releases_the_slot_and_restores_the_bridge(self) -> None:
+        self.commit(NEW, {**BASE, "src/shared/protocol.ts": "protocol"})
+        self.publish_images()
+        self.host.state["unhealthy"] = ["loylex-agent-green"]
+        self.host.save()
+        deployed = self.compose_path.read_text()
+        status, body = self.deploy(NEW)
+        self.assertEqual(status, 500)
+        self.assertIn("green failed health verification", body["error"])
+        self.assertEqual(self.compose_path.read_text(), deployed)
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
+        self.assertEqual(self.host.calls("pm3"), [
+            ["restart", "loylex-bridge", "--no-build"],
+            ["start", "loylex-worker-green", "--", "--force-recreate"],
+            ["stop", "loylex-worker-green"],
+            ["disable", "loylex-worker-green"],
+            ["restart", "loylex-bridge", "--no-build"],
+        ])
+        self.assertEqual(self.host.load()["containers"]["loylex-agent-green"], "exited")
+
     def test_missing_image_fails_before_anything_restarts(self) -> None:
         self.commit(NEW, {**BASE, "src/agent/main.ts": "agent v2"})
         status, body = self.deploy(NEW)

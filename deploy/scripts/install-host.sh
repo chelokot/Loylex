@@ -209,7 +209,7 @@ firewall-cmd --permanent --zone=loylex-tailnet --add-service=ssh
 firewall-cmd --permanent --zone=loylex-tailnet --add-port=8791/tcp
 tailnet_zone="$(firewall-cmd --permanent --get-zone-of-interface=tailscale0)" || tailnet_zone=""
 if [[ "$tailnet_zone" != loylex-tailnet ]]; then
-  if [[ -n "$tailnet_zone" ]]; then
+  if [[ -n "$tailnet_zone" && "$tailnet_zone" != "no zone" ]]; then
     firewall-cmd --permanent --zone="$tailnet_zone" --remove-interface=tailscale0
   fi
   firewall-cmd --permanent --zone=loylex-tailnet --add-interface=tailscale0

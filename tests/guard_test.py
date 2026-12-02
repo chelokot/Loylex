@@ -33,6 +33,7 @@ class GuardRunTest(unittest.TestCase):
     def setUp(self) -> None:
         self.files: list[dict[str, Any]] = []
         self.changed_files = 0
+        self.heads = ["c" * 40]
         self.github = FakeServer(self.respond)
         self.addCleanup(self.github.close)
 
@@ -40,14 +41,14 @@ class GuardRunTest(unittest.TestCase):
         assert headers["authorization"] == "Bearer ci-token"
         url = urlsplit(path)
         if url.path == "/repos/chelokot/Loylex/pulls/7":
-            return 200, {"changed_files": self.changed_files}
+            return 200, {"changed_files": self.changed_files, "head": {"sha": self.heads.pop(0) if len(self.heads) > 1 else self.heads[0]}}
         query = parse_qs(url.query)
         size, page = int(query["per_page"][0]), int(query["page"][0])
         return 200, self.files[(page - 1) * size:page * size]
 
     def run_guard(self) -> subprocess.CompletedProcess[str]:
         environment = {**os.environ, "GITHUB_API_URL": self.github.origin, "GITHUB_TOKEN": "ci-token",
-                       "GITHUB_REPOSITORY": "chelokot/Loylex", "PR_NUMBER": "7"}
+                       "GITHUB_REPOSITORY": "chelokot/Loylex", "PR_NUMBER": "7", "HEAD_SHA": "c" * 40}
         return subprocess.run([sys.executable, str(GUARD)], env=environment, capture_output=True, text=True, check=False)
 
     def change(self, files: list[dict[str, Any]]) -> None:
@@ -58,7 +59,14 @@ class GuardRunTest(unittest.TestCase):
         self.change([{"filename": f"src/agent/file{index}.ts"} for index in range(100)])
         result = self.run_guard()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(len(self.github.requests), 3)
+        self.assertEqual(len(self.github.requests), 4)
+
+    def test_head_moved_while_listing_fails(self) -> None:
+        self.change([{"filename": "src/agent/router.ts"}])
+        self.heads = ["c" * 40, "d" * 40]
+        result = self.run_guard()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("head moved away", result.stdout)
 
     def test_protected_path_on_a_later_page_and_renamed_away_fails(self) -> None:
         self.change([
