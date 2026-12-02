@@ -13,12 +13,32 @@ type Document = Record<string, unknown>;
 
 type UpsertResult = { id: unknown; outcome: string; reason?: string; error?: string };
 
-type Filter = { not: Filter } | { exists: { field: string } };
+type Filter =
+  | { and: Filter[] }
+  | { not: Filter }
+  | { exists: { field: string } }
+  | { terms: { field: string; values: unknown[] } }
+  | { range: { field: string; min?: number; max?: number } };
+
+type Query = {
+  filter?: Filter;
+  sort?: [{ field: string; direction: "asc" | "desc" }];
+  columns?: string[];
+  limit: number;
+};
 
 function matches(document: Document, filter: Filter): boolean {
-  return "not" in filter
-    ? !matches(document, filter.not)
-    : document[filter.exists.field] !== undefined;
+  if ("and" in filter) return filter.and.every((node) => matches(document, node));
+  if ("not" in filter) return !matches(document, filter.not);
+  if ("exists" in filter) return document[filter.exists.field] !== undefined;
+  if ("terms" in filter) return filter.terms.values.includes(document[filter.terms.field]);
+  const { field, min = -Infinity, max = Infinity } = filter.range;
+  const value = document[field];
+  return typeof value === "number" && value >= min && value <= max;
+}
+
+function refusal(code: string, message: string, status = 400): Response {
+  return Response.json({ error: { code, message } }, { status });
 }
 
 const mappingDirectory = join(import.meta.dir, "../../deploy/dreamdb");
@@ -132,10 +152,10 @@ export class FakeDreamdb {
 
   async #handle(request: Request): Promise<Response> {
     const match = new URL(request.url).pathname.match(
-      /^\/api\/collections\/(\w+)\/(sync\/upsert|aggregate)$/,
+      /^\/api\/collections\/(\w+)\/(sync\/upsert|aggregate|query|documents)$/,
     );
     const [, collection, operation] = match ?? [];
-    const key = operation === "aggregate" ? fakeDreamdbReadKey : fakeDreamdbWriteKey;
+    const key = operation === "sync/upsert" ? fakeDreamdbWriteKey : fakeDreamdbReadKey;
     if (request.headers.get("authorization") !== `Bearer ${key}`)
       return Response.json({ error: { code: "ACTION_FORBIDDEN" } }, { status: 403 });
     await Bun.sleep(this.latencyMs);
@@ -149,14 +169,12 @@ export class FakeDreamdb {
       return Response.json({ error: { code: "COLLECTION_NOT_FOUND" } }, { status: 404 });
     const body = (await request.json()) as Record<string, unknown>;
     if (operation === "aggregate") return this.#aggregate(documents, body);
+    if (operation === "query") return this.#query(mapping, documents, body);
+    if (operation === "documents") return this.#documents(documents, body);
     const unknown = Object.keys(body).filter(
       (name) => name !== "documents" && name !== "if_absent",
     );
-    if (unknown.length > 0)
-      return Response.json(
-        { error: { code: "INVALID_BODY", message: unknown.join() } },
-        { status: 400 },
-      );
+    if (unknown.length > 0) return refusal("INVALID_BODY", unknown.join());
     const upserted = body.documents as Document[];
     this.upserts.push({
       collection,
@@ -184,6 +202,52 @@ export class FakeDreamdb {
       return Response.json({ error: { code: "INTERNAL" } }, { status: 500 });
     }
     return Response.json({ revision: this.upserts.length, results });
+  }
+
+  #query(mapping: Mapping, documents: Map<string, Document>, body: Record<string, unknown>) {
+    const unknown = Object.keys(body).filter(
+      (name) => !["filter", "sort", "columns", "limit"].includes(name),
+    );
+    if (unknown.length > 0 || !Number.isSafeInteger(body.limit))
+      return refusal("INVALID_BODY", unknown.join() || "limit is required");
+    const { filter, sort, columns = [], limit } = body as Query;
+    const unmapped = columns.filter((column) =>
+      [undefined, "array"].includes(mapping.fields[column]?.type),
+    );
+    if (unmapped.length > 0) return refusal("UNKNOWN_FIELD", unmapped.join());
+    const hits = [...documents.values()].filter(
+      (document) => filter === undefined || matches(document, filter),
+    );
+    const [key] = sort ?? [];
+    if (key !== undefined)
+      hits.sort(
+        (left, right) =>
+          ((left[key.field] as number) - (right[key.field] as number)) *
+          (key.direction === "asc" ? 1 : -1),
+      );
+    return Response.json({
+      revision: this.upserts.length,
+      total: hits.length,
+      hits: hits.slice(0, limit).map((document) => ({
+        id: document[mapping.id],
+        values: Object.fromEntries(
+          columns
+            .filter((column) => document[column] !== undefined)
+            .map((column) => [column, String(document[column])]),
+        ),
+      })),
+    });
+  }
+
+  #documents(documents: Map<string, Document>, body: Record<string, unknown>): Response {
+    const { ids, ...rest } = body as { ids: string[] };
+    if (Object.keys(rest).length > 0 || !Array.isArray(ids))
+      return refusal("INVALID_BODY", "expected ids");
+    return Response.json({
+      revision: this.upserts.length,
+      documents: ids.flatMap((id) => documents.get(id) ?? []),
+      missing: ids.filter((id) => !documents.has(id)),
+    });
   }
 
   #aggregate(documents: Map<string, Document>, body: Record<string, unknown>): Response {
