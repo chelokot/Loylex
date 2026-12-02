@@ -29,7 +29,16 @@ type Turn = { id: string; status: string; error?: TurnError | null };
 // A private stdio server per job: no daemon, listening socket, or cross-job turn selection.
 async function runCodexAppServerAttempt(
   config: AgentConfig,
-  { instructions, prompt, resumeThreadId, signal, onEvent, onUsage, onReady }: AgentRun,
+  {
+    instructions,
+    prompt,
+    resumeThreadId,
+    signal,
+    environment,
+    onEvent,
+    onUsage,
+    onReady,
+  }: AgentRun,
 ): Promise<AgentRunResult> {
   if (signal.aborted) throw new AgentCancelledError();
   const child = Bun.spawn(
@@ -47,7 +56,12 @@ async function runCodexAppServerAttempt(
     ],
     {
       cwd: config.repositoryPath,
-      env: { ...process.env, CODEX_HOME: config.codexHome, LOYLEX_MEMORY_PATH: config.memoryPath },
+      env: {
+        ...process.env,
+        ...environment,
+        CODEX_HOME: config.codexHome,
+        LOYLEX_MEMORY_PATH: config.memoryPath,
+      },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",

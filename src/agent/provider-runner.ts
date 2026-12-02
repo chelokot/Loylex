@@ -108,6 +108,7 @@ export type ExecuteJobOptions = {
   job: AgentJob;
   stagedAttachments: StagedAttachment[];
   signal: AbortSignal;
+  environment: Record<string, string>;
   cooldown: ProviderLimitCooldown;
   runners: Record<AgentProvider, ProviderRunner>;
   isCancelled(): Promise<boolean>;
@@ -179,7 +180,7 @@ async function prepareFallbackJob(
 export async function executeJobWithFallback(
   options: ExecuteJobOptions,
 ): Promise<ExecuteJobResult> {
-  const { config, job, stagedAttachments, signal, cooldown, runners } = options;
+  const { config, job, stagedAttachments, signal, environment, cooldown, runners } = options;
   // A thread stays with the provider that created it unless that provider hits a limit.
   const initialThread: ThreadState =
     job.resumeThreadId === null
@@ -231,6 +232,7 @@ export async function executeJobWithFallback(
         resumeThreadId,
         complex: isComplexRequest(attemptJob.prompt),
         signal,
+        environment,
         onEvent: async (event) => {
           const summary = summarizeActivity(event);
           if (summary && activities.length < maxInterruptedActivities) {

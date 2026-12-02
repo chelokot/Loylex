@@ -14,6 +14,7 @@ export type AgentRun = {
   resumeThreadId: string | null;
   complex?: boolean;
   signal: AbortSignal;
+  environment: Record<string, string>;
   onEvent(event: AgentEvent): Promise<void>;
   onUsage(usage: AgentTokenUsage, threadId: string): Promise<void>;
   onReady(control: SteerControl | null): void;

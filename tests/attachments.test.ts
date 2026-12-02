@@ -46,7 +46,7 @@ test("attachment cleanup removes the staged file and directory", async () => {
       expect(fileId).toBe("file-4242");
       return new TextEncoder().encode("transient attachment");
     },
-  } as unknown as BridgeClient;
+  } satisfies Pick<BridgeClient, "downloadMedia">;
 
   const staged = await stageAttachments(bridge, job());
   const path = staged.files[0]?.path;

@@ -77,6 +77,7 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
         job: makeJob(),
         stagedAttachments: [],
         signal: new AbortController().signal,
+        environment: {},
         cooldown,
         runners,
         isCancelled: async () => false,

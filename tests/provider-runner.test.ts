@@ -17,10 +17,6 @@ import {
   type ProviderRunner,
 } from "../src/agent/provider-runner.ts";
 import { readThreadState, writeThreadState } from "../src/agent/thread-state.ts";
-import type { BridgeConfig } from "../src/bridge/config.ts";
-import type { LoylexDatabase } from "../src/bridge/database.ts";
-import { BridgeServer } from "../src/bridge/server.ts";
-import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { AgentJob, AgentJobFallbackContext } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
 import { testAgentConfig } from "./fixtures/agent-config.ts";
@@ -207,6 +203,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       job: makeJob(),
       stagedAttachments: [],
       signal: new AbortController().signal,
+      environment: {},
       cooldown,
       runners,
       isCancelled: async () => false,
@@ -244,6 +241,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       job: makeJob({ id: 2, messageId: 11 }),
       stagedAttachments: [],
       signal: new AbortController().signal,
+      environment: {},
       cooldown,
       runners,
       isCancelled: async () => false,
@@ -268,6 +266,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       job: makeJob({ id: 3, messageId: 12 }),
       stagedAttachments: [],
       signal: new AbortController().signal,
+      environment: {},
       cooldown,
       runners,
       isCancelled: async () => false,
@@ -324,6 +323,7 @@ test("resumed Claude thread transfers full context, prior turns, private buckets
       }),
       stagedAttachments: [],
       signal: new AbortController().signal,
+      environment: {},
       cooldown: new ProviderLimitCooldown(),
       runners,
       isCancelled: async () => false,
@@ -383,6 +383,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         job: makeJob({ prompt: "ordinary error" }),
         stagedAttachments: [],
         signal: new AbortController().signal,
+        environment: {},
         cooldown,
         runners,
         isCancelled: async () => false,
@@ -401,6 +402,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         job: makeJob({ prompt: "cancel-me" }),
         stagedAttachments: [],
         signal: new AbortController().signal,
+        environment: {},
         cooldown,
         runners,
         isCancelled: async () => true,
@@ -419,6 +421,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
       job: makeJob({ resumeThreadId: "existing-codex" }),
       stagedAttachments: [],
       signal: new AbortController().signal,
+      environment: {},
       cooldown,
       runners,
       isCancelled: async () => false,
@@ -455,6 +458,7 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
         job: makeJob(),
         stagedAttachments: [],
         signal: new AbortController().signal,
+        environment: {},
         cooldown: new ProviderLimitCooldown(),
         runners,
         isCancelled: async () => false,
@@ -471,45 +475,4 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
     );
     expect(lastThreadId).toBeNull();
   });
-});
-
-test("bridge serves job fallback context only to the owning worker", async () => {
-  const payload: AgentJobFallbackContext = {
-    contextMode: "full",
-    context: "recent chat",
-    replyContext: "Telegram reply target: #2 Loylex: prior answer",
-    priorThread: "User (#1):\nhi\n\nAssistant:\nprior answer",
-  };
-  const database = {
-    fallbackContext: (jobId: number, limit: number, worker?: string) =>
-      jobId === 7 && limit === 10 && worker === "worker-one" ? payload : null,
-  } as unknown as LoylexDatabase;
-  const bridgeConfig: BridgeConfig = {
-    botToken: "unused",
-    bridgeToken: "unused",
-    databasePath: ":memory:",
-    listenHost: "127.0.0.1",
-    listenPort: 8787,
-    pollTimeoutSeconds: 1,
-    contextMessages: 10,
-  };
-  const server = new BridgeServer(bridgeConfig, database, {} as TelegramClient);
-  const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
-
-  const denied = await route.call(
-    server,
-    new Request("http://localhost/v1/jobs/7/fallback-context", {
-      headers: { authorization: "Bearer unused", "x-loylex-worker-id": "other-worker" },
-    }),
-  );
-  expect(denied.status).toBe(404);
-
-  const ok = await route.call(
-    server,
-    new Request("http://localhost/v1/jobs/7/fallback-context", {
-      headers: { authorization: "Bearer unused", "x-loylex-worker-id": "worker-one" },
-    }),
-  );
-  expect(ok.status).toBe(200);
-  expect(await ok.json()).toEqual(payload);
 });

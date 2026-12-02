@@ -51,6 +51,10 @@ export function routerSocketPath(): string {
   return process.env.LOYLEX_ROUTER_SOCKET ?? "/tmp/loylex-router.sock";
 }
 
+export function stateDatabasePath(): string {
+  return process.env.LOYLEX_STATE_PATH ?? "/home/loylex/state/loylex.sqlite";
+}
+
 export function loadAgentConfig(): AgentConfig {
   return {
     provider: provider(),
@@ -76,7 +80,7 @@ export function loadAgentConfig(): AgentConfig {
     repositoryPath: process.env.LOYLEX_REPOSITORY_PATH ?? "/workspace/Loylex",
     memoryPath: process.env.LOYLEX_MEMORY_PATH ?? "/memory",
     threadStatePath: "/home/loylex/.local/state/loylex",
-    stateDatabasePath: process.env.LOYLEX_STATE_PATH ?? "/home/loylex/state/loylex.sqlite",
+    stateDatabasePath: stateDatabasePath(),
     routerSocketPath: routerSocketPath(),
     contextMessages: Number.parseInt(process.env.LOYLEX_CONTEXT_MESSAGES ?? "80", 10),
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
