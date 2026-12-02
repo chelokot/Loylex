@@ -1,5 +1,7 @@
+import io
 import os
 import subprocess
+import tarfile
 import tempfile
 import time
 import unittest
@@ -10,10 +12,20 @@ SCRIPT_PATH = Path(__file__).parents[1] / "deploy/scripts/loylex-backup"
 SIZED_PODMAN = """case "$3" in
   loylex-gateway-data) printf '%0100d' 0 ;;
   loylex-audit) printf '%020d' 0 ;;
-  loylex-agent-home) printf '%0300d' 0 ;;
+  loylex-agent-home|loylex-workspace) cat "$HOME/fixtures/$3.tar" ;;
   loylex-memory) printf '%04d' 0 ;;
-  loylex-workspace) printf '%0500d' 0 ;;
 esac"""
+TARRED_PODMAN = 'case "$3" in loylex-agent-home|loylex-workspace) cat "$HOME/fixtures/$3.tar" ;; *) printf archive ;; esac'
+
+
+def make_tar(names: list[str]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for name in names:
+            info = tarfile.TarInfo(name)
+            info.size = 3
+            archive.addfile(info, io.BytesIO(b"abc"))
+    return buffer.getvalue()
 
 
 class BackupTest(unittest.TestCase):
@@ -45,7 +57,15 @@ class BackupTest(unittest.TestCase):
             check=False,
         )
 
+    def write_fixtures(self, home_names: list[str], workspace_names: list[str]) -> None:
+        fixtures = self.home / "fixtures"
+        fixtures.mkdir(parents=True, exist_ok=True)
+        (fixtures / "loylex-agent-home.tar").write_bytes(make_tar(home_names))
+        (fixtures / "loylex-workspace.tar").write_bytes(make_tar(workspace_names))
+
     def prepare_commands(self, podman_body: str) -> None:
+        if not (self.home / "fixtures").exists():
+            self.write_fixtures(["./keep"], ["./keep"])
         self.write_executable(
             "date",
             "#!/usr/bin/env bash\nprintf '20260921T070000Z\\n'\n",
@@ -62,7 +82,7 @@ class BackupTest(unittest.TestCase):
         old_time = time.time() - 16 * 24 * 60 * 60
         os.utime(expired, (old_time, old_time))
         self.prepare_commands(
-            'test ! -d "$HOME/backups/loylex/expired"\nprintf archive',
+            'test ! -d "$HOME/backups/loylex/expired"\n' + TARRED_PODMAN,
         )
 
         result = self.run_backup()
@@ -96,14 +116,50 @@ class BackupTest(unittest.TestCase):
                 "volume\tbytes",
                 "loylex-gateway-data\t100",
                 "loylex-audit\t20",
-                "loylex-agent-home\t300",
+                "loylex-agent-home\t10240",
                 "loylex-memory\t4",
-                "loylex-workspace\t500",
-                "total\t924",
+                "loylex-workspace\t10240",
+                "total\t20604",
             ],
         )
         self.assertEqual(manifest.stat().st_mode & 0o777, 0o644)
         self.assertEqual(manifests.stat().st_mode & 0o777, 0o755)
+
+    def test_prunes_backups_older_than_three_days(self) -> None:
+        old = self.home / "backups/loylex/old"
+        recent = self.home / "backups/loylex/recent"
+        old.mkdir(parents=True)
+        recent.mkdir(parents=True)
+        for directory, days in ((old, 4), (recent, 1)):
+            stamp = time.time() - days * 24 * 60 * 60
+            os.utime(directory, (stamp, stamp))
+        self.prepare_commands(TARRED_PODMAN)
+
+        result = self.run_backup()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+
+    def test_drops_regenerable_bulk_from_large_volumes_only(self) -> None:
+        self.write_fixtures(
+            ["./.cache/a", "./.rustup/b", "./lts/proj/.lake/c", "./.codex/auth.json", "./work/x"],
+            ["./tmp/a", "./platform_frameworks_base/b", "./Loylex/node_modules/c", "./Loylex/src"],
+        )
+        self.prepare_commands(TARRED_PODMAN)
+
+        result = self.run_backup()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        destination = self.home / "backups/loylex/20260921T070000Z"
+
+        for volume, expected in (
+            ("loylex-agent-home", ["./.codex/auth.json", "./work/x"]),
+            ("loylex-workspace", ["./Loylex/src"]),
+        ):
+            with tarfile.open(destination / f"{volume}.tar.zst") as archive:
+                self.assertEqual(sorted(m.name for m in archive), expected)
+        self.assertEqual((destination / "loylex-gateway-data.tar.zst").read_text(), "archive")
 
     def test_prunes_manifests_older_than_thirty_days(self) -> None:
         manifests = self.home / "backups/loylex-manifests"

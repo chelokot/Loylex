@@ -7,15 +7,50 @@ manifest_root="$HOME/backups/loylex-manifests"
 timestamp="$(date --utc +%Y%m%dT%H%M%SZ)"
 destination="$backup_root/$timestamp"
 volumes=(loylex-gateway-data loylex-audit loylex-agent-home loylex-memory loylex-workspace)
+
+# Regenerable bulk (caches, toolchains, build output, scratch clones) is dropped from the two
+# large volumes; the irreplaceable gateway, audit and memory volumes are stored untouched.
+filter_source='
+import sys, tarfile
+
+PATHS = {
+    "loylex-agent-home": (".cache", ".rustup", ".elan", ".npm", ".cargo/registry", ".local/lib", ".codex/generated_images"),
+    "loylex-workspace": ("tmp", "platform_frameworks_base"),
+}
+ANYWHERE = {"node_modules", "target", ".lake"}
+paths = PATHS[sys.argv[1]]
+
+def skipped(name):
+    name = name.removeprefix("./").strip("/")
+    parts = name.split("/")
+    return any(part in ANYWHERE for part in parts) or any(
+        name == path or name.startswith(path + "/") for path in paths
+    )
+
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as source, tarfile.open(
+    fileobj=sys.stdout.buffer, mode="w|", format=tarfile.PAX_FORMAT
+) as target:
+    for member in source:
+        if skipped(member.name) or (member.islnk() and skipped(member.linkname)):
+            continue
+        target.addfile(member, source.extractfile(member) if member.isreg() else None)
+'
+
+export_volume() {
+  case "$1" in
+    loylex-agent-home|loylex-workspace) podman volume export "$1" | python3 -c "$filter_source" "$1" ;;
+    *) podman volume export "$1" ;;
+  esac
+}
 mkdir -p "$backup_root"
-find "$backup_root" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf -- {} +
+find "$backup_root" -mindepth 1 -maxdepth 1 -type d -mtime +2 -exec rm -rf -- {} +
 mkdir -p -m 0755 "$manifest_root"
 find "$manifest_root" -mindepth 1 -maxdepth 1 -type f -name '*.tsv' -mtime +30 -exec rm -f -- {} +
 mkdir "$destination"
 trap 'rm -rf -- "$destination"' ERR
 
 for volume in "${volumes[@]}"; do
-  podman volume export "$volume" | zstd -T0 -q -o "$destination/$volume.tar.zst"
+  export_volume "$volume" | zstd -T0 -q -o "$destination/$volume.tar.zst"
 done
 
 trap - ERR

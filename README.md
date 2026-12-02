@@ -85,8 +85,8 @@ Five named volumes survive image replacement:
 | `loylex-workspace` | Loylex repo and all agent projects/experiments |
 
 The repository contains public skills and personality/instructions. Private memory is never
-mounted into the gateway and is never committed. Daily compressed volume backups are kept
-for 7 days. Each run also writes a sizes-only manifest to `~/backups/loylex-manifests` (kept 30
+mounted into the gateway and is never committed. Daily compressed volume backups (caches, toolchains, build output and scratch clones are left out of the agent-home and workspace volumes) are kept
+for 3 days. Each run also writes a sizes-only manifest to `~/backups/loylex-manifests` (kept 30
 days); the agents mount that directory read-only at `/backup-manifests`, and the archives never
 leave the host.
 
