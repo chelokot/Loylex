@@ -163,8 +163,6 @@ export abstract class StateJobClaims extends StateJobs {
     };
   }
 
-  // Another router generation stopped renewing these leases. A job of this generation is still
-  // owned by a live session here and must never be handed to a second provider process.
   private recoverExpiredJobs(generation: number, now: number): void {
     const expired = this.connection
       .query<{ id: number }, [number, number]>(`
