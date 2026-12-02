@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, until } from "./support/agent-harness.ts";
 
@@ -24,7 +26,7 @@ test("a reconnect resumes after the last ack without handling acknowledged event
   expect(harness.bridge.hellos.every((hello) => hello.after === null)).toBe(true);
 });
 
-test("a newer generation supersedes the router, which stops routing but finishes its job", async () => {
+test("a superseded router finishes its job, then idles until it is stopped", async () => {
   harness = new AgentHarness();
   let release: () => void = () => {};
   harness.script = (run, session) =>
@@ -40,7 +42,15 @@ test("a newer generation supersedes the router, which stops routing but finishes
   await until(() => harness.bridge.hellos.some((hello) => hello.generation === 2_000));
   harness.bridge.message(group, alice, "loylex fast");
   await until(() => harness.runs.length === 2);
+  let ended = false;
+  void old.finished.then(() => {
+    ended = true;
+  });
   release();
-  expect(await old.finished).toBe("superseded");
   await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+  await until(() => !existsSync(join(harness.home, "router-1000.sock")));
+  await Bun.sleep(100);
+  expect(ended).toBe(false);
+  old.stop();
+  expect(await old.finished).toBe("superseded");
 });

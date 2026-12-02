@@ -50,16 +50,21 @@ export async function startAgent(
     handle: (event) => router.handle(event),
   });
   const jobs = runner.run();
+  const stopRequested = Promise.withResolvers<void>();
   const finished = events.run().then(async (end) => {
     console.log(JSON.stringify({ level: "info", event: "event_stream_ended", end, generation }));
     runner.stopClaiming();
     await jobs;
     socket.stop();
     state.close();
+    await stopRequested.promise;
     return end;
   });
   return {
-    stop: () => events.stop(),
+    stop: () => {
+      events.stop();
+      stopRequested.resolve();
+    },
     finished,
   };
 }
