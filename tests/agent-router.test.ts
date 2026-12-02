@@ -1,0 +1,122 @@
+import { afterEach, expect, test } from "bun:test";
+import type { LegacyExport } from "../src/shared/protocol.ts";
+import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
+import { AgentHarness, until } from "./support/agent-harness.ts";
+
+const group: TelegramChat = { id: -100555, type: "supergroup", title: "Group" };
+const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
+const bob: TelegramUser = { id: 12, is_bot: false, first_name: "Bob" };
+const otherBot: TelegramUser = { id: 50, is_bot: true, first_name: "Other", username: "other_bot" };
+let harness: AgentHarness;
+
+afterEach(async () => {
+  await harness.stop();
+});
+
+test("prompts are append-only: each turn carries only context the thread has not seen", async () => {
+  harness = new AgentHarness();
+  harness.script = (_run, session) =>
+    session.cli("send", String(group.id), `reply ${harness.runs.length}`);
+  await harness.start();
+  harness.bridge.message(group, bob, "first background");
+  harness.bridge.message(group, bob, "second background");
+  harness.bridge.message(group, alice, "loylex summarize");
+  await until(() => harness.bridge.sent.length === 1);
+  const answer = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(group, bob, "third background");
+  harness.bridge.message(group, alice, "and now?", { reply_to_message: answer });
+  await until(() => harness.bridge.sent.length === 2);
+
+  const [first, second] = harness.runs.map((run) => run.prompt);
+  expect(first).toContain("first background");
+  expect(first).toContain("second background");
+  expect(second).toContain("third background");
+  for (const seen of ["first background", "second background", "loylex summarize", "reply 1"]) {
+    expect(second).not.toContain(seen);
+  }
+  expect(harness.runs[1]?.resumeThreadId).toBe("thread-1");
+});
+
+test("a private thread resumes only for the user who owns it", async () => {
+  harness = new AgentHarness();
+  const privateChat: TelegramChat = { id: alice.id, type: "private" };
+  harness.script = (_run, session) => session.cli("send", String(privateChat.id), "private answer");
+  await harness.start();
+  harness.bridge.message(privateChat, alice, "remember 42");
+  await until(() => harness.bridge.sent.length === 1);
+  const answer = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(privateChat, bob, "what did she say?", { reply_to_message: answer });
+  await until(() => harness.runs.length === 2);
+  expect(harness.runs[1]?.resumeThreadId).toBeNull();
+  harness.bridge.message(privateChat, alice, "and?", { reply_to_message: answer });
+  await until(() => harness.runs.length === 3);
+  expect(harness.runs[2]?.resumeThreadId).toBe("thread-1");
+});
+
+test("a reply chain with another bot stops after 10 exchanges and sessions see the budget", async () => {
+  harness = new AgentHarness();
+  harness.script = (_run, session) => session.cli("send", String(group.id), "bot reply");
+  await harness.start();
+  harness.bridge.message(group, otherBot, "loylex ping");
+  for (let exchange = 1; exchange <= 10; exchange += 1) {
+    await until(() => harness.bridge.sent.length === exchange);
+    harness.bridge.message(group, otherBot, "pong", {
+      reply_to_message: harness.bridge.sent[exchange - 1] as TelegramMessage,
+    });
+  }
+  await Bun.sleep(300);
+  expect(harness.runs).toHaveLength(10);
+  expect(harness.runs[0]?.prompt).toContain('"bot_exchanges_left": 9');
+  expect(harness.runs[9]?.prompt).toContain('"bot_exchanges_left": 0');
+});
+
+test("v1 state is imported once on first start", async () => {
+  harness = new AgentHarness();
+  const legacy = Object.fromEntries(
+    [
+      "jobs",
+      "job_steers",
+      "outbound_messages",
+      "leylobucks_accounts",
+      "leylobucks_activity",
+      "leylobucks_quiz_sessions",
+      "leylobucks_transactions",
+      "mines_players",
+      "user_progress",
+    ].map((table) => [table, []]),
+  ) as unknown as LegacyExport;
+  legacy.jobs.push({
+    id: 7,
+    update_id: 70,
+    chat_id: group.id,
+    chat_type: "supergroup",
+    message_id: 700,
+    user_id: alice.id,
+    prompt: "old request",
+    attachments_json: "[]",
+    state: "completed",
+    codex_thread_id: "legacy-thread",
+    worker_id: "v1-only-column",
+    thinking_message_id: 701,
+    created_at: 1,
+  });
+  legacy.outbound_messages.push({
+    chat_id: group.id,
+    message_id: 702,
+    job_id: 7,
+    codex_thread_id: "legacy-thread",
+    sent_at: 1,
+  });
+  harness.bridge.legacyExport = legacy;
+  await harness.start();
+  harness.bridge.message(group, alice, "continue", {
+    reply_to_message: {
+      message_id: 702,
+      date: 1,
+      chat: group,
+      from: { id: 999, is_bot: true, first_name: "Loylex" },
+    },
+  });
+  await until(() => harness.runs.length === 1);
+  expect(harness.runs[0]?.resumeThreadId).toBe("legacy-thread");
+});
