@@ -22,7 +22,10 @@ export type AgentConfig = {
   antigravityProxy: string | null;
   repositoryPath: string;
   memoryPath: string;
-  statePath: string;
+  threadStatePath: string;
+  stateDatabasePath: string;
+  routerSocketPath: string;
+  contextMessages: number;
   pollIntervalMs: number;
   maxConcurrentJobs: number;
 };
@@ -42,6 +45,10 @@ function provider(): AgentProvider {
     throw new Error("LOYLEX_AGENT_PROVIDER must be claude, codex, or antigravity");
   }
   return value;
+}
+
+export function routerSocketPath(): string {
+  return process.env.LOYLEX_ROUTER_SOCKET ?? "/tmp/loylex-router.sock";
 }
 
 export function loadAgentConfig(): AgentConfig {
@@ -68,7 +75,10 @@ export function loadAgentConfig(): AgentConfig {
     antigravityProxy: process.env.ANTIGRAVITY_HTTPS_PROXY ?? null,
     repositoryPath: process.env.LOYLEX_REPOSITORY_PATH ?? "/workspace/Loylex",
     memoryPath: process.env.LOYLEX_MEMORY_PATH ?? "/memory",
-    statePath: process.env.LOYLEX_STATE_PATH ?? "/home/loylex/.local/state/loylex",
+    threadStatePath: "/home/loylex/.local/state/loylex",
+    stateDatabasePath: process.env.LOYLEX_STATE_PATH ?? "/home/loylex/state/loylex.sqlite",
+    routerSocketPath: routerSocketPath(),
+    contextMessages: Number.parseInt(process.env.LOYLEX_CONTEXT_MESSAGES ?? "80", 10),
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
     maxConcurrentJobs: Number.parseInt(process.env.LOYLEX_MAX_CONCURRENT_JOBS ?? "50", 10),
   };

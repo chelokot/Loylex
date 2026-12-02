@@ -184,7 +184,7 @@ export async function executeJobWithFallback(
   const initialThread: ThreadState =
     job.resumeThreadId === null
       ? { provider: config.provider, injectedBuckets: [] }
-      : await readThreadState(config.statePath, job.resumeThreadId);
+      : await readThreadState(config.threadStatePath, job.resumeThreadId);
 
   const startProvider = initialThread.provider;
   const candidates: AgentProvider[] = [startProvider, ...fallbackChain[startProvider]];
@@ -210,7 +210,7 @@ export async function executeJobWithFallback(
     const rememberThread = async (observedThreadId: string): Promise<void> => {
       if (observedThreadId === rememberedThreadId) return;
       rememberedThreadId = observedThreadId;
-      await writeThreadState(config.statePath, observedThreadId, attemptThread);
+      await writeThreadState(config.threadStatePath, observedThreadId, attemptThread);
     };
     // Public group context must not pull private memory into a shared Telegram thread.
     const buckets =
@@ -255,7 +255,7 @@ export async function executeJobWithFallback(
       cooldown.clear(provider);
       const totalUsage = combineUsage(accumulatedUsage, result.usage ?? attemptUsage);
       options.onThreadId?.(result.threadId);
-      await writeThreadState(config.statePath, result.threadId, {
+      await writeThreadState(config.threadStatePath, result.threadId, {
         provider,
         injectedBuckets: [...injected, ...buckets.keys],
       });

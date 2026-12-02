@@ -1,0 +1,110 @@
+import type { JsonObject, TelegramMessage, TelegramUser } from "../shared/types.ts";
+import type { BridgeClient } from "./bridge.ts";
+
+export class TelegramApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly errorCode: number,
+    message: string,
+  ) {
+    super(`${method}: ${message}`);
+    this.name = "TelegramApiError";
+  }
+}
+
+export type RichOptions = { replyTo?: number; threadId?: number | null };
+
+export class Telegram {
+  constructor(private readonly bridge: Pick<BridgeClient, "telegram">) {}
+
+  async call<T>(method: string, params: JsonObject = {}): Promise<T> {
+    const response = await this.bridge.telegram(method, params);
+    if (!response.ok) {
+      throw new TelegramApiError(
+        method,
+        response.error_code ?? 0,
+        response.description ?? "request failed",
+      );
+    }
+    return response.result as T;
+  }
+
+  getMe(): Promise<TelegramUser> {
+    return this.call<TelegramUser>("getMe");
+  }
+
+  sendRich(chatId: number, markdown: string, options: RichOptions = {}): Promise<TelegramMessage> {
+    return this.call<TelegramMessage>("sendRichMessage", {
+      chat_id: chatId,
+      rich_message: { markdown },
+      ...(options.replyTo === undefined
+        ? {}
+        : {
+            reply_parameters: { message_id: options.replyTo, allow_sending_without_reply: true },
+          }),
+      ...(options.threadId === undefined || options.threadId === null
+        ? {}
+        : { message_thread_id: options.threadId }),
+    });
+  }
+
+  async editRich(
+    chatId: number,
+    messageId: number,
+    markdown: string,
+  ): Promise<TelegramMessage | null> {
+    try {
+      return await this.call<TelegramMessage>("editMessageText", {
+        chat_id: chatId,
+        message_id: messageId,
+        rich_message: { markdown },
+      });
+    } catch (error) {
+      if (!(error instanceof TelegramApiError) || error.errorCode !== 400) throw error;
+      if (/message is not modified/i.test(error.message)) {
+        return {
+          message_id: messageId,
+          date: Math.floor(Date.now() / 1_000),
+          chat: { id: chatId, type: "private" },
+        };
+      }
+      if (/message to edit not found/i.test(error.message)) return null;
+      throw error;
+    }
+  }
+
+  answerCallbackQuery(callbackQueryId: string, text?: string): Promise<boolean> {
+    return this.call<boolean>("answerCallbackQuery", {
+      callback_query_id: callbackQueryId,
+      ...(text === undefined ? {} : { text }),
+    });
+  }
+
+  sendTyping(chatId: number, threadId: number | null = null): Promise<boolean> {
+    return this.call<boolean>("sendChatAction", {
+      chat_id: chatId,
+      action: "typing",
+      ...(threadId === null ? {} : { message_thread_id: threadId }),
+    });
+  }
+
+  setMessageReaction(chatId: number, messageId: number, emoji: string): Promise<boolean> {
+    return this.call<boolean>("setMessageReaction", {
+      chat_id: chatId,
+      message_id: messageId,
+      reaction: [{ type: "emoji", emoji }],
+    });
+  }
+
+  setThinkingReaction(chatId: number, messageId: number): Promise<boolean> {
+    return this.setMessageReaction(chatId, messageId, "🤔");
+  }
+
+  clearMessageReaction(chatId: number, messageId: number): Promise<boolean> {
+    return this.call<boolean>("setMessageReaction", {
+      chat_id: chatId,
+      message_id: messageId,
+      reaction: [],
+    });
+  }
+}
