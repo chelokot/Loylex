@@ -18,6 +18,11 @@ One image runs two servers on the volume `loylex-dreamdb` (catalog at `/var/lib/
 
 The image must be built for x86-64-v2, and the servers need `nofile` 65536.
 
+Both services are pinned by digest in `deploy/compose/compose.yaml` and change only through an
+operator-approved PR. When a deploy changes either pin, the supervisor restarts `loylex-dreamdb`
+before the bridge and waits for both servers to pass their health checks; if anything fails, it
+restores the previous compose file and restarts what it had restarted.
+
 ## Writes
 
 - `POST /api/collections/<c>/sync/upsert {"documents": [...]}` is durable once answered.

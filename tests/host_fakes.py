@@ -148,16 +148,16 @@ from pathlib import Path
 path = Path(os.environ["LOYLEX_FAKE_HOST_STATE"])
 state = json.loads(path.read_text())
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
-projects = {"loylex-bridge": "loylex-bridge", "loylex-worker-blue": "loylex-agent-blue", "loylex-worker-green": "loylex-agent-green"}
+projects = {"loylex-bridge": ["loylex-bridge"], "loylex-dreamdb": ["loylex-dreamdb-sync", "loylex-dreamdb-search"],
+            "loylex-worker-blue": ["loylex-agent-blue"], "loylex-worker-green": ["loylex-agent-green"]}
 code = 0
 if name == "podman" and args[:2] == ["secret", "inspect"]:
     print(json.dumps([{"SecretData": state["secrets"][args[-1]]}]))
     sys.exit(0)
 state["calls"].append([name, *args])
-if name == "pm3" and args[0] in ("start", "restart"):
-    state["containers"][projects[args[1]]] = "running"
-elif name == "pm3" and args[0] == "stop":
-    state["containers"][projects[args[1]]] = "exited"
+if name == "pm3" and args[0] in ("start", "restart", "stop"):
+    for container in projects[args[1]]:
+        state["containers"][container] = "exited" if args[0] == "stop" else "running"
 elif name == "podman" and args[0] == "inspect":
     code = 0 if args[-1] in state["containers"] else 1
     print(state["containers"].get(args[-1], ""))
@@ -186,7 +186,10 @@ class FakeHost:
         self.state_path = self.home / "fake-host.json"
         self.state = {
             "calls": [], "unhealthy": [], "images": {},
-            "containers": {"loylex-bridge": "running", "loylex-agent-blue": "running", "loylex-agent-green": "exited"},
+            "containers": {
+                "loylex-bridge": "running", "loylex-dreamdb-sync": "running", "loylex-dreamdb-search": "running",
+                "loylex-agent-blue": "running", "loylex-agent-green": "exited",
+            },
             "secrets": {"loylex-github-token": "operator-token", "loylex-telegram-token": "bot-token"},
         }
         self.save()

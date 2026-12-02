@@ -23,6 +23,7 @@ OLD = "1" * 40
 NEW = "2" * 40
 BRIDGE = "ghcr.io/chelokot/loylex-bridge"
 AGENT = "ghcr.io/chelokot/loylex-agent"
+DREAMDB = "ghcr.io/chelokot/dreamdb"
 DECLARED = (SCRIPTS.parent / "compose/compose.yaml").read_text()
 TUNED = DECLARED.replace("\nservices:\n", "\nservices:\n  # tuned\n", 1)
 BASE = {
@@ -207,7 +208,7 @@ class DeployTest(SupervisorTestCase):
         ])
         self.assertEqual(self.saved_state()["deployedSha"], NEW)
 
-    def test_compose_change_rolls_the_agent_on_the_active_image(self) -> None:
+    def test_compose_change_with_the_same_dreamdb_pins_rolls_the_bridge_and_agent_only(self) -> None:
         self.commit(NEW, {**BASE, "deploy/compose/compose.yaml": TUNED})
         self.assertEqual(self.deploy(NEW), (200, {"sha": NEW, "components": ["host"]}))
         self.assertIn("  # tuned\n", self.compose_path.read_text())
@@ -217,6 +218,38 @@ class DeployTest(SupervisorTestCase):
         self.assertFalse(any(call[0] == "pull" for call in self.host.calls("podman")))
         self.assertEqual(self.host.calls("systemctl") + self.host.calls("systemd-run"), [])
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": NEW})
+
+
+    def commit_dreamdb_pin(self) -> None:
+        repinned = DECLARED
+        for service in compose.PROTECTED_REPOSITORIES:
+            repinned = compose.replace_compose_image_line(repinned, service, f"{DREAMDB}@{digest('d')}")
+        self.commit(NEW, {**BASE, "deploy/compose/compose.yaml": repinned})
+
+    def test_a_new_dreamdb_pin_restarts_dreamdb_healthy_before_the_bridge(self) -> None:
+        self.commit_dreamdb_pin()
+        self.assertEqual(self.deploy(NEW), (200, {"sha": NEW, "components": ["host"]}))
+        self.assertEqual([self.image("dreamdb-sync"), self.image("dreamdb-search")], [f"{DREAMDB}@{digest('d')}"] * 2)
+        self.assertEqual(self.image("bridge"), f"{BRIDGE}@{digest('0')}")
+        self.assertEqual(self.host.calls("pm3"), [
+            ["restart", "loylex-dreamdb", "--no-build"], ["restart", "loylex-bridge", "--no-build"], *PM3_AGENT_ROLL,
+        ])
+        self.assertEqual([call[2] for call in self.host.calls("podman") if call[0] == "healthcheck"][:3],
+                         ["loylex-dreamdb-sync", "loylex-dreamdb-search", "loylex-bridge"])
+        self.assertFalse(any(call[0] == "pull" for call in self.host.calls("podman")))
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": NEW})
+
+    def test_unhealthy_dreamdb_restores_its_previous_pins_without_touching_the_bridge(self) -> None:
+        self.commit_dreamdb_pin()
+        self.host.state["unhealthy"] = ["loylex-dreamdb-search"]
+        self.host.save()
+        deployed = self.compose_path.read_text()
+        status, body = self.deploy(NEW)
+        self.assertEqual(status, 500)
+        self.assertIn("dreamdb-search failed health verification", body["error"])
+        self.assertEqual(self.compose_path.read_text(), deployed)
+        self.assertEqual(self.host.calls("pm3"), [["restart", "loylex-dreamdb", "--no-build"]] * 2)
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
 
 
 class BridgeRoutesTest(SupervisorTestCase):

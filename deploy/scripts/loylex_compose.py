@@ -11,11 +11,15 @@ SERVICE_REPOSITORIES = {
     "agent-blue": "ghcr.io/chelokot/loylex-agent",
     "agent-green": "ghcr.io/chelokot/loylex-agent",
 }
+PROTECTED_REPOSITORIES = {
+    "dreamdb-sync": "ghcr.io/chelokot/dreamdb",
+    "dreamdb-search": "ghcr.io/chelokot/dreamdb",
+}
 
 
 def _image_index(lines: list[str], service: str) -> int:
     """Locate the one image of one top-level Compose service, without touching other slots."""
-    repository = SERVICE_REPOSITORIES[service]
+    repository = (SERVICE_REPOSITORIES | PROTECTED_REPOSITORIES)[service]
     services_index = next((index for index, line in enumerate(lines) if line == "services:"), None)
     if services_index is None:
         raise SupervisorError("Compose file has no services section")
