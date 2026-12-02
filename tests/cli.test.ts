@@ -20,7 +20,12 @@ let dreamdbServers: Array<ReturnType<typeof Bun.serve>>;
 
 const ffmpegEncodesH264 =
   Bun.which("ffmpeg") !== null &&
-  Bun.spawnSync(["ffmpeg", "-hide_banner", "-encoders"]).stdout.toString().includes("libopenh264");
+  Bun.spawnSync(
+    "ffmpeg -f lavfi -i color=size=16x16:duration=0.1 -c:v libopenh264 -f null -".split(" "),
+    {
+      stderr: "ignore",
+    },
+  ).exitCode === 0;
 
 function fakeDreamdb(server: string): ReturnType<typeof Bun.serve> {
   return Bun.serve({
