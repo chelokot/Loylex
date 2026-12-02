@@ -11,7 +11,6 @@ from pathlib import Path
 SCRIPT_PATH = Path(__file__).parents[1] / "deploy/scripts/loylex-backup"
 SIZED_PODMAN = """case "$3" in
   loylex-gateway-data) printf '%0100d' 0 ;;
-  loylex-audit) printf '%020d' 0 ;;
   loylex-agent-home|loylex-workspace) cat "$HOME/fixtures/$3.tar" ;;
   loylex-memory) printf '%04d' 0 ;;
 esac"""
@@ -90,7 +89,7 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(expired.exists())
         destination = self.home / "backups/loylex/20260921T070000Z"
-        self.assertEqual(len(list(destination.glob("*.tar.zst"))), 5)
+        self.assertEqual(len(list(destination.glob("*.tar.zst"))), 4)
 
     def test_removes_incomplete_backup_after_export_failure(self) -> None:
         self.prepare_commands("exit 1")
@@ -115,11 +114,10 @@ class BackupTest(unittest.TestCase):
             [
                 "volume\tbytes",
                 "loylex-gateway-data\t100",
-                "loylex-audit\t20",
                 "loylex-agent-home\t10240",
                 "loylex-memory\t4",
                 "loylex-workspace\t10240",
-                "total\t20604",
+                "total\t20584",
             ],
         )
         self.assertEqual(manifest.stat().st_mode & 0o777, 0o644)

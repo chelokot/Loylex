@@ -52,7 +52,6 @@ test("gateway protects approval messages across JSON, multipart and dedicated mu
       botToken: "unused",
       bridgeToken: "agent",
       databasePath: ":memory:",
-      auditPath: "/unused",
       listenHost: "127.0.0.1",
       listenPort: 0,
       pollTimeoutSeconds: 1,

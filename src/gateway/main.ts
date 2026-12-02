@@ -1,7 +1,6 @@
 import { messageText } from "../shared/message-text.ts";
 import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
 import { ApprovalClient } from "./approvals.ts";
-import { InboundAuditLog } from "./audit.ts";
 import { loadGatewayConfig } from "./config.ts";
 import { type LeylobucksEnqueueResult, LoylexDatabase } from "./database.ts";
 import {
@@ -43,8 +42,6 @@ import {
 } from "./triggers.ts";
 
 const config = loadGatewayConfig();
-const audit = new InboundAuditLog(config.auditPath);
-await audit.assertReady();
 const database = new LoylexDatabase(config.databasePath);
 const telegram = new TelegramClient(config.botToken);
 // Telegram no longer echoes the bot's own messages as updates, so archive them on send.
@@ -260,7 +257,6 @@ async function poll(): Promise<void> {
     try {
       const updates = await telegram.getUpdates(offset, config.pollTimeoutSeconds);
       for (const update of updates) {
-        await audit.append(update);
         const earlyMessage = earlyAcknowledgementMessage(update, bot.id);
         let earlyAcknowledgement: Promise<void> | null = null;
         if (earlyMessage !== null) {

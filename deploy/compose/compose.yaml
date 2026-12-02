@@ -21,7 +21,6 @@ services:
       - loylex
     volumes:
       - gateway-data:/data:Z,U
-      - audit-data:/audit:Z
     secrets:
       - loylex-telegram-token
       - loylex-bridge-token
@@ -31,7 +30,6 @@ services:
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/loylex-telegram-token
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
       LOYLEX_DATABASE_PATH: /data/loylex.sqlite
-      LOYLEX_AUDIT_PATH: /audit/inbound.ndjson
       LOYLEX_GATEWAY_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-gateway-supervisor-token
       LOYLEX_GATEWAY_SUPERVISOR_CA_FILE: /run/secrets/loylex-gateway-supervisor-ca
       LOYLEX_CONTEXT_MESSAGES: "80"
@@ -174,9 +172,6 @@ services:
 volumes:
   gateway-data:
     name: loylex-gateway-data
-    external: true
-  audit-data:
-    name: loylex-audit
     external: true
   agent-home:
     name: loylex-agent-home

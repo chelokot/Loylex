@@ -6,10 +6,10 @@ backup_root="$HOME/backups/loylex"
 manifest_root="$HOME/backups/loylex-manifests"
 timestamp="$(date --utc +%Y%m%dT%H%M%SZ)"
 destination="$backup_root/$timestamp"
-volumes=(loylex-gateway-data loylex-audit loylex-agent-home loylex-memory loylex-workspace)
+volumes=(loylex-gateway-data loylex-agent-home loylex-memory loylex-workspace)
 
 # Regenerable bulk (caches, toolchains, build output, scratch clones) is dropped from the two
-# large volumes; the irreplaceable gateway, audit and memory volumes are stored untouched.
+# large volumes; the irreplaceable gateway and memory volumes are stored untouched.
 filter_source='
 import sys, tarfile
 

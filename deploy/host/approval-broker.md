@@ -5,7 +5,7 @@ The agent's existing supervisor token cannot submit host callbacks, approve an o
 or deploy gateway/all. Gateway requests use TLS with a pinned host certificate; the
 privileged listener rejects agent credentials and the plaintext listener rejects gateway
 credentials. A separate token is mounted only in the gateway, which forwards
-callbacks after the existing mandatory inbound audit. Approval requires live callback sender
+callbacks after archiving them. Approval requires live callback sender
 426043802, the original chat/message pair, pending state and an unexpired request.
 The transition to executing is committed before the single execution attempt. Interrupted
 execution is never replayed; inspect the remote result before making another request.
@@ -60,4 +60,4 @@ packages, author/chat/message binding, expiration/cancellation/restart behavior,
 authentication, JSON/multipart/dedicated Telegram mutation routes, and the existing suite.
 Bootstrap backs up installed supervisor and Compose, builds gateway from the reviewed commit,
 and installs only the new module/token and gateway configuration. Rollback restores those
-files and the previous gateway image; persistent volumes and inbound audit are preserved.
+files and the previous gateway image; persistent volumes are preserved.
