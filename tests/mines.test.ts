@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MinesGame, minefield, neighbors, reveal } from "../src/bridge/mines.ts";
+import { MinesGame, minefield, neighbors, reveal } from "../src/agent/economy/mines.ts";
 import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 

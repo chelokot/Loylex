@@ -1,8 +1,8 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { AgentContextMode, JsonValue, TelegramUpdate } from "../../shared/types.ts";
-import { feedbackPrompt, isOperatorDislikeReaction } from "../feedback.ts";
-import { messageReference, numberField, object, parseObject, rawRelations } from "./records.ts";
-import type { ContextResult, FeedbackSourceRow, MessageContextRow } from "./types.ts";
+import { feedbackPrompt, isOperatorDislikeReaction } from "../router/feedback.ts";
+import { messageReference, numberField, object, parseObject, rawRelations } from "../../bridge/database/records.ts";
+import type { ContextResult, FeedbackSourceRow, MessageContextRow } from "../../bridge/database/types.ts";
 import { DatabaseWorkers } from "./workers.ts";
 
 export abstract class DatabaseThreads extends DatabaseWorkers {

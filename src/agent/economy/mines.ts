@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
-import type { JsonObject, TelegramMessage, TelegramUpdate } from "../shared/types.ts";
-import type { TelegramClient } from "./telegram.ts";
+import type { JsonObject, TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
+import type { TelegramClient } from "../../bridge/telegram.ts";
 
 const size = 6;
 const start = 14;

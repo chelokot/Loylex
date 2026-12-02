@@ -13,7 +13,7 @@ import {
   parseTestBumpCommand,
   promptWithQuote,
   steerCommandText,
-} from "../src/bridge/triggers.ts";
+} from "../src/agent/router/triggers.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 function message(

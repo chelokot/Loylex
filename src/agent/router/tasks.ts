@@ -1,7 +1,7 @@
-import type { TelegramMessage } from "../shared/types.ts";
-import type { JobSummary, LoylexDatabase } from "./database.ts";
+import type { TelegramMessage } from "../../shared/types.ts";
+import type { JobSummary, LoylexDatabase } from "../../bridge/database.ts";
 import { responseOptions } from "./message-options.ts";
-import type { TelegramClient } from "./telegram.ts";
+import type { TelegramClient } from "../../bridge/telegram.ts";
 
 const recentTasksLimit = 5;
 const taskLabelLength = 40;

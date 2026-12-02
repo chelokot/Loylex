@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoylexDatabase } from "../src/bridge/database.ts";
-import { leylobucksQuizQuestions } from "../src/bridge/leylobucks.ts";
+import { leylobucksQuizQuestions } from "../src/agent/economy/leylobucks.ts";
 import { readQuery } from "../src/bridge/read-query.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 

@@ -5,8 +5,8 @@ import {
   leylobucksPackages,
   quizAnswerIndex,
   quizPassingScore,
-} from "../leylobucks.ts";
-import { leylobucksQuestionView, parseQuizAnswers, quizReview } from "./records.ts";
+} from "../economy/leylobucks.ts";
+import { leylobucksQuestionView, parseQuizAnswers, quizReview } from "../../bridge/database/records.ts";
 import { DatabaseThreads } from "./threads.ts";
 import type {
   LeylobucksAccountRow,
@@ -16,7 +16,7 @@ import type {
   LeylobucksQuizSessionRow,
   LeylobucksStatus,
   LeylobucksTestBumpResult,
-} from "./types.ts";
+} from "../../bridge/database/types.ts";
 
 export abstract class DatabaseLeylobucks extends DatabaseThreads {
   protected ensureLeylobucksAccount(userId: number, now = Date.now()): LeylobucksAccountRow {

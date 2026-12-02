@@ -1,4 +1,4 @@
-import type { TelegramChat } from "../shared/types.ts";
+import type { TelegramChat } from "../../shared/types.ts";
 
 export type TelegramMessageOptions = {
   replyTo?: number;

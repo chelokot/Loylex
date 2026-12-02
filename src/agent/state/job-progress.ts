@@ -1,7 +1,7 @@
 import type { AgentJob } from "../../shared/types.ts";
 import type { AgentTokenUsage } from "../../shared/usage.ts";
 import { DatabaseJobs } from "./jobs.ts";
-import { type JobOwnershipRow, jobLeaseDurationMs } from "./types.ts";
+import { type JobOwnershipRow, jobLeaseDurationMs } from "../../bridge/database/types.ts";
 
 export abstract class DatabaseJobProgress extends DatabaseJobs {
   appendStatus(

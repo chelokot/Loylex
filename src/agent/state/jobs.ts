@@ -6,7 +6,7 @@ import type {
   TelegramMessage,
 } from "../../shared/types.ts";
 import { DatabaseLeylobucks } from "./leylobucks.ts";
-import { jobMedia } from "./records.ts";
+import { jobMedia } from "../../bridge/database/records.ts";
 import {
   type JobRow,
   type JobState,
@@ -15,7 +15,7 @@ import {
   jobLeaseDurationMs,
   type LeylobucksEnqueueResult,
   workerLeaseDurationMs,
-} from "./types.ts";
+} from "../../bridge/database/types.ts";
 
 export abstract class DatabaseJobs extends DatabaseLeylobucks {
   protected ownSteerTargets(

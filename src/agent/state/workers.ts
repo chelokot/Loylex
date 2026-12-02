@@ -1,6 +1,6 @@
 import type { WorkerRegistration } from "../../shared/types.ts";
-import { DatabaseArchive } from "./archive.ts";
-import { type WorkerRow, type WorkerRuntimeRow, workerLeaseDurationMs } from "./types.ts";
+import { DatabaseArchive } from "../../bridge/database/archive.ts";
+import { type WorkerRow, type WorkerRuntimeRow, workerLeaseDurationMs } from "../../bridge/database/types.ts";
 
 export abstract class DatabaseWorkers extends DatabaseArchive {
   protected activeWorkerGeneration(): number {

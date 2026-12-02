@@ -1,4 +1,4 @@
-import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
+import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
 
 export function editedMessageText(update: TelegramUpdate): string | null {
   const message = update.edited_message;

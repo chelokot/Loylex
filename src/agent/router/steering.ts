@@ -1,7 +1,7 @@
-import { messageText } from "../shared/message-text.ts";
-import type { TelegramMessage } from "../shared/types.ts";
-import { media } from "./database/records.ts";
-import type { LoylexDatabase } from "./database.ts";
+import { messageText } from "../../shared/message-text.ts";
+import type { TelegramMessage } from "../../shared/types.ts";
+import { media } from "../../bridge/database/records.ts";
+import type { LoylexDatabase } from "../../bridge/database.ts";
 import { isOwnReply, promptWithQuote, steerCommandText } from "./triggers.ts";
 
 export async function handleSteerCommand(

@@ -1,6 +1,6 @@
-import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
+import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
 import { hasDanyaWrittenLoylexNameMistake } from "./name-reactions.ts";
-import type { TelegramClient } from "./telegram.ts";
+import type { TelegramClient } from "../../bridge/telegram.ts";
 import { detectTrigger, isSlashCommand } from "./triggers.ts";
 
 export function createMessageActivity(telegram: TelegramClient) {

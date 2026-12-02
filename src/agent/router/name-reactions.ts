@@ -1,4 +1,4 @@
-import type { TelegramMessage } from "../shared/types.ts";
+import type { TelegramMessage } from "../../shared/types.ts";
 
 export const DANYA_TELEGRAM_USER_ID = 544344992;
 

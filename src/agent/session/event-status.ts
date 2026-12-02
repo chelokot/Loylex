@@ -1,4 +1,4 @@
-import type { AgentEvent } from "../shared/types.ts";
+import type { AgentEvent } from "../../shared/types.ts";
 
 export function eventStatusLine(event: AgentEvent): string {
   const text =

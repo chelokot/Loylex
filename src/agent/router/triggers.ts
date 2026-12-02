@@ -1,5 +1,5 @@
-import { messageText } from "../shared/message-text.ts";
-import type { TelegramMessage } from "../shared/types.ts";
+import { messageText } from "../../shared/message-text.ts";
+import type { TelegramMessage } from "../../shared/types.ts";
 
 const prefixPattern =
   /^\s*(?:loylex|лойлекс|лойликс|чмох|чипа|сипа|лилс|лейлоекс|лейлодекс|лойдекс|лейдекс)(?=$|[\s:;,—–-])[\s:;,—–-]*/iu;

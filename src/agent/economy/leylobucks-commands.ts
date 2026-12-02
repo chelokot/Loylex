@@ -1,5 +1,5 @@
-import type { TelegramMessage } from "../shared/types.ts";
-import type { LoylexDatabase } from "./database.ts";
+import type { TelegramMessage } from "../../shared/types.ts";
+import type { LoylexDatabase } from "../../bridge/database.ts";
 import type { LeylobucksMode } from "./leylobucks-mode.ts";
 import {
   leylobucksInvalidCommandMessage,
@@ -9,13 +9,13 @@ import {
   leylobucksStatusMessage,
   leylobucksTestBumpInvalidMessage,
   leylobucksTestBumpMessage,
-} from "./presentation.ts";
+} from "../router/presentation.ts";
 import {
   isSlashCommand,
   parseLeylobucksCommand,
   parseQuizCommand,
   parseTestBumpCommand,
-} from "./triggers.ts";
+} from "../router/triggers.ts";
 
 export class LeylobucksCommands {
   constructor(

@@ -6,7 +6,7 @@ import {
   feedbackAcknowledgement,
   feedbackPrompt,
   isOperatorDislikeReaction,
-} from "../src/bridge/feedback.ts";
+} from "../src/agent/router/feedback.ts";
 import type {
   TelegramMessage,
   TelegramMessageReactionUpdated,

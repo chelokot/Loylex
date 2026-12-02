@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LoylexDatabase } from "../src/bridge/database.ts";
-import { LeylobucksActivity, leylobucksIdleMs } from "../src/bridge/leylobucks-activity.ts";
-import { LeylobucksCommands } from "../src/bridge/leylobucks-commands.ts";
-import { LeylobucksMode } from "../src/bridge/leylobucks-mode.ts";
+import { LeylobucksActivity, leylobucksIdleMs } from "../src/agent/economy/leylobucks-activity.ts";
+import { LeylobucksCommands } from "../src/agent/economy/leylobucks-commands.ts";
+import { LeylobucksMode } from "../src/agent/economy/leylobucks-mode.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 const directories: string[] = [];

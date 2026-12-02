@@ -1,5 +1,5 @@
 import { DatabaseJobProgress } from "./job-progress.ts";
-import { usageTotals } from "./records.ts";
+import { usageTotals } from "../../bridge/database/records.ts";
 import type {
   UsageAggregateRow,
   UsageCodexThreadRow,
@@ -9,7 +9,7 @@ import type {
   UsageThreadUserRow,
   UsageUserBreakdown,
   UsageUserRow,
-} from "./types.ts";
+} from "../../bridge/database/types.ts";
 
 export abstract class DatabaseUsage extends DatabaseJobProgress {
   usageReport(chatId: number | null = null, limit = 100): UsageReport {

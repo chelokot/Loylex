@@ -1,4 +1,4 @@
-import type { TelegramMessageReactionUpdated } from "../shared/types.ts";
+import type { TelegramMessageReactionUpdated } from "../../shared/types.ts";
 
 export const FEEDBACK_OPERATOR_TELEGRAM_USER_ID = 426043802;
 export const DISLIKE_REACTION_EMOJI = "👎";

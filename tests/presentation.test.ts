@@ -14,7 +14,7 @@ import {
   leylobucksTestBumpMessage,
   stopResultMessage,
   workDocument,
-} from "../src/bridge/presentation.ts";
+} from "../src/agent/router/presentation.ts";
 
 function normalizeWorkSummary(value: string): string {
   return value.replace(/<summary>.*<\/summary>/, "<summary>WORK</summary>");
@@ -163,12 +163,12 @@ test("formats narrative work alongside concrete actions", () => {
     workDocument(
       [
         "commentary: Проверяю **код** и `конфигурацию`.",
-        "command: git diff -- src/bridge/presentation.ts",
+        "command: git diff -- src/agent/router/presentation.ts",
         "tool: Used 'apply_patch' [tool-call:patch-1]",
       ].join("\n\n"),
     ),
   ).toBe(
-    "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** `git diff -- src/bridge/presentation.ts`\n- **Used** `apply_patch`\n\n</details>",
+    "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** `git diff -- src/agent/router/presentation.ts`\n- **Used** `apply_patch`\n\n</details>",
   );
 });
 

@@ -5,7 +5,7 @@ import type {
   LeylobucksQuizReview,
   LeylobucksStatus,
   LeylobucksTestBumpResult,
-} from "./database.ts";
+} from "../../bridge/database.ts";
 import { leylobucksPackages } from "./leylobucks.ts";
 
 function escapeHtml(value: string): string {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { detectTrigger } from "../src/bridge/triggers.ts";
+import { detectTrigger } from "../src/agent/router/triggers.ts";
 import { messageText } from "../src/shared/message-text.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 

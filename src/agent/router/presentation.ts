@@ -1,6 +1,6 @@
-import { visibleTerminalCommand } from "../shared/terminal-command.ts";
+import { visibleTerminalCommand } from "../../shared/terminal-command.ts";
 
-export * from "./economy-presentation.ts";
+export * from "../economy/economy-presentation.ts";
 
 function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
