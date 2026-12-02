@@ -1,7 +1,7 @@
 import { messageText } from "../shared/message-text.ts";
 import type { TelegramMessage, TelegramUpdate } from "../shared/types.ts";
 import { ApprovalClient } from "./approvals.ts";
-import { loadGatewayConfig } from "./config.ts";
+import { loadBridgeConfig } from "./config.ts";
 import { type LeylobucksEnqueueResult, LoylexDatabase } from "./database.ts";
 import {
   editedInstructionPrompt,
@@ -22,7 +22,7 @@ import {
   stopResultMessage,
 } from "./presentation.ts";
 import { handleProgressCommand } from "./progress-command.ts";
-import { GatewayServer } from "./server.ts";
+import { BridgeServer } from "./server.ts";
 import { handleSteerCommand, queueOwnReplySteer } from "./steering.ts";
 import { sendTasks } from "./tasks.ts";
 import { TelegramClient } from "./telegram.ts";
@@ -41,7 +41,7 @@ import {
   resumeTaskMessageId,
 } from "./triggers.ts";
 
-const config = loadGatewayConfig();
+const config = loadBridgeConfig();
 const database = new LoylexDatabase(config.databasePath);
 const telegram = new TelegramClient(config.botToken);
 // Telegram no longer echoes the bot's own messages as updates, so archive them on send.
@@ -66,7 +66,7 @@ const economyCommands = new LeylobucksCommands(
 
 await telegram.call("deleteWebhook", { drop_pending_updates: false });
 await telegram.setCommands();
-const server = new GatewayServer(
+const server = new BridgeServer(
   config,
   database,
   telegram,

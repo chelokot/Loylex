@@ -27,23 +27,23 @@ STACK_DIRECTORY = Path(
 COMPOSE_FILE = STACK_DIRECTORY / "compose.yaml"
 PM3_BINARY = os.environ.get("LOYLEX_PM3_BINARY", "pm3")
 PM3_PROJECTS = {
-    "gateway": "loylex-gateway",
+    "bridge": "loylex-bridge",
     "blue": "loylex-worker-blue",
     "green": "loylex-worker-green",
 }
 CONTAINER_NAMES = {
-    "gateway": "loylex-gateway",
+    "bridge": "loylex-bridge",
     "blue": "loylex-agent-blue",
     "green": "loylex-agent-green",
 }
 COMPOSE_SERVICES = {
-    "gateway": "gateway",
+    "bridge": "bridge",
     "blue": "agent-blue",
     "green": "agent-green",
 }
 SERVICE_COMPONENTS = {
     "agent": ("blue", "green"),
-    "gateway": ("gateway",),
+    "bridge": ("bridge",),
 }
 AGENT_SLOTS = ("blue", "green")
 ACTIVE_CONTAINER_STATES = {"active", "activating"}
@@ -68,7 +68,7 @@ def run_command(command: list[str], timeout: int = 900, cwd: Path | None = None)
 
 def selected_components(scope: str) -> list[str]:
     if scope == "all":
-        return ["gateway", "agent"]
+        return ["bridge", "agent"]
     if scope in SERVICE_COMPONENTS:
         return [scope]
     raise SupervisorError(f"Unsupported scope: {scope}")
@@ -118,7 +118,7 @@ class Supervisor:
         self._write_state()
 
     def status(self) -> dict[str, Any]:
-        services = {"gateway": service_state("gateway")}
+        services = {"bridge": service_state("bridge")}
         for slot in AGENT_SLOTS:
             services[f"agent-{slot}"] = service_state(slot)
         try:
@@ -278,7 +278,7 @@ class Supervisor:
         try:
             self._run_pm3(["start", target_project, "--", "--force-recreate"], timeout=900)
             self._wait_healthy(target)
-            # The new process registers with the gateway before it starts polling. From this
+            # The new process registers with the bridge before it starts polling. From this
             # point on, new jobs have the new generation while the old worker drains its own.
             self._remember_active_agent_slot(target)
             committed = True
@@ -321,16 +321,16 @@ class Supervisor:
             raise SupervisorError(f"Missing PM3 Compose file: {COMPOSE_FILE}")
         original = COMPOSE_FILE.read_text()
         updated = original
-        if "gateway" in components:
-            updated = self._pin_compose_image(updated, "gateway")
+        if "bridge" in components:
+            updated = self._pin_compose_image(updated, "bridge")
         if target_slot is not None:
             updated = self._pin_compose_image(updated, target_slot)
 
         self._atomic_write(COMPOSE_FILE, updated)
         agent_committed = False
         try:
-            if "gateway" in components:
-                self._restart_gateway()
+            if "bridge" in components:
+                self._restart_bridge()
             if target_slot is not None:
                 self._roll_agent(target_slot)
                 agent_committed = True
@@ -340,11 +340,11 @@ class Supervisor:
             if agent_committed or (target_slot is not None and self.active_agent_slot == target_slot):
                 raise
             self._atomic_write(COMPOSE_FILE, original, ".rollback")
-            if "gateway" in components:
-                self._restart_gateway()
+            if "bridge" in components:
+                self._restart_bridge()
             raise
 
-    def deploy_gateway(self, image: str, expected_commit: str) -> None:
+    def deploy_bridge(self, image: str, expected_commit: str) -> None:
         with self.lock:
             if self.worker is not None and self.worker.is_alive():
                 raise BusyError("Another supervisor operation is already active")
@@ -354,32 +354,32 @@ class Supervisor:
                     "inspect",
                     "--format",
                     '{{ index .Config.Labels "org.opencontainers.image.revision" }}',
-                    "loylex-gateway",
+                    "loylex-bridge",
                 ]
             )
             if revision != expected_commit:
-                raise SupervisorError("Installed gateway changed after review")
+                raise SupervisorError("Installed bridge changed after review")
             original = COMPOSE_FILE.read_text()
-            updated = replace_compose_image_line(original, "gateway", image)
+            updated = replace_compose_image_line(original, "bridge", image)
             self._atomic_write(COMPOSE_FILE, updated)
             try:
-                self._restart_gateway()
+                self._restart_bridge()
             except Exception:
                 self._atomic_write(COMPOSE_FILE, original)
-                self._restart_gateway()
+                self._restart_bridge()
                 raise
 
     def _restart(self, scope: str) -> None:
         components = selected_components(scope)
-        if "gateway" in components:
-            self._restart_gateway()
+        if "bridge" in components:
+            self._restart_bridge()
         if "agent" in components:
             self._check_agent()
             self._roll_agent()
 
-    def _restart_gateway(self) -> None:
-        self._run_pm3(["restart", self._project("gateway"), "--no-build"], timeout=900)
-        self._wait_healthy("gateway")
+    def _restart_bridge(self) -> None:
+        self._run_pm3(["restart", self._project("bridge"), "--no-build"], timeout=900)
+        self._wait_healthy("bridge")
 
     def _wait_healthy(self, component: str) -> None:
         if component not in CONTAINER_NAMES:

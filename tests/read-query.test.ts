@@ -2,13 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/gateway/database.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
 import {
   maxReadQueryRows,
   ReadQueryError,
   readQuery,
   validateReadOnlyQuery,
-} from "../src/gateway/read-query.ts";
+} from "../src/bridge/read-query.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 const directories: string[] = [];

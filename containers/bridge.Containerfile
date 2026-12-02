@@ -13,4 +13,4 @@ ENV LOYLEX_LISTEN_PORT=8787
 
 EXPOSE 8787
 
-CMD ["bun", "src/gateway/main.ts"]
+CMD ["bun", "src/bridge/main.ts"]

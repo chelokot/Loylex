@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/gateway/database.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
 import type {
   JsonObject,
   TelegramMessage,

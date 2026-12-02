@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { LoylexDatabase } from "../src/gateway/database.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
 import {
   DISLIKE_REACTION_EMOJI,
   FEEDBACK_OPERATOR_TELEGRAM_USER_ID,
   feedbackAcknowledgement,
   feedbackPrompt,
   isOperatorDislikeReaction,
-} from "../src/gateway/feedback.ts";
+} from "../src/bridge/feedback.ts";
 import type {
   TelegramMessage,
   TelegramMessageReactionUpdated,

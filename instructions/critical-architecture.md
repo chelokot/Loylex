@@ -1,7 +1,7 @@
 # Critical architecture and dependency updates
 
 PM3, Podman, podman-compose, base images, Compose/runtime definitions, the host supervisor,
-gateway and agent images, registries, CI release paths, and update mechanisms are critical
+bridge and agent images, registries, CI release paths, and update mechanisms are critical
 architecture. Treat a change to any of them as a security-sensitive change, even when the
 diff looks small or the new version is nominally backward-compatible.
 

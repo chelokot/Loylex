@@ -1,15 +1,15 @@
 import type { AgentEvent } from "../shared/types.ts";
-import type { GatewayClient } from "./gateway.ts";
+import type { BridgeClient } from "./bridge.ts";
 
 // Progress is cosmetic: the final answer or failure is delivered separately. A rejected status
 // update, such as a Telegram edit superseded by a newer one, must not fail the turn.
 export async function reportProgress(
-  gateway: Pick<GatewayClient, "event">,
+  bridge: Pick<BridgeClient, "event">,
   jobId: number,
   event: AgentEvent,
 ): Promise<void> {
   try {
-    await gateway.event(jobId, event);
+    await bridge.event(jobId, event);
   } catch (error) {
     console.error(
       JSON.stringify({

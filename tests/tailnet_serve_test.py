@@ -80,7 +80,7 @@ class TailnetServeTests(unittest.TestCase):
         self.assertEqual(self.routes_on_fake(), {'/housik': 'http://127.0.0.1:9999'})
 
     def test_failed_probe_rolls_back_the_new_route_and_files(self):
-        self.probe.side_effect = ApprovalError('Tailnet probe did not serve the new site: HTTP/1.1 502 Bad Gateway')
+        self.probe.side_effect = ApprovalError('Tailnet probe did not serve the new site: HTTP/1.1 502 Bad Bridge')
         with self.assertRaisesRegex(ApprovalError, '502'):
             tailnet.tailnet_publish('op1', publish_operation('anime-todo', {'index.html': b'x'}))
         self.assertEqual(self.routes_on_fake(), {})

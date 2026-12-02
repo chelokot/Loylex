@@ -248,7 +248,7 @@ as_loylex() {
 # be disabled, so their definitions are deleted. Named volumes are left in place.
 as_loylex systemctl --user disable --now loylex-supervisor.service >/dev/null 2>&1 || true
 for unit in \
-  loylex-gateway.service \
+  loylex-bridge.service \
   loylex-agent.service \
   loylex-agent-blue.service \
   loylex-agent-green.service; do
@@ -257,7 +257,7 @@ done
 rm -f /home/loylex/.config/containers/systemd/loylex*
 as_loylex systemctl --user daemon-reload
 for container in \
-  loylex-gateway \
+  loylex-bridge \
   loylex-agent \
   loylex-agent-blue \
   loylex-agent-green; do
@@ -292,38 +292,38 @@ install -m 0755 -o loylex -g loylex \
   "$deploy_root"/scripts/loylex_*.py \
   /home/loylex/.local/bin/
 
-gateway_supervisor_token_file=/home/loylex/.config/loylex/gateway-supervisor-token
-if [[ ! -f "$gateway_supervisor_token_file" ]]; then
+bridge_supervisor_token_file=/home/loylex/.config/loylex/bridge-supervisor-token
+if [[ ! -f "$bridge_supervisor_token_file" ]]; then
   umask 077
-  head -c 48 /dev/urandom | base64 -w 0 >"$gateway_supervisor_token_file"
+  head -c 48 /dev/urandom | base64 -w 0 >"$bridge_supervisor_token_file"
 fi
-chown loylex:loylex "$gateway_supervisor_token_file"
-chmod 0600 "$gateway_supervisor_token_file"
-if ! as_loylex podman secret inspect loylex-gateway-supervisor-token >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-gateway-supervisor-token - <"$gateway_supervisor_token_file"
+chown loylex:loylex "$bridge_supervisor_token_file"
+chmod 0600 "$bridge_supervisor_token_file"
+if ! as_loylex podman secret inspect loylex-bridge-supervisor-token >/dev/null 2>&1; then
+  as_loylex podman secret create loylex-bridge-supervisor-token - <"$bridge_supervisor_token_file"
 fi
-gateway_certificate_file=/home/loylex/.config/loylex/gateway-certificate.pem
-gateway_key_file=/home/loylex/.config/loylex/gateway-key.pem
-if [[ ! -f "$gateway_certificate_file" ]]; then
+bridge_certificate_file=/home/loylex/.config/loylex/bridge-certificate.pem
+bridge_key_file=/home/loylex/.config/loylex/bridge-key.pem
+if [[ ! -f "$bridge_certificate_file" ]]; then
   umask 077
   openssl req -x509 -newkey rsa:3072 -nodes -days 3650 \
     -subj /CN=host.containers.internal \
     -addext subjectAltName=DNS:host.containers.internal \
-    -keyout "$gateway_key_file" -out "$gateway_certificate_file" >/dev/null 2>&1
-  chown loylex:loylex "$gateway_certificate_file" "$gateway_key_file"
+    -keyout "$bridge_key_file" -out "$bridge_certificate_file" >/dev/null 2>&1
+  chown loylex:loylex "$bridge_certificate_file" "$bridge_key_file"
 fi
-if ! as_loylex podman secret inspect loylex-gateway-supervisor-ca >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-gateway-supervisor-ca - <"$gateway_certificate_file"
+if ! as_loylex podman secret inspect loylex-bridge-supervisor-ca >/dev/null 2>&1; then
+  as_loylex podman secret create loylex-bridge-supervisor-ca - <"$bridge_certificate_file"
 fi
 install -d -m 0700 -o loylex -g loylex /home/loylex/.local/state/loylex-approvals
 git -C "$deploy_root" rev-parse HEAD >/home/loylex/.local/state/loylex-approvals/infrastructure-commit
 chown loylex:loylex /home/loylex/.local/state/loylex-approvals/infrastructure-commit
-gateway_base_file=/home/loylex/.local/state/loylex-approvals/gateway-base-image
-if [[ ! -f "$gateway_base_file" ]]; then
+bridge_base_file=/home/loylex/.local/state/loylex-approvals/bridge-base-image
+if [[ ! -f "$bridge_base_file" ]]; then
   as_loylex podman pull docker.io/oven/bun:1.4.0-debian
-  gateway_base_digest="$(as_loylex podman image inspect --format '{{.Digest}}' docker.io/oven/bun:1.4.0-debian)"
-  printf 'docker.io/oven/bun@%s\n' "$gateway_base_digest" >"$gateway_base_file"
-  chown loylex:loylex "$gateway_base_file"
+  bridge_base_digest="$(as_loylex podman image inspect --format '{{.Digest}}' docker.io/oven/bun:1.4.0-debian)"
+  printf 'docker.io/oven/bun@%s\n' "$bridge_base_digest" >"$bridge_base_file"
+  chown loylex:loylex "$bridge_base_file"
 fi
 
 supervisor_token_file=/home/loylex/.config/loylex/supervisor-token
@@ -399,7 +399,7 @@ register_pm3_project() {
   pm3_run create /home/loylex/stack --name "$name" --local -- -p "$name" "$@"
 }
 
-register_pm3_project loylex-gateway --profile gateway
+register_pm3_project loylex-bridge --profile bridge
 # podman-compose ignores memswap_limit, so the worker swap cap is passed to
 # every container it creates for the worker projects.
 register_pm3_project loylex-worker-blue --profile blue --podman-run-args=--memory-swap=13g
@@ -414,6 +414,6 @@ as_loylex systemctl --user start loylex-backup.timer pm3.service
 # PM3 so the authenticated supervisor can roll into it without recreating the
 # project definition.
 pm3_run disable "loylex-worker-$inactive_slot" --now >/dev/null 2>&1 || true
-pm3_run enable loylex-gateway --now
+pm3_run enable loylex-bridge --now
 pm3_run enable "loylex-worker-$active_slot" --now
 as_loylex systemctl --user start loylex-supervisor.service

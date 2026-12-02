@@ -1,15 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { ReadQueryError } from "../src/gateway/read-query.ts";
-import { runReadQuery } from "../src/gateway/read-query-process.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { ReadQueryError } from "../src/bridge/read-query.ts";
+import { runReadQuery } from "../src/bridge/read-query-process.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import { message, removeDatabases, setup } from "./fixtures/database.ts";
 
 afterEach(removeDatabases);
 
-function config(databasePath: string): GatewayConfig {
+function config(databasePath: string): BridgeConfig {
   return {
     botToken: "unused",
     bridgeToken: "unused",
@@ -21,7 +21,7 @@ function config(databasePath: string): GatewayConfig {
   };
 }
 
-function route(server: GatewayServer): (request: Request) => Promise<Response> {
+function route(server: BridgeServer): (request: Request) => Promise<Response> {
   return (server as unknown as { route: (request: Request) => Promise<Response> }).route.bind(
     server,
   );
@@ -38,11 +38,11 @@ function archiveQuery(body: unknown): Request {
 const endlessQuery =
   "WITH RECURSIVE counter(value) AS (VALUES(1) UNION ALL SELECT value + 1 FROM counter) SELECT count(*) FROM counter";
 
-test("runs parameterized read-only archive queries against the gateway database file", async () => {
+test("runs parameterized read-only archive queries against the bridge database file", async () => {
   const database = setup();
   database.archiveMessage(message(1, "лейло первое"), "bot_api");
   database.archiveMessage(message(2, "не совпадает"), "bot_api");
-  const server = new GatewayServer(
+  const server = new BridgeServer(
     config(database.connection.filename),
     database,
     {} as TelegramClient,
@@ -65,9 +65,9 @@ test("runs parameterized read-only archive queries against the gateway database 
   database.close();
 });
 
-test("keeps the gateway responsive while an archive query runs", async () => {
+test("keeps the bridge responsive while an archive query runs", async () => {
   const database = setup();
-  const server = new GatewayServer(
+  const server = new BridgeServer(
     config(database.connection.filename),
     database,
     {} as TelegramClient,
@@ -127,7 +127,7 @@ test("returns archive results larger than a pipe buffer", async () => {
 
 test("reports invalid archive queries as client errors", async () => {
   const database = setup();
-  const server = new GatewayServer(
+  const server = new BridgeServer(
     config(database.connection.filename),
     database,
     {} as TelegramClient,
@@ -154,7 +154,7 @@ test("persists a mode correction through the authenticated bridge", async () => 
     setLeylobucksEnabled: (userId: number, enabled: boolean) => changes.push([userId, enabled]),
     isLeylobucksEnabled: () => false,
   } as unknown as LoylexDatabase;
-  const server = new GatewayServer(config(":memory:"), database, {} as TelegramClient);
+  const server = new BridgeServer(config(":memory:"), database, {} as TelegramClient);
   const request = (authorization: string, userId: unknown, enabled: unknown) =>
     new Request("http://localhost/v1/leylobucks/mode", {
       method: "POST",

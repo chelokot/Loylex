@@ -9,7 +9,7 @@ destination="$backup_root/$timestamp"
 volumes=(loylex-gateway-data loylex-agent-home loylex-memory loylex-workspace)
 
 # Regenerable bulk (caches, toolchains, build output, scratch clones) is dropped from the two
-# large volumes; the irreplaceable gateway and memory volumes are stored untouched.
+# large volumes; the irreplaceable bridge and memory volumes are stored untouched.
 filter_source='
 import sys, tarfile
 

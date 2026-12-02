@@ -3,7 +3,7 @@ import {
   DANYA_TELEGRAM_USER_ID,
   hasDanyaWrittenLoylexNameMistake,
   WRONG_LOYLEX_NAME_VARIANTS,
-} from "../src/gateway/name-reactions.ts";
+} from "../src/bridge/name-reactions.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 function message(text: string, userId = DANYA_TELEGRAM_USER_ID): TelegramMessage {

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 function botMessage(id: number): TelegramMessage {
@@ -13,7 +13,7 @@ function botMessage(id: number): TelegramMessage {
   };
 }
 
-function config(): GatewayConfig {
+function config(): BridgeConfig {
   return {
     botToken: "unused",
     bridgeToken: "unused",
@@ -39,7 +39,7 @@ test("forwards a message from a known source chat", async () => {
       };
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -71,7 +71,7 @@ test("rejects forwarding from an unknown source chat before calling Telegram", a
       return botMessage(22);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -99,7 +99,7 @@ test("rejects invalid forwarding IDs before calling Telegram", async () => {
       return botMessage(22);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -129,7 +129,7 @@ test("copies a message from a known source chat", async () => {
       return 23;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -155,7 +155,7 @@ test("calls an arbitrary Telegram API method with JSON parameters", async () => 
       return { id: 42, type: "private" };
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -194,7 +194,7 @@ test("calls an arbitrary Telegram API method with multipart files", async () => 
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const form = new FormData();
   form.set("method", "sendPhoto");
@@ -228,7 +228,7 @@ test("rejects invalid universal Telegram API parameters", async () => {
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -256,7 +256,7 @@ test("edits a caption in a known chat", async () => {
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -292,7 +292,7 @@ test("rejects caption edits in an unknown chat before calling Telegram", async (
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -320,7 +320,7 @@ test("deletes a message in a known chat", async () => {
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -348,7 +348,7 @@ test("rejects deletion for an unknown chat before calling Telegram", async () =>
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -376,7 +376,7 @@ test("rejects invalid deletion IDs before calling Telegram", async () => {
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(

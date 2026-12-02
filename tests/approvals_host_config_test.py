@@ -6,15 +6,15 @@ from approval_fixtures import ApprovalTestCase, broker
 
 DEPLOYED_DIGEST = "b" * 64
 DECLARED_DIGEST = "c" * 64
-GATEWAY_DIGEST = "d" * 64
+BRIDGE_DIGEST = "d" * 64
 MANIFEST_MOUNT = "      - /home/loylex/backups/loylex-manifests:/backup-manifests:ro,z\n"
 
 
 def compose_file(agent_digest: str, extra_volume: str = "") -> str:
     return (
         "services:\n"
-        "  gateway:\n"
-        f"    image: ghcr.io/chelokot/loylex-gateway@sha256:{GATEWAY_DIGEST}\n"
+        "  bridge:\n"
+        f"    image: ghcr.io/chelokot/loylex-bridge@sha256:{BRIDGE_DIGEST}\n"
         "  agent-blue:\n"
         f"    image: ghcr.io/chelokot/loylex-agent@sha256:{agent_digest}\n"
         "    volumes:\n"

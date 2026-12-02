@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { AgentJob, JsonObject, JsonValue } from "../shared/types.ts";
-import type { GatewayClient } from "./gateway.ts";
+import type { BridgeClient } from "./bridge.ts";
 
 const maxAttachmentBytes = 25 * 1024 * 1024;
 const maxTotalAttachmentBytes = 100 * 1024 * 1024;
@@ -92,11 +92,11 @@ function safeName(value: string | null, index: number, mimeType: string | null):
 }
 
 async function downloadOne(
-  gateway: GatewayClient,
+  bridge: BridgeClient,
   attachment: AttachmentReference,
   path: string,
 ): Promise<number> {
-  const bytes = await gateway.downloadMedia(attachment.fileId, maxAttachmentBytes);
+  const bytes = await bridge.downloadMedia(attachment.fileId, maxAttachmentBytes);
   if (bytes.byteLength > maxAttachmentBytes) {
     throw new Error(`file is larger than ${maxAttachmentBytes} bytes`);
   }
@@ -110,7 +110,7 @@ export type StagedAttachments = {
 };
 
 export async function stageAttachments(
-  gateway: GatewayClient,
+  bridge: BridgeClient,
   job: AgentJob,
 ): Promise<StagedAttachments> {
   const references = attachmentReferences(job.attachments);
@@ -126,7 +126,7 @@ export async function stageAttachments(
     for (const [index, attachment] of references.entries()) {
       const path = join(directory, safeName(attachment.fileName, index, attachment.mimeType));
       try {
-        const size = await downloadOne(gateway, attachment, path);
+        const size = await downloadOne(bridge, attachment, path);
         if (totalBytes + size > maxTotalAttachmentBytes) {
           throw new Error(`total attachment size exceeds ${maxTotalAttachmentBytes} bytes`);
         }

@@ -32,7 +32,7 @@ class OperationValidation:
             "push": {"kind", "repository", "ref", "newSha", "bundle"},
             "pull-request": {"kind", "repository", "head", "base", "title", "body"},
             "github": {"kind", "repository", "method", "resource", "body"},
-            "gateway": {"kind", "commit"},
+            "bridge": {"kind", "commit"},
             "infrastructure": {"kind", "commit"},
             "host-config": {"kind", "commit"},
         }
@@ -41,7 +41,7 @@ class OperationValidation:
             fields[kind] | ({"headRepository"} if kind == "pull-request" else set()),
         ):
             raise ApprovalError("Invalid operation fields")
-        if kind in {"gateway", "infrastructure", "host-config"}:
+        if kind in {"bridge", "infrastructure", "host-config"}:
             if not isinstance(operation["commit"], str) or not SHA_PATTERN.fullmatch(
                 operation["commit"]
             ):

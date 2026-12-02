@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { importSummary } from "../src/gateway/import-summary.ts";
+import { importSummary } from "../src/bridge/import-summary.ts";
 
 test("import diagnostics contain no chat identifier", () => {
   const summary = importSummary(3, "/data/loylex.sqlite");

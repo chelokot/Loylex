@@ -1,0 +1,68 @@
+import type { LeylobucksQuizQuestion } from "../types.ts";
+
+export const leylobucksMathematicsQuestions: readonly LeylobucksQuizQuestion[] = [
+  {
+    id: "math-roots",
+    category: "математика",
+    difficulty: "easy",
+    prompt: "Какие корни уравнения x² − 5x + 6 = 0?",
+    options: ["1 и 6", "2 и 3", "−2 и −3", "0 и 5"],
+    correctIndex: 1,
+  },
+  {
+    id: "math-progression",
+    category: "математика",
+    difficulty: "medium",
+    prompt: "Чему равен десятый член арифметической прогрессии 4, 7, 10, ...?",
+    options: ["28", "31", "34", "37"],
+    correctIndex: 1,
+  },
+  {
+    id: "math-dice",
+    category: "математика",
+    difficulty: "hard",
+    prompt: "Какова вероятность выбросить сумму 7 при броске двух обычных кубиков?",
+    options: ["1/12", "1/6", "1/4", "1/3"],
+    correctIndex: 1,
+  },
+  {
+    id: "math-modulo",
+    category: "математика",
+    difficulty: "hard",
+    prompt: "Чему равен остаток от деления 2¹⁰ на 7?",
+    options: ["0", "1", "2", "4"],
+    correctIndex: 2,
+  },
+  {
+    id: "math-logarithm",
+    category: "математика",
+    difficulty: "easy",
+    prompt: "Чему равен логарифм log₂ 8?",
+    options: ["2", "3", "4", "8"],
+    correctIndex: 1,
+  },
+  {
+    id: "math-determinant",
+    category: "математика",
+    difficulty: "medium",
+    prompt: "Чему равен определитель матрицы [[1, 2], [3, 4]]?",
+    options: ["−2", "−1", "2", "10"],
+    correctIndex: 0,
+  },
+  {
+    id: "math-binary-search",
+    category: "математика",
+    difficulty: "hard",
+    prompt: "Какова асимптотическая сложность бинарного поиска в отсортированном массиве?",
+    options: ["O(1)", "O(log n)", "O(n)", "O(n²)"],
+    correctIndex: 1,
+  },
+  {
+    id: "math-basel",
+    category: "математика",
+    difficulty: "hard",
+    prompt: "Чему равна сумма 1 + 1/4 + 1/9 + 1/16 + …?",
+    options: ["π/6", "π²/6", "2π", "1"],
+    correctIndex: 1,
+  },
+] as const;

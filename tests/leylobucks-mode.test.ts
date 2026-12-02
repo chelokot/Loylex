@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { LeylobucksMode } from "../src/gateway/leylobucks-mode.ts";
+import { LeylobucksMode } from "../src/bridge/leylobucks-mode.ts";
 
 describe("Loylebucks mode", () => {
   let mode: LeylobucksMode;

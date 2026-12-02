@@ -1,11 +1,11 @@
 ---
 name: telegram
-description: Search Loylex's Telegram archive and send, delete, download, or upload Telegram content through the secret-isolating gateway.
+description: Search Loylex's Telegram archive and send, delete, download, or upload Telegram content through the secret-isolating bridge.
 ---
 
-# Telegram gateway
+# Telegram bridge
 
-Use the `loylex` command. The gateway owns the bot token; never seek or recreate it.
+Use the `loylex` command. The bridge owns the bot token; never seek or recreate it.
 
 - `loylex status` reports archive and queue counts.
 - `loylex usage [CHAT_ID] [LIMIT]` returns JSON token analytics grouped by users, Telegram
@@ -13,7 +13,7 @@ Use the `loylex` command. The gateway owns the bot token; never seek or recreate
 - `loylex search 'FTS QUERY' [CHAT_ID]` searches archived message text with SQLite
   FTS5 syntax.
 - `loylex query 'SELECT ...' '[PARAMS_JSON]' [MAX_ROWS]` runs a parameterized read-only SQL
-  query through the gateway and returns `columns`, `rows`, and `truncated`.
+  query through the bridge and returns `columns`, `rows`, and `truncated`.
 - `loylex media FILE_ID OUTPUT_PATH` downloads Telegram media without exposing the
   bot token.
 
@@ -48,7 +48,7 @@ if exact identification is required; never present it as the found image.
 `loylex upload` sends a static image as a document (a bare `file.png` attachment, no preview), which
 users repeatedly report as "не вижу". For pictures, send a photo album with `loylex upload-album`
 (2–10 files, e.g. two variants or the image plus a second angle). Only use `upload` for files that are
-meant to be downloaded. A single-photo `sendPhoto` route needs a gateway change and approval.
+meant to be downloaded. A single-photo `sendPhoto` route needs a bridge change and approval.
 
 ## Reliable animation delivery
 
@@ -60,7 +60,7 @@ the result may therefore arrive as MP4.
 
 If a user reports a black, static, or otherwise broken animation, inspect the actual source
 and reproduce the failure boundary. Then send one corrected animation and verify its codec,
-dimensions, duration, and successful gateway response before reporting completion. If the
+dimensions, duration, and successful bridge response before reporting completion. If the
 failure reveals a missing reusable capability, fix the upload path and its instructions/tests,
 push and deploy the fix according to the repository workflow, and complete the original
 delivery in the same task rather than stopping at a diagnosis.
@@ -69,7 +69,7 @@ The runtime automatically delivers the final Codex response to the current reque
 call `loylex send` for that ordinary response. Use it only when the task explicitly requires
 a separate proactive message or another destination.
 
-`loylex query` never mounts or exposes the SQLite file to the agent. The gateway executes the
+`loylex query` never mounts or exposes the SQLite file to the agent. The bridge executes the
 statement in a separate process on a read-only SQLite connection; only one `SELECT`, `VALUES`,
 read-only `WITH`, or read-only `EXPLAIN` statement is accepted. Writes, transactions, `PRAGMA`,
 `ATTACH`, and multiple statements are rejected. Results are capped at 10,000 rows and 8 MB, so a

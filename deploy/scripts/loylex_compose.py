@@ -5,7 +5,7 @@ from loylex_supervisor_errors import SupervisorError
 
 
 SERVICE_REPOSITORIES = {
-    "gateway": "ghcr.io/chelokot/loylex-gateway",
+    "bridge": "ghcr.io/chelokot/loylex-bridge",
     "agent-blue": "ghcr.io/chelokot/loylex-agent",
     "agent-green": "ghcr.io/chelokot/loylex-agent",
 }

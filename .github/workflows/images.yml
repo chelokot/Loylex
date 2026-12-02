@@ -18,8 +18,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - name: gateway
-            file: containers/gateway.Containerfile
+          - name: bridge
+            file: containers/bridge.Containerfile
           - name: agent
             file: containers/agent.Containerfile
     steps:

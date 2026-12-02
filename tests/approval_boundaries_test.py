@@ -88,7 +88,7 @@ class ApprovalBoundaryTest(ApprovalTestCase):
             result = broker.Approvals._review(self.approvals, "private-auth-test", b"Operation")
         self.assertEqual(result, "Reviewed")
 
-    def test_gateway_deployment_pins_the_built_artifact(self) -> None:
+    def test_bridge_deployment_pins_the_built_artifact(self) -> None:
         identifier = self.submit()
         original = host.command
         digest = "sha256:" + "1" * 64
@@ -107,34 +107,34 @@ class ApprovalBoundaryTest(ApprovalTestCase):
             result = self.approvals._deploy(
                 self.approvals.root / identifier,
                 {
-                    "kind": "gateway",
+                    "kind": "bridge",
                     "commit": self.new_sha,
                     "oldCommit": self.old_sha,
                     "buildRecipe": "FROM scratch\n",
                 },
             )
-        expected = "ghcr.io/chelokot/loylex-gateway@" + digest
+        expected = "ghcr.io/chelokot/loylex-bridge@" + digest
         self.assertEqual(result["image"], expected)
         self.assertIn(f"org.opencontainers.image.revision={self.new_sha}", build_args)
         self.assertIn("org.opencontainers.image.source=https://github.com/chelokot/Loylex", build_args)
-        self.approvals.supervisor.deploy_gateway.assert_called_once_with(expected, self.old_sha)
+        self.approvals.supervisor.deploy_bridge.assert_called_once_with(expected, self.old_sha)
 
     def test_host_http_authentication_and_agent_deploy_stays_available(self) -> None:
         supervisor_http.TOKEN = "agent-token"
-        supervisor_http.GATEWAY_TOKEN = "gateway-token"
+        supervisor_http.BRIDGE_TOKEN = "bridge-token"
         supervisor_http.APPROVALS = self.approvals
         supervisor_http.SUPERVISOR = mock.Mock()
         supervisor_http.SUPERVISOR.schedule.return_value = {"state": "scheduled"}
         server = supervisor_http.ThreadingHTTPServer(("127.0.0.1", 0), supervisor_http.RequestHandler)
-        gateway = supervisor_http.GatewayHTTPServer(("127.0.0.1", 0), supervisor_http.RequestHandler)
-        gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
-        gateway_thread.start()
+        bridge = supervisor_http.BridgeHTTPServer(("127.0.0.1", 0), supervisor_http.RequestHandler)
+        bridge_thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        bridge_thread.start()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
         def request(path: str, token: str, payload: dict, privileged: bool = False) -> int:
             connection = http.client.HTTPConnection(
-                "127.0.0.1", gateway.server_port if privileged else server.server_port
+                "127.0.0.1", bridge.server_port if privileged else server.server_port
             )
             connection.request(
                 "POST", path, json.dumps(payload), {"Authorization": f"Bearer {token}"}
@@ -147,19 +147,19 @@ class ApprovalBoundaryTest(ApprovalTestCase):
         try:
             self.assertEqual(request("/v1/approvals/callback", "agent-token", {}), 403)
             self.assertEqual(request("/v1/approvals/callback", "wrong-token", {}), 401)
-            self.assertEqual(request("/v1/approvals/callback", "gateway-token", {}), 401)
-            self.assertEqual(request("/v1/approvals/callback", "gateway-token", {}, True), 200)
+            self.assertEqual(request("/v1/approvals/callback", "bridge-token", {}), 401)
+            self.assertEqual(request("/v1/approvals/callback", "bridge-token", {}, True), 200)
             self.assertEqual(request("/v1/approvals/callback", "agent-token", {}, True), 401)
-            self.assertEqual(request("/v1/deploy/gateway", "agent-token", {}), 403)
+            self.assertEqual(request("/v1/deploy/bridge", "agent-token", {}), 403)
             self.assertEqual(request("/v1/deploy/all", "agent-token", {}), 403)
             self.assertEqual(request("/v1/deploy/agent", "agent-token", {}), 202)
         finally:
             server.shutdown()
             server.server_close()
             thread.join()
-            gateway.shutdown()
-            gateway.server_close()
-            gateway_thread.join()
+            bridge.shutdown()
+            bridge.server_close()
+            bridge_thread.join()
 
     def test_operation_validation_rejects_extra_fields_and_path_traversal(self) -> None:
         with self.assertRaises(broker.ApprovalError):
@@ -207,7 +207,7 @@ class ApprovalBoundaryTest(ApprovalTestCase):
             (self.approvals.root / identifier).mkdir()
             with mock.patch.object(self.approvals, "_installed_commit", return_value=self.old_sha), mock.patch.object(self.approvals, "_fetch", side_effect=effects):
                 with self.assertRaises(broker.ApprovalError) as raised:
-                    self.approvals._snapshot(identifier, {"kind": "gateway", "commit": self.new_sha})
+                    self.approvals._snapshot(identifier, {"kind": "bridge", "commit": self.new_sha})
             self.assertEqual(str(raised.exception), f"Fetching {stage} commit {sha}: fixed failure")
 
     def test_infrastructure_allows_installing_absent_modules_and_rejects_toctou_appearance(self) -> None:

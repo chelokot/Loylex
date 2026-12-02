@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { AgentCompletion, TelegramMessage } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
 
@@ -14,7 +14,7 @@ function botMessage(id: number): TelegramMessage {
   };
 }
 
-function config(): GatewayConfig {
+function config(): BridgeConfig {
   return {
     botToken: "unused",
     bridgeToken: "unused",
@@ -44,7 +44,7 @@ test("records usage from a worker", async () => {
       return true;
     },
   } as unknown as LoylexDatabase;
-  const server = new GatewayServer(config(), database, {} as TelegramClient);
+  const server = new BridgeServer(config(), database, {} as TelegramClient);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const usage: AgentTokenUsage = {
     inputTokens: 100,
@@ -81,7 +81,7 @@ test("rejects malformed usage payloads", async () => {
       return true;
     },
   } as unknown as LoylexDatabase;
-  const server = new GatewayServer(config(), database, {} as TelegramClient);
+  const server = new BridgeServer(config(), database, {} as TelegramClient);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -106,7 +106,7 @@ test("returns the usage report with an optional chat filter", async () => {
       return report;
     },
   } as unknown as LoylexDatabase;
-  const server = new GatewayServer(config(), database, {} as TelegramClient);
+  const server = new BridgeServer(config(), database, {} as TelegramClient);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const response = await route.call(
@@ -140,7 +140,7 @@ test("steer delivery acknowledgements validate input and preserve Telegram topic
       sent.push(args);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const send = (body: unknown, worker = "worker-one") =>
     route.call(
@@ -187,7 +187,7 @@ test("disabled progress retains internal status but sends only the final answer"
         throw new Error("unexpected draft");
       },
     } as unknown as TelegramClient;
-    const server = new GatewayServer(config(), database, telegram, () => false);
+    const server = new BridgeServer(config(), database, telegram, () => false);
     const methods = server as unknown as {
       event: (id: number, event: { kind: "commentary"; text: string }) => Promise<void>;
       complete: (id: number, completion: AgentCompletion) => Promise<void>;

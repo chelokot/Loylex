@@ -17,10 +17,10 @@ import {
   type ProviderRunner,
 } from "../src/agent/provider-runner.ts";
 import { readThreadState, writeThreadState } from "../src/agent/thread-state.ts";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { AgentJob, AgentJobFallbackContext } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
 import { testAgentConfig } from "./fixtures/agent-config.ts";
@@ -473,7 +473,7 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
   });
 });
 
-test("gateway serves job fallback context only to the owning worker", async () => {
+test("bridge serves job fallback context only to the owning worker", async () => {
   const payload: AgentJobFallbackContext = {
     contextMode: "full",
     context: "recent chat",
@@ -484,7 +484,7 @@ test("gateway serves job fallback context only to the owning worker", async () =
     fallbackContext: (jobId: number, limit: number, worker?: string) =>
       jobId === 7 && limit === 10 && worker === "worker-one" ? payload : null,
   } as unknown as LoylexDatabase;
-  const gatewayConfig: GatewayConfig = {
+  const bridgeConfig: BridgeConfig = {
     botToken: "unused",
     bridgeToken: "unused",
     databasePath: ":memory:",
@@ -493,7 +493,7 @@ test("gateway serves job fallback context only to the owning worker", async () =
     pollTimeoutSeconds: 1,
     contextMessages: 10,
   };
-  const server = new GatewayServer(gatewayConfig, database, {} as TelegramClient);
+  const server = new BridgeServer(bridgeConfig, database, {} as TelegramClient);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
 
   const denied = await route.call(

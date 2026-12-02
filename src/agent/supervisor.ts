@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 type SupervisorOperation = "restart" | "deploy";
-type SupervisorScope = "agent" | "gateway" | "all";
+type SupervisorScope = "agent" | "bridge" | "all";
 
 function loadToken(): string {
   const path = process.env.LOYLEX_SUPERVISOR_TOKEN_FILE;

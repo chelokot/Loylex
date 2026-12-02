@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readQuery } from "../src/gateway/read-query.ts";
+import { readQuery } from "../src/bridge/read-query.ts";
 import type { JsonObject, TelegramMessage, TelegramUpdate } from "../src/shared/types.ts";
 
 import {

@@ -340,7 +340,7 @@ def t3_json(origin: str, path: str, payload: dict | None = None, form: bool = Fa
 
 
 # Crypto executes fixed code in a disposable, networkless copy of the already
-# installed Bun gateway image. No account token or host secret is passed to it.
+# installed Bun bridge image. No account token or host secret is passed to it.
 T3_CRYPTO_SCRIPT = r'''
 const input = JSON.parse(await Bun.stdin.text());
 const enc = new TextEncoder();
@@ -358,7 +358,7 @@ if (input.operation === 'key') {
 
 def t3_crypto(payload: dict) -> Any:
     import re
-    image = command(['podman', 'inspect', '--format', '{{.Image}}', 'loylex-gateway']).decode().strip()
+    image = command(['podman', 'inspect', '--format', '{{.Image}}', 'loylex-bridge']).decode().strip()
     if not re.fullmatch(r'(?:sha256:)?[a-f0-9]{64}', image):
         raise ApprovalError('Invalid installed Bun image identity')
     return json.loads(command([

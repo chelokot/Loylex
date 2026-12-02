@@ -20,7 +20,7 @@ native Telegram Rich Messages.
 Telegram Bot API 10.2
         |
         v
-gateway container                 agent blue / agent green
+bridge container                 agent blue / agent green
 - only holder of bot token        - one active worker generation
 - raw update archive              - old generation drains its jobs
 - SQLite WAL + FTS5               - Fedora 44 workbench
@@ -32,7 +32,7 @@ gateway container                 agent blue / agent green
                           |
                           v
                  PM3 + Podman Compose
-                 - gateway project
+                 - bridge project
                  - one enabled worker project
                  - inactive blue/green project
                            |
@@ -49,7 +49,7 @@ Telegram operations. The agent can natively forward one archived message with
 Telegram token. For other Bot API methods, use
 `loylex telegram METHOD [PARAMS_JSON] [--file FIELD PATH ...]`; parameters are passed as JSON and optional local files are
 sent as multipart fields, so new Bot API methods do not require a new Loylex wrapper. The agent has no host Podman
-socket, host PID namespace, host devices, privileged mode, or host mounts. The gateway image
+socket, host PID namespace, host devices, privileged mode, or host mounts. The bridge image
 is pinned by digest, and `main` requires review, so an agent-authored branch cannot replace
 the component holding the secret.
 
@@ -59,12 +59,12 @@ copy and refuses to process jobs on any mismatch or when required security claus
 Worker root filesystems are read-only; `/tmp`, the persistent home, memory, and workspace are the
 only writable areas.
 
-PM3 runs the host's rootless Podman Compose projects as a user service. The gateway and both
+PM3 runs the host's rootless Podman Compose projects as a user service. The bridge and both
 worker slots have separate PM3 registrations, while only one worker registration is enabled
 at a time. An authenticated host-local supervisor lets the agent restart or deploy only the
-Loylex agent and gateway. It validates workspace changes, pins pulled images by digest,
+Loylex agent and bridge. It validates workspace changes, pins pulled images by digest,
 verifies container health, and performs a blue-green agent rollover: the new slot starts and
-registers with the gateway first, new jobs go to its generation, and the old slot drains its
+registers with the bridge first, new jobs go to its generation, and the old slot drains its
 own jobs before it is stopped. If the drain cannot finish, the new generation remains live
 and the operation reports the timeout. The agent never receives a Podman socket, systemd bus,
 general host shell, or host reboot capability.
@@ -84,7 +84,7 @@ Four named volumes survive image replacement:
 | `loylex-workspace` | Loylex repo and all agent projects/experiments |
 
 The repository contains public skills and personality/instructions. Private memory is never
-mounted into the gateway and is never committed. Daily compressed volume backups (caches, toolchains, build output and scratch clones are left out of the agent-home and workspace volumes) are kept
+mounted into the bridge and is never committed. Daily compressed volume backups (caches, toolchains, build output and scratch clones are left out of the agent-home and workspace volumes) are kept
 for 3 days. Each run also writes a sizes-only manifest to `~/backups/loylex-manifests` (kept 30
 days); the agents mount that directory read-only at `/backup-manifests`, and the archives never
 leave the host.
@@ -97,7 +97,7 @@ and the workspace.
 
 ## Usage analytics
 
-Each Codex turn reports its exact token usage back to the gateway. The durable job record keeps
+Each Codex turn reports its exact token usage back to the bridge. The durable job record keeps
 input, cached input, cache-write input, output, reasoning output, and total tokens together with
 the Telegram user, chat, forum topic, and Codex thread. The authenticated agent CLI exposes a
 JSON report suitable for charts:
@@ -125,7 +125,7 @@ loylex query \
   100
 ```
 
-The gateway executes one parameterized `SELECT`, `VALUES`, read-only `WITH`, or read-only
+The bridge executes one parameterized `SELECT`, `VALUES`, read-only `WITH`, or read-only
 `EXPLAIN` statement in a separate process on a read-only SQLite connection, so a slow query never
 blocks Telegram polling or the bridge. Mutations, transactions, `PRAGMA`, `ATTACH`, and multiple
 statements are rejected. The JSON response contains `columns`, `rows`, and `truncated`; results
@@ -138,10 +138,10 @@ remains useful for quick FTS relevance searches, but it is not a chronological o
 ```bash
 loylex system status
 loylex system restart agent
-loylex system restart gateway
+loylex system restart bridge
 loylex system restart all
 loylex system deploy agent
-loylex system deploy gateway
+loylex system deploy bridge
 loylex system deploy all
 ```
 
@@ -209,7 +209,7 @@ ordinary unthreaded messages.
 Rich API errors are surfaced instead of silently sending the same document as unformatted text.
 Private-chat responses are sent as ordinary messages without reply markers; group responses keep
 the reply to the triggering message.
-When the operator reacts with 👎 to a completed Loylex answer, the gateway saves the answer,
+When the operator reacts with 👎 to a completed Loylex answer, the bridge saves the answer,
 queues one idempotent recovery job, and resumes the original Codex thread. The recovery prompt
 requires a substantive postmortem, a durable fix where appropriate, verification, and a complete
 rerun of the original task. The corrected response is sent as a new reply; a dislike on that
@@ -243,13 +243,13 @@ Bots cannot request arbitrary old group history from the Bot API. Export the cha
 machine-readable JSON from Telegram Desktop and import it:
 
 ```bash
-podman cp result.json loylex-gateway:/tmp/result.json
-podman exec loylex-gateway \
-  bun /app/src/gateway/import.ts /tmp/result.json --chat-id -1001234567890
+podman cp result.json loylex-bridge:/tmp/result.json
+podman exec loylex-bridge \
+  bun /app/src/bridge/import.ts /tmp/result.json --chat-id -1001234567890
 ```
 
 When the JSON is available in the agent workspace, the authenticated agent CLI can import it
-without direct access to the gateway volume:
+without direct access to the bridge volume:
 
 ```bash
 loylex import result.json -1001234567890
@@ -267,7 +267,7 @@ and service events.
 ```bash
 bun install
 bun run check
-podman build -f containers/gateway.Containerfile -t loylex-gateway .
+podman build -f containers/bridge.Containerfile -t loylex-bridge .
 podman build -f containers/agent.Containerfile -t loylex-agent .
 ```
 
@@ -276,9 +276,9 @@ hand-written files over 5000 tokens (bytes / 4) and explains how to split them; 
 generated code are excluded with `linguist-generated` in `.gitattributes`.
 
 Reviewed main-branch pushes test the TypeScript runtime and publish
-`ghcr.io/chelokot/loylex-gateway:main` and
-`ghcr.io/chelokot/loylex-agent:main`. The deployed gateway and initial agent references are
-immutable references; agent rollouts resolve `:main` to a digest, while gateway updates require
+`ghcr.io/chelokot/loylex-bridge:main` and
+`ghcr.io/chelokot/loylex-agent:main`. The deployed bridge and initial agent references are
+immutable references; agent rollouts resolve `:main` to a digest, while bridge updates require
 operator approval and a host build from the reviewed commit and base-image digest.
 PM3 is pinned to the reviewed `3.2.3-1` release
 in [`deploy/host/versions.env`](deploy/host/versions.env), with a verified upstream checksum for
@@ -318,7 +318,7 @@ The agent still needs:
 2. `$CODEX_HOME/auth.json` created with `codex login --device-auth` or copied
    through a trusted channel, a Claude Code login (`claude auth login`), and an Antigravity CLI
    login (`agy`, or `GEMINI_API_KEY`) in its home volume;
-3. the PM3 projects registered by the installer: `loylex-gateway`,
+3. the PM3 projects registered by the installer: `loylex-bridge`,
    `loylex-worker-blue`, and `loylex-worker-green`. Only the active worker project is enabled;
    the supervisor uses the inactive one for the next rollover.
 
@@ -338,7 +338,7 @@ Execution is single-use; approval messages cannot be edited or deleted through a
 
 Bootstrap needs loylex-github-token as a Podman secret owned by loylex. The host supervisor
 reads it; the agent and reviewer never receive it. The installer creates a separate
-loylex-gateway-supervisor-token, mounted only in the gateway. TLDR uses a disposable container
+loylex-bridge-supervisor-token, mounted only in the bridge. TLDR uses a disposable container
 with the agent's Codex authorization, no other secrets, tools or persistent workspace.
 A failed review does not prevent manual approval of the full package.
 

@@ -182,13 +182,13 @@ export async function saveExport(path: string, data: Uint8Array): Promise<void> 
   }
 }
 
-export type T3GatewayRequest = <T = unknown>(
+export type T3BridgeRequest = <T = unknown>(
   path: string,
   init?: RequestInit,
   retry?: boolean,
 ) => Promise<T>;
 
-export async function runT3(arguments_: string[], requestJson: T3GatewayRequest): Promise<void> {
+export async function runT3(arguments_: string[], requestJson: T3BridgeRequest): Promise<void> {
   const [action, identifier, output, expectedPath] = arguments_;
   if (action === "help" || !action) {
     console.log(t3Usage);

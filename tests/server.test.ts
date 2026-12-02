@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { AgentCompletion, TelegramMessage } from "../src/shared/types.ts";
 
 function botMessage(id: number): TelegramMessage {
@@ -13,7 +13,7 @@ function botMessage(id: number): TelegramMessage {
   };
 }
 
-function config(): GatewayConfig {
+function config(): BridgeConfig {
   return {
     botToken: "unused",
     bridgeToken: "unused",
@@ -59,7 +59,7 @@ test("starts progress as a persistent rich details message", async () => {
     },
   } as unknown as TelegramClient;
 
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const event = (
     server as unknown as {
       event: (jobId: number, event: { kind: "commentary"; text: string }) => Promise<void>;
@@ -97,7 +97,7 @@ test("uses the reported status when it is the only live progress", async () => {
       return botMessage(11);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const event = (
     server as unknown as {
       event: (jobId: number, event: { kind: "status"; text: string }) => Promise<void>;
@@ -129,7 +129,7 @@ test("keeps repeated tool calls distinct in the job status", async () => {
   const telegram = {
     sendRich: async () => botMessage(11),
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const event = (
     server as unknown as {
       event: (
@@ -169,7 +169,7 @@ test("replaces a progress message that no longer exists", async () => {
       return botMessage(12);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const event = (
     server as unknown as {
       event: (jobId: number, event: { kind: "commentary"; text: string }) => Promise<void>;
@@ -225,7 +225,7 @@ test("sends a new final reply and removes the temporary progress message", async
     },
   } as unknown as TelegramClient;
 
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const complete = (
     server as unknown as {
       complete: (jobId: number, completion: AgentCompletion) => Promise<void>;
@@ -280,7 +280,7 @@ test("omits the Loylebucks footer when the user mode is disabled", async () => {
     },
   } as unknown as TelegramClient;
   const seenUserIds: Array<number | null> = [];
-  const server = new GatewayServer(config(), database, telegram, (userId) => {
+  const server = new BridgeServer(config(), database, telegram, (userId) => {
     seenUserIds.push(userId);
     return userId !== 7;
   });
@@ -319,7 +319,7 @@ test("finishes a completion retry after its final status was already recorded", 
     sendRich: async () => botMessage(12),
     deleteMessage: async () => true,
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const complete = (
     server as unknown as {
       complete: (jobId: number, completion: AgentCompletion, workerId?: string) => Promise<void>;
@@ -387,7 +387,7 @@ test("uses ephemeral rich drafts in private chats", async () => {
     },
   } as unknown as TelegramClient;
 
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const event = (
     server as unknown as {
       event: (jobId: number, event: { kind: "commentary"; text: string }) => Promise<void>;
@@ -454,7 +454,7 @@ test("keeps progress when replacing a temporary message with a failure", async (
     },
   } as unknown as TelegramClient;
 
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const fail = (
     server as unknown as {
       fail: (jobId: number, error: string, workerId?: string) => Promise<void>;

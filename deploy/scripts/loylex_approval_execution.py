@@ -103,7 +103,7 @@ class ApprovalExecution:
                         "body": body,
                     }
                 )
-            elif kind in {"gateway", "infrastructure"}:
+            elif kind in {"bridge", "infrastructure"}:
                 if self._installed_commit(kind) != operation["oldCommit"]:
                     raise ApprovalError("Installed infrastructure changed; submit a new request")
                 result = self._deploy(directory, operation)
@@ -253,8 +253,8 @@ class ApprovalExecution:
                 "restart": "scheduled",
                 "files": operation["files"],
             }
-        image = f"ghcr.io/chelokot/loylex-gateway:approved-{commit}"
-        recipe = directory / "gateway.Containerfile"
+        image = f"ghcr.io/chelokot/loylex-bridge:approved-{commit}"
+        recipe = directory / "bridge.Containerfile"
         recipe.write_text(operation["buildRecipe"])
         command(
             [
@@ -282,9 +282,9 @@ class ApprovalExecution:
             .strip()
         )
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
-            raise ApprovalError("Invalid built gateway image digest")
-        image = f"ghcr.io/chelokot/loylex-gateway@{digest}"
-        self.supervisor.deploy_gateway(image, operation["oldCommit"])
+            raise ApprovalError("Invalid built bridge image digest")
+        image = f"ghcr.io/chelokot/loylex-bridge@{digest}"
+        self.supervisor.deploy_bridge(image, operation["oldCommit"])
         return {"commit": commit, "image": image}
 
 

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GatewayClient } from "../src/agent/gateway.ts";
+import { BridgeClient } from "../src/agent/bridge.ts";
 
 const originalFetch = globalThis.fetch;
 const temporaryDirectories: string[] = [];
@@ -15,20 +15,20 @@ afterEach(async () => {
 });
 
 test("uploads a generated file without forcing a JSON content type", async () => {
-  const root = await mkdtemp(join(tmpdir(), "loylex-agent-gateway-"));
+  const root = await mkdtemp(join(tmpdir(), "loylex-agent-bridge-"));
   temporaryDirectories.push(root);
   const path = join(root, "result.png");
   await writeFile(path, "image");
   let requestBody: FormData | undefined;
   let requestHeaders: Headers | undefined;
   globalThis.fetch = (async (input, init) => {
-    expect(String(input)).toBe("http://gateway/v1/telegram/upload");
+    expect(String(input)).toBe("http://bridge/v1/telegram/upload");
     requestBody = init?.body as FormData;
     requestHeaders = new Headers(init?.headers);
     return Response.json({ chatId: -10042, messageId: 23 });
   }) as typeof fetch;
 
-  const client = new GatewayClient("http://gateway", "bridge-token");
+  const client = new BridgeClient("http://bridge", "bridge-token");
   await expect(
     client.uploadFile(-10042, path, { caption: "Результат", replyTo: 17, threadId: 12 }),
   ).resolves.toEqual({ chatId: -10042, messageId: 23 });
@@ -43,18 +43,18 @@ test("uploads a generated file without forcing a JSON content type", async () =>
 });
 
 test("uploads a generated MP4 through the animation endpoint", async () => {
-  const root = await mkdtemp(join(tmpdir(), "loylex-agent-gateway-"));
+  const root = await mkdtemp(join(tmpdir(), "loylex-agent-bridge-"));
   temporaryDirectories.push(root);
   const path = join(root, "reaction.mp4");
   await writeFile(path, "video");
   let requestBody: FormData | undefined;
   globalThis.fetch = (async (input, init) => {
-    expect(String(input)).toBe("http://gateway/v1/telegram/upload-animation");
+    expect(String(input)).toBe("http://bridge/v1/telegram/upload-animation");
     requestBody = init?.body as FormData;
     return Response.json({ chatId: -10042, messageId: 24 });
   }) as typeof fetch;
 
-  const client = new GatewayClient("http://gateway", "bridge-token");
+  const client = new BridgeClient("http://bridge", "bridge-token");
   await expect(client.uploadAnimationFile(-10042, path, { caption: "Реакция" })).resolves.toEqual({
     chatId: -10042,
     messageId: 24,
@@ -72,7 +72,7 @@ test("steering requests use the same worker identity as registration", async () 
     calls.push({ path, worker: new Headers(init?.headers).get("x-loylex-worker-id") });
     return Response.json(path.endsWith("/steers") ? [] : { recorded: true });
   }) as typeof fetch;
-  const client = new GatewayClient("http://gateway", "bridge-token");
+  const client = new BridgeClient("http://bridge", "bridge-token");
   await client.registerWorker();
   await client.pendingSteers(123);
   await client.finishSteer(123, 456, true);

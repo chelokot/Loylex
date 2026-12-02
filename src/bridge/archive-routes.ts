@@ -1,5 +1,5 @@
 import type { TelegramMessage } from "../shared/types.ts";
-import type { GatewayConfig } from "./config.ts";
+import type { BridgeConfig } from "./config.ts";
 import type { LoylexDatabase } from "./database.ts";
 import { body, json } from "./http-json.ts";
 import {
@@ -35,7 +35,7 @@ export async function archiveRoute(
   request: Request,
   url: URL,
   database: LoylexDatabase,
-  config: GatewayConfig,
+  config: BridgeConfig,
 ): Promise<Response | null> {
   if (request.method === "GET" && url.pathname === "/v1/archive/search") {
     const query = url.searchParams.get("q")?.trim();

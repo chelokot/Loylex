@@ -1,9 +1,9 @@
 name: loylex
 
 x-pm3:
-  loylex-gateway:
+  loylex-bridge:
     required_services:
-      - gateway
+      - bridge
   loylex-worker-blue:
     required_services:
       - agent-blue
@@ -12,26 +12,26 @@ x-pm3:
       - agent-green
 
 services:
-  gateway:
+  bridge:
     profiles:
-      - gateway
-    image: ghcr.io/chelokot/loylex-gateway@sha256:88d834274bd4e88d5c243d11b10917249009491f30ecab3033029c6d016c780c
-    container_name: loylex-gateway
+      - bridge
+    image: ghcr.io/chelokot/loylex-bridge@sha256:88d834274bd4e88d5c243d11b10917249009491f30ecab3033029c6d016c780c
+    container_name: loylex-bridge
     networks:
       - loylex
     volumes:
-      - gateway-data:/data:Z,U
+      - bridge-data:/data:Z,U
     secrets:
       - loylex-telegram-token
       - loylex-bridge-token
-      - loylex-gateway-supervisor-token
-      - loylex-gateway-supervisor-ca
+      - loylex-bridge-supervisor-token
+      - loylex-bridge-supervisor-ca
     environment:
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/loylex-telegram-token
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
       LOYLEX_DATABASE_PATH: /data/loylex.sqlite
-      LOYLEX_GATEWAY_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-gateway-supervisor-token
-      LOYLEX_GATEWAY_SUPERVISOR_CA_FILE: /run/secrets/loylex-gateway-supervisor-ca
+      LOYLEX_BRIDGE_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-bridge-supervisor-token
+      LOYLEX_BRIDGE_SUPERVISOR_CA_FILE: /run/secrets/loylex-bridge-supervisor-ca
       LOYLEX_CONTEXT_MESSAGES: "80"
     read_only: true
     security_opt:
@@ -49,7 +49,7 @@ services:
       test:
         - CMD
         - bun
-        - /app/src/gateway/health.ts
+        - /app/src/bridge/health.ts
       interval: 30s
       timeout: 5s
       retries: 3
@@ -82,7 +82,7 @@ services:
       - /var/log/cloudflare-warp:rw,nodev,nosuid,noexec,size=32m
     environment:
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
-      LOYLEX_BRIDGE_URL: http://loylex-gateway:8787
+      LOYLEX_BRIDGE_URL: http://loylex-bridge:8787
       LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
       LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
@@ -139,7 +139,7 @@ services:
       - /var/log/cloudflare-warp:rw,nodev,nosuid,noexec,size=32m
     environment:
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
-      LOYLEX_BRIDGE_URL: http://loylex-gateway:8787
+      LOYLEX_BRIDGE_URL: http://loylex-bridge:8787
       LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
       LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
@@ -170,7 +170,7 @@ services:
       start_period: 300s
 
 volumes:
-  gateway-data:
+  bridge-data:
     name: loylex-gateway-data
     external: true
   agent-home:
@@ -201,9 +201,9 @@ secrets:
     external: true
   loylex-supervisor-token:
     external: true
-  loylex-gateway-supervisor-token:
+  loylex-bridge-supervisor-token:
     external: true
-  loylex-gateway-supervisor-ca:
+  loylex-bridge-supervisor-ca:
     external: true
   loylex-openai-api-key:
     external: true

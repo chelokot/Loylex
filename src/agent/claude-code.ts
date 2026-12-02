@@ -162,7 +162,7 @@ export async function runClaudeCode(
         ...(config.claudeProxy
           ? {
               HTTPS_PROXY: config.claudeProxy,
-              NO_PROXY: "localhost,127.0.0.1,loylex-gateway,host.containers.internal",
+              NO_PROXY: "localhost,127.0.0.1,loylex-bridge,host.containers.internal",
             }
           : {}),
       },

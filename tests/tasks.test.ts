@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { JobSummary } from "../src/gateway/database.ts";
-import { formatTasksDocument } from "../src/gateway/tasks.ts";
+import type { JobSummary } from "../src/bridge/database.ts";
+import { formatTasksDocument } from "../src/bridge/tasks.ts";
 
 function task(overrides: Partial<JobSummary> = {}): JobSummary {
   return {

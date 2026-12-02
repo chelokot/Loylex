@@ -18,7 +18,7 @@ ZERO_SHA = "0" * 40
 # Contribution snapshots keep this much history below each tip for merge-base and log ranges.
 # Measured on telegramdesktop/tdesktop: about 38 MB, far below the 128 MiB per-file git limit.
 CONTRIBUTION_HISTORY_DEPTH = 1000
-GATEWAY_BASE_IMAGE = "docker.io/oven/bun:1.4.0-debian"
+BRIDGE_BASE_IMAGE = "docker.io/oven/bun:1.4.0-debian"
 INFRASTRUCTURE_FILES = (
     "loylex-supervisor",
     "loylex_approval_execution.py",
@@ -230,7 +230,7 @@ class ApprovalPackages:
             self._fetch(directory, repository, operation["baseSha"], CONTRIBUTION_HISTORY_DEPTH)
             self._fetch(directory, operation["headRepository"], operation["headSha"], CONTRIBUTION_HISTORY_DEPTH)
             base, head = operation["baseSha"], operation["headSha"]
-        elif kind in {"gateway", "infrastructure"}:
+        elif kind in {"bridge", "infrastructure"}:
             head = operation["commit"]
             base = self._installed_commit(kind)
             operation["oldCommit"] = base
@@ -239,17 +239,17 @@ class ApprovalPackages:
                     self._fetch(directory, repository, commit)
                 except ApprovalError as error:
                     raise ApprovalError(f"Fetching {stage} commit {commit}: {error}") from error
-            if kind == "gateway":
+            if kind == "bridge":
                 recipe = self._git(
-                    directory, "show", f"{head}:containers/gateway.Containerfile"
+                    directory, "show", f"{head}:containers/bridge.Containerfile"
                 ).decode()
                 match = re.match(r"FROM ([a-zA-Z0-9./:@_-]+)\n", recipe)
                 if match is None or len(re.findall(r"^FROM ", recipe, re.MULTILINE)) != 1:
-                    raise ApprovalError("Gateway requires a single explicit base image")
-                base_image = (self.root / "gateway-base-image").read_text().strip()
-                if match[1] not in {GATEWAY_BASE_IMAGE, base_image}:
+                    raise ApprovalError("Bridge requires a single explicit base image")
+                base_image = (self.root / "bridge-base-image").read_text().strip()
+                if match[1] not in {BRIDGE_BASE_IMAGE, base_image}:
                     raise ApprovalError(
-                        "Changing the gateway base image requires trusted host maintenance"
+                        "Changing the bridge base image requires trusted host maintenance"
                     )
                 operation["buildRecipe"] = recipe.replace(match[0], f"FROM {base_image}\n", 1)
             else:
@@ -342,12 +342,12 @@ class ApprovalPackages:
                     "inspect",
                     "--format",
                     '{{ index .Config.Labels "org.opencontainers.image.revision" }}',
-                    "loylex-gateway",
+                    "loylex-bridge",
                 ]
             )
             .decode()
             .strip()
         )
         if not SHA_PATTERN.fullmatch(output):
-            raise ApprovalError("Installed gateway has no full source revision")
+            raise ApprovalError("Installed bridge has no full source revision")
         return output

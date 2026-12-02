@@ -22,7 +22,7 @@ const generatedImageMimeTypes: Record<string, string> = {
 };
 const maximumTelegramUploadBytes = 50 * 1024 * 1024;
 
-export class GatewayClient {
+export class BridgeClient {
   private readonly workerId = randomUUID();
 
   constructor(
@@ -51,7 +51,7 @@ export class GatewayClient {
   private async request<T>(path: string, init: RequestInit = {}, timeoutMs = 65_000): Promise<T> {
     const response = await this.fetchResponse(path, init, timeoutMs);
     if (!response.ok) {
-      throw new Error(`Gateway ${response.status}: ${await response.text()}`);
+      throw new Error(`Bridge ${response.status}: ${await response.text()}`);
     }
     return (await response.json()) as T;
   }
@@ -84,7 +84,7 @@ export class GatewayClient {
       headers: { "x-loylex-worker-id": this.workerId },
     });
     if (!response.ok) {
-      throw new Error(`Gateway ${response.status}: ${await response.text()}`);
+      throw new Error(`Bridge ${response.status}: ${await response.text()}`);
     }
     return {
       job: (await response.json()) as AgentJob | null,
@@ -135,7 +135,7 @@ export class GatewayClient {
         },
       );
       if (!response.ok) {
-        throw new Error(`Gateway ${response.status}: ${await response.text()}`);
+        throw new Error(`Bridge ${response.status}: ${await response.text()}`);
       }
       const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "", 10);
       if (

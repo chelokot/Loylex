@@ -21,7 +21,7 @@ from loylex_tailnet_policy import TAILNET_NAME_PATTERN, validate_tailnet
 # Tailnet publishing: approved static sites are served on this host's tailnet name under /<name>/.
 # Only `tailscale serve` routes for /<name> are changed; funnel, reset, and other paths are never touched.
 TAILSCALE = "/usr/bin/tailscale"
-TAILNET_PORT = 8792  # 8787 gateway, 8790 supervisor, 8791 gateway approvals listener, 8192 and 10000 are taken.
+TAILNET_PORT = 8792  # 8787 bridge, 8790 supervisor, 8791 bridge approvals listener, 8192 and 10000 are taken.
 # Loopback only. tailscale serve proxies to it, and it serves nothing except tailnet site directories.
 TAILNET_ORIGIN = f"http://127.0.0.1:{TAILNET_PORT}"
 TAILNET_TYPES = {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { queueOwnReplySteer } from "../src/gateway/steering.ts";
+import { queueOwnReplySteer } from "../src/bridge/steering.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
 

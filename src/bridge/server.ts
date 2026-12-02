@@ -4,7 +4,7 @@ import type { AgentCompletion, AgentEvent } from "../shared/types.ts";
 import { isAgentTokenUsage } from "../shared/usage.ts";
 import { type ApprovalClient, ApprovalDeniedError } from "./approvals.ts";
 import { archiveRoute } from "./archive-routes.ts";
-import type { GatewayConfig } from "./config.ts";
+import type { BridgeConfig } from "./config.ts";
 import type { LoylexDatabase } from "./database.ts";
 import { eventStatusLine } from "./event-status.ts";
 import { body, json } from "./http-json.ts";
@@ -28,13 +28,13 @@ function workerId(request: Request): string | undefined {
   return value || undefined;
 }
 
-export class GatewayServer {
+export class BridgeServer {
   readonly #lastStreamEdit = new Map<number, number>();
   readonly #lastStreamDocument = new Map<number, string>();
   #server: Server<undefined> | null = null;
 
   constructor(
-    private readonly config: GatewayConfig,
+    private readonly config: BridgeConfig,
     private readonly database: LoylexDatabase,
     private readonly telegram: TelegramClient,
     private readonly isLeylobucksEnabled: (userId: number | null) => boolean = () => true,

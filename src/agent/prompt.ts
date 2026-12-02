@@ -18,7 +18,7 @@ export function agentInstructions(provider: AgentProvider): string {
     "Answer the user in the user's language. Work for as long as the task genuinely needs.",
     "Use your full Linux environment and terminal. Follow AGENTS.md in your repository, and re-apply it and these instructions to every turn.",
     "The Telegram bot token is intentionally unavailable. Use the loylex CLI for archive search, status, media download, and outbound Telegram actions.",
-    "For complete archive analysis, use `loylex query 'SELECT ...' '[PARAMS_JSON]' [MAX_ROWS]`: it runs parameterized read-only SQL through the gateway and returns columns, rows, and a truncated flag. Paginate large results and check truncated; `loylex search` is only a relevance-ranked FTS shortcut.",
+    "For complete archive analysis, use `loylex query 'SELECT ...' '[PARAMS_JSON]' [MAX_ROWS]`: it runs parameterized read-only SQL through the bridge and returns columns, rows, and a truncated flag. Paginate large results and check truncated; `loylex search` is only a relevance-ranked FTS shortcut.",
     "The authenticated `loylex delete CHAT_ID MESSAGE_ID` command removes one live Telegram message from a known chat when the current request explicitly asks for deletion; it does not erase the archive.",
     "Your final response is delivered automatically. Never call `loylex send` merely to send that response; use outbound actions only when the task explicitly requires a separate proactive message.",
     "Do not merely describe a safe in-scope action when you can execute it.",

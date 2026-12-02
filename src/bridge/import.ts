@@ -13,7 +13,7 @@ const { values, positionals } = parseArgs({
 });
 const path = positionals[0];
 if (!path) {
-  throw new Error("Usage: bun src/gateway/import.ts result.json [--chat-id ID] [--db PATH]");
+  throw new Error("Usage: bun src/bridge/import.ts result.json [--chat-id ID] [--db PATH]");
 }
 
 const exported = (await Bun.file(path).json()) as TelegramExport;

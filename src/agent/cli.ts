@@ -4,7 +4,7 @@ import {
   defaultReadQueryRows,
   isReadQueryParameters,
   maxReadQueryRows,
-} from "../gateway/read-query.ts";
+} from "../bridge/read-query.ts";
 import {
   isJsonObject,
   isTelegramApiFieldName,
@@ -33,7 +33,7 @@ async function requestOnce(path: string, init: RequestInit = {}): Promise<Respon
     },
   });
   if (!response.ok) {
-    throw new Error(`Gateway ${response.status}: ${await response.text()}`);
+    throw new Error(`Bridge ${response.status}: ${await response.text()}`);
   }
   return response;
 }
@@ -104,11 +104,11 @@ async function run(): Promise<void> {
     }
     if (operation !== "restart" && operation !== "deploy") {
       throw new Error(
-        "Usage: loylex system <status|restart|deploy> [agent|gateway|all] [DELAY_SECONDS]",
+        "Usage: loylex system <status|restart|deploy> [agent|bridge|all] [DELAY_SECONDS]",
       );
     }
-    if (scope !== "agent" && scope !== "gateway" && scope !== "all") {
-      throw new Error("System scope must be agent, gateway, or all");
+    if (scope !== "agent" && scope !== "bridge" && scope !== "all") {
+      throw new Error("System scope must be agent, bridge, or all");
     }
     const delaySeconds = Number.parseInt(delay, 10);
     if (!Number.isInteger(delaySeconds)) {

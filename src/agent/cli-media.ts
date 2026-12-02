@@ -2,7 +2,7 @@ import { rename, rm } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { prepareAnimationFile } from "./animation.ts";
 import { retryTransient } from "./retry.ts";
-import type { T3GatewayRequest } from "./t3.ts";
+import type { T3BridgeRequest } from "./t3.ts";
 
 type MediaRequest = (path: string, init?: RequestInit, retry?: boolean) => Promise<Response>;
 
@@ -25,7 +25,7 @@ async function uploadLocalFile(
   path: string,
   caption: string[],
   endpoint: string,
-  requestJson: T3GatewayRequest,
+  requestJson: T3BridgeRequest,
 ): Promise<unknown> {
   const prepared = await prepareAnimationFile(path);
   try {
@@ -45,7 +45,7 @@ export async function runMediaCommand(
   command: string | undefined,
   arguments_: string[],
   request: MediaRequest,
-  requestJson: T3GatewayRequest,
+  requestJson: T3BridgeRequest,
 ): Promise<boolean> {
   if (command === "media") {
     const [fileId, output] = arguments_;

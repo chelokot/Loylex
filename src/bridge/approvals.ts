@@ -11,10 +11,10 @@ export class ApprovalClient {
   ) {}
 
   static fromEnvironment(): ApprovalClient {
-    const path = process.env.LOYLEX_GATEWAY_SUPERVISOR_TOKEN_FILE;
-    if (!path) throw new Error("LOYLEX_GATEWAY_SUPERVISOR_TOKEN_FILE is required");
-    const certificatePath = process.env.LOYLEX_GATEWAY_SUPERVISOR_CA_FILE;
-    if (!certificatePath) throw new Error("LOYLEX_GATEWAY_SUPERVISOR_CA_FILE is required");
+    const path = process.env.LOYLEX_BRIDGE_SUPERVISOR_TOKEN_FILE;
+    if (!path) throw new Error("LOYLEX_BRIDGE_SUPERVISOR_TOKEN_FILE is required");
+    const certificatePath = process.env.LOYLEX_BRIDGE_SUPERVISOR_CA_FILE;
+    if (!certificatePath) throw new Error("LOYLEX_BRIDGE_SUPERVISOR_CA_FILE is required");
     return new ApprovalClient(
       readFileSync(path, "utf8").trim(),
       "https://host.containers.internal:8791",

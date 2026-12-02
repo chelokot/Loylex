@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import type { GatewayConfig } from "../src/gateway/config.ts";
-import type { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import type { BridgeConfig } from "../src/bridge/config.ts";
+import type { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 function botMessage(id: number): TelegramMessage {
@@ -13,7 +13,7 @@ function botMessage(id: number): TelegramMessage {
   };
 }
 
-function config(): GatewayConfig {
+function config(): BridgeConfig {
   return {
     botToken: "unused",
     bridgeToken: "unused",
@@ -41,7 +41,7 @@ test("uploads an album to a known chat", async () => {
       return [botMessage(18), botMessage(19)];
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const form = new FormData();
   form.set("chat_id", "-10042");
@@ -94,7 +94,7 @@ test("uploads a document with thread and reply options", async () => {
       return botMessage(20);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const form = new FormData();
   form.set("chat_id", "-10042");
@@ -145,7 +145,7 @@ test("uploads an animation with thread and reply options", async () => {
       return botMessage(21);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const form = new FormData();
   form.set("chat_id", "-10042");
@@ -197,7 +197,7 @@ test("uploads a voice message with thread and reply options", async () => {
       return botMessage(21);
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(config(), database, telegram);
+  const server = new BridgeServer(config(), database, telegram);
   const route = (server as unknown as { route: (request: Request) => Promise<Response> }).route;
   const form = new FormData();
   form.set("chat_id", "-10042");

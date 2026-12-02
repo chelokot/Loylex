@@ -1,0 +1,93 @@
+import type { LeylobucksQuizQuestion } from "../types.ts";
+
+export const leylobucksBiologyQuestions: readonly LeylobucksQuizQuestion[] = [
+  {
+    id: "biology-mitochondria",
+    category: "биология",
+    difficulty: "easy",
+    prompt: "Какую основную функцию выполняют митохондрии?",
+    options: [
+      "Синтезируют большую часть клеточной энергии",
+      "Хранят наследственный код",
+      "Переваривают пищу вне организма",
+      "Образуют клеточную стенку",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "biology-blood",
+    category: "биология",
+    difficulty: "medium",
+    prompt: "Какая группа крови обычно обозначается как AB (IV)?",
+    options: ["Только антиген A", "Только антиген B", "Антигены A и B", "Ни одного антигена"],
+    correctIndex: 2,
+  },
+  {
+    id: "biology-pcr",
+    category: "биология",
+    difficulty: "medium",
+    prompt: "Что именно многократно копирует метод ПЦР?",
+    options: ["Белки", "Участок ДНК", "Жиры", "Клеточные мембраны"],
+    correctIndex: 1,
+  },
+  {
+    id: "biology-selection",
+    category: "биология",
+    difficulty: "hard",
+    prompt: "Что в первую очередь меняет естественный отбор в популяции?",
+    options: [
+      "Частоты наследуемых признаков",
+      "Возраст всех особей",
+      "Состав горных пород",
+      "Скорость вращения планеты",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "biology-base-pairs",
+    category: "биология",
+    difficulty: "easy",
+    prompt: "Какие пары комплементарных оснований образуются в ДНК?",
+    options: ["A–T и C–G", "A–C и T–G", "A–G и C–T", "A–U и C–G"],
+    correctIndex: 0,
+  },
+  {
+    id: "biology-osmosis",
+    category: "биология",
+    difficulty: "easy",
+    prompt: "Что называют осмосом?",
+    options: [
+      "Движение воды через полупроницаемую мембрану к более концентрированному раствору",
+      "Синтез белка на рибосоме",
+      "Деление ядра клетки",
+      "Поглощение света хлорофиллом",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "biology-promoter",
+    category: "биология",
+    difficulty: "medium",
+    prompt: "Какую роль обычно выполняет промотор в гене?",
+    options: [
+      "Разрушает готовую белковую молекулу",
+      "Служит участком связывания РНК-полимеразы для начала транскрипции",
+      "Переносит аминокислоты к рибосоме",
+      "Запасает энергию в виде АТФ",
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: "biology-crispr-cas9",
+    category: "биология",
+    difficulty: "hard",
+    prompt: "Какую функцию выполняет направляющая РНК в классической системе CRISPR-Cas9?",
+    options: [
+      "Синтезирует липиды клеточной мембраны",
+      "Ускоряет дыхание клетки",
+      "Направляет Cas9 к комплементарному участку ДНК для разрезания",
+      "Заменяет рибосому при делении клетки",
+    ],
+    correctIndex: 2,
+  },
+] as const;

@@ -136,7 +136,7 @@ function antigravityEnv(config: AgentConfig): Record<string, string> {
   }
   env.LOYLEX_MEMORY_PATH = config.memoryPath;
   if (config.antigravityProxy) {
-    const noProxy = "localhost,127.0.0.1,gateway,loylex-gateway,host.containers.internal";
+    const noProxy = "localhost,127.0.0.1,bridge,loylex-bridge,host.containers.internal";
     env.HTTP_PROXY = config.antigravityProxy;
     env.HTTPS_PROXY = config.antigravityProxy;
     env.http_proxy = config.antigravityProxy;

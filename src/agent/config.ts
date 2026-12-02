@@ -47,7 +47,7 @@ function provider(): AgentProvider {
 export function loadAgentConfig(): AgentConfig {
   return {
     provider: provider(),
-    bridgeUrl: process.env.LOYLEX_BRIDGE_URL ?? "http://loylex-gateway:8787",
+    bridgeUrl: process.env.LOYLEX_BRIDGE_URL ?? "http://loylex-bridge:8787",
     bridgeToken: secret(),
     codexBinary: process.env.CODEX_BINARY ?? "codex",
     codexHome: process.env.CODEX_HOME ?? "/home/loylex/.codex",

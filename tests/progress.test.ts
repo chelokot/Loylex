@@ -4,7 +4,7 @@ import type { AgentEvent } from "../src/shared/types.ts";
 
 const event: AgentEvent = { kind: "status", text: "Команда завершена" };
 
-test("forwards a progress event to the gateway", async () => {
+test("forwards a progress event to the bridge", async () => {
   const posted: Array<[number, AgentEvent]> = [];
   await reportProgress(
     {
@@ -20,7 +20,7 @@ test("forwards a progress event to the gateway", async () => {
   expect(posted).toEqual([[7, event]]);
 });
 
-test("keeps the turn running when the gateway rejects a progress event", async () => {
+test("keeps the turn running when the bridge rejects a progress event", async () => {
   const errors = spyOn(console, "error").mockImplementation(() => {});
   try {
     await expect(
@@ -28,7 +28,7 @@ test("keeps the turn running when the gateway rejects a progress event", async (
         {
           event: async () => {
             throw new Error(
-              'Gateway 500: {"error":"editMessageText: Bad Request: canceled by new edit message request"}',
+              'Bridge 500: {"error":"editMessageText: Bad Request: canceled by new edit message request"}',
             );
           },
         },

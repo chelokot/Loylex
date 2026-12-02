@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { TelegramClient } from "../src/gateway/telegram.ts";
+import { TelegramClient } from "../src/bridge/telegram.ts";
 
 const originalFetch = globalThis.fetch;
 

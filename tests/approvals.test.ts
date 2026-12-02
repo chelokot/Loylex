@@ -1,17 +1,17 @@
 import { expect, test } from "bun:test";
-import { ApprovalClient } from "../src/gateway/approvals.ts";
-import { LoylexDatabase } from "../src/gateway/database.ts";
-import { GatewayServer } from "../src/gateway/server.ts";
-import type { TelegramClient } from "../src/gateway/telegram.ts";
+import { ApprovalClient } from "../src/bridge/approvals.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
+import { BridgeServer } from "../src/bridge/server.ts";
+import type { TelegramClient } from "../src/bridge/telegram.ts";
 import type { JsonObject } from "../src/shared/types.ts";
 
-test("gateway protects approval messages across JSON, multipart and dedicated mutation routes", async () => {
+test("bridge protects approval messages across JSON, multipart and dedicated mutation routes", async () => {
   const checked: Array<{ method: string; params: JsonObject }> = [];
   const broker = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      expect(request.headers.get("authorization")).toBe("Bearer gateway-only");
+      expect(request.headers.get("authorization")).toBe("Bearer bridge-only");
       const payload = (await request.json()) as { method: string; params: JsonObject };
       checked.push(payload);
       return Response.json({ allowed: false });
@@ -47,7 +47,7 @@ test("gateway protects approval messages across JSON, multipart and dedicated mu
       return true;
     },
   } as unknown as TelegramClient;
-  const server = new GatewayServer(
+  const server = new BridgeServer(
     {
       botToken: "unused",
       bridgeToken: "agent",
@@ -60,7 +60,7 @@ test("gateway protects approval messages across JSON, multipart and dedicated mu
     database,
     telegram,
     () => true,
-    new ApprovalClient("gateway-only", broker.url.origin, "unused"),
+    new ApprovalClient("bridge-only", broker.url.origin, "unused"),
   );
   server.start();
   const route = (server as unknown as { route(request: Request): Promise<Response> }).route.bind(
@@ -118,7 +118,7 @@ test("gateway protects approval messages across JSON, multipart and dedicated mu
     expect(calls).toBe(0);
     broker.stop(true);
     await expect(
-      new ApprovalClient("gateway-only", broker.url.origin, "unused").guard("deleteMessage", {
+      new ApprovalClient("bridge-only", broker.url.origin, "unused").guard("deleteMessage", {
         chat_id: -100,
         message_id: 101,
       }),
@@ -131,7 +131,7 @@ test("gateway protects approval messages across JSON, multipart and dedicated mu
 });
 
 test("ordinary messaging does not depend on the approval broker", async () => {
-  const client = new ApprovalClient("gateway-only", "http://127.0.0.1:1", "unused");
+  const client = new ApprovalClient("bridge-only", "http://127.0.0.1:1", "unused");
   await client.guard("sendMessage", { chat_id: -100, text: "normal reply" });
   await client.guard("getChat", { chat_id: -100 });
 });

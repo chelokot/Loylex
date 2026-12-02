@@ -17,17 +17,17 @@ LISTEN_PORT = int(os.environ.get("LOYLEX_SUPERVISOR_LISTEN_PORT", "8790"))
 TOKEN_PATH = Path(
     os.environ.get("LOYLEX_SUPERVISOR_TOKEN_FILE", str(Path.home() / ".config/loylex/supervisor-token"))
 )
-GATEWAY_TOKEN_PATH = Path.home() / ".config/loylex/gateway-supervisor-token"
-GATEWAY_CERTIFICATE_PATH = Path.home() / ".config/loylex/gateway-certificate.pem"
-GATEWAY_KEY_PATH = Path.home() / ".config/loylex/gateway-key.pem"
+BRIDGE_TOKEN_PATH = Path.home() / ".config/loylex/bridge-supervisor-token"
+BRIDGE_CERTIFICATE_PATH = Path.home() / ".config/loylex/bridge-certificate.pem"
+BRIDGE_KEY_PATH = Path.home() / ".config/loylex/bridge-key.pem"
 
 SUPERVISOR: Any
 APPROVALS: Approvals
 TOKEN = ""
-GATEWAY_TOKEN = ""
+BRIDGE_TOKEN = ""
 
 
-class GatewayHTTPServer(ThreadingHTTPServer):
+class BridgeHTTPServer(ThreadingHTTPServer):
     pass
 
 
@@ -38,7 +38,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._json(401, {"error": "unauthorized"})
             return
-        if self.path.startswith("/v1/approvals/") and self._gateway_authorized():
+        if self.path.startswith("/v1/approvals/") and self._bridge_authorized():
             try:
                 self._json(
                     200, APPROVALS.status(self.path.removeprefix("/v1/approvals/"))
@@ -71,8 +71,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("JSON object required")
             if parts[1] == "approvals":
-                if not self._gateway_authorized():
-                    self._json(403, {"error": "Gateway authorization required"})
+                if not self._bridge_authorized():
+                    self._json(403, {"error": "Bridge authorization required"})
                     return
                 if parts[2] == "submit":
                     self._json(202, APPROVALS.submit(payload))
@@ -90,11 +90,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 else:
                     self._json(404, {"error": "not found"})
                 return
-            if parts[1] == "deploy" and parts[2] in {"gateway", "all"}:
+            if parts[1] == "deploy" and parts[2] in {"bridge", "all"}:
                 self._json(
                     403,
                     {
-                        "error": "Gateway deployment requires a commit-specific Telegram approval; deploy agent separately"
+                        "error": "Bridge deployment requires a commit-specific Telegram approval; deploy agent separately"
                     },
                 )
                 return
@@ -117,15 +117,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         return
 
     def _authorized(self) -> bool:
-        if isinstance(self.server, GatewayHTTPServer):
-            return self._gateway_authorized()
+        if isinstance(self.server, BridgeHTTPServer):
+            return self._bridge_authorized()
         expected = f"Bearer {TOKEN}"
         supplied = self.headers.get("authorization", "")
         return hmac.compare_digest(supplied, expected)
 
-    def _gateway_authorized(self) -> bool:
-        return isinstance(self.server, GatewayHTTPServer) and bool(GATEWAY_TOKEN) and hmac.compare_digest(
-            self.headers.get("authorization", ""), f"Bearer {GATEWAY_TOKEN}"
+    def _bridge_authorized(self) -> bool:
+        return isinstance(self.server, BridgeHTTPServer) and bool(BRIDGE_TOKEN) and hmac.compare_digest(
+            self.headers.get("authorization", ""), f"Bearer {BRIDGE_TOKEN}"
         )
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
@@ -138,20 +138,20 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
 def serve(supervisor: Any) -> None:
-    global SUPERVISOR, APPROVALS, TOKEN, GATEWAY_TOKEN
+    global SUPERVISOR, APPROVALS, TOKEN, BRIDGE_TOKEN
     TOKEN = TOKEN_PATH.read_text().strip()
     if not TOKEN:
         raise SupervisorError("Supervisor token is empty")
     SUPERVISOR = supervisor
-    GATEWAY_TOKEN = GATEWAY_TOKEN_PATH.read_text().strip()
-    if not GATEWAY_TOKEN:
-        raise SupervisorError("Gateway supervisor token is empty")
+    BRIDGE_TOKEN = BRIDGE_TOKEN_PATH.read_text().strip()
+    if not BRIDGE_TOKEN:
+        raise SupervisorError("Bridge supervisor token is empty")
     APPROVALS = Approvals(SUPERVISOR, loopback=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(GATEWAY_CERTIFICATE_PATH, GATEWAY_KEY_PATH)
-    with ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), RequestHandler) as server, GatewayHTTPServer((LISTEN_HOST, 8791), RequestHandler) as gateway:
-        gateway.socket = context.wrap_socket(gateway.socket, server_side=True)
-        threading.Thread(target=gateway.serve_forever, daemon=True).start()
+    context.load_cert_chain(BRIDGE_CERTIFICATE_PATH, BRIDGE_KEY_PATH)
+    with ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), RequestHandler) as server, BridgeHTTPServer((LISTEN_HOST, 8791), RequestHandler) as bridge:
+        bridge.socket = context.wrap_socket(bridge.socket, server_side=True)
+        threading.Thread(target=bridge.serve_forever, daemon=True).start()
         server.serve_forever()
 
 

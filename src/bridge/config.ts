@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-export type GatewayConfig = {
+export type BridgeConfig = {
   botToken: string;
   bridgeToken: string;
   databasePath: string;
@@ -33,7 +33,7 @@ function integer(name: string, fallback: number): number {
   return value;
 }
 
-export function loadGatewayConfig(): GatewayConfig {
+export function loadBridgeConfig(): BridgeConfig {
   return {
     botToken: requiredSecret("TELEGRAM_BOT_TOKEN_FILE", "TELEGRAM_BOT_TOKEN"),
     bridgeToken: requiredSecret("LOYLEX_BRIDGE_TOKEN_FILE", "LOYLEX_BRIDGE_TOKEN"),

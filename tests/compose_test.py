@@ -17,8 +17,8 @@ class ComposeTest(unittest.TestCase):
     def test_replaces_only_expected_compose_service_image(self) -> None:
         content = (
             "services:\n"
-            "  gateway:\n"
-            "    image: ghcr.io/chelokot/loylex-gateway@sha256:old\n"
+            "  bridge:\n"
+            "    image: ghcr.io/chelokot/loylex-bridge@sha256:old\n"
             "  agent-blue:\n"
             "    image: ghcr.io/chelokot/loylex-agent:main\n"
             "  agent-green:\n"

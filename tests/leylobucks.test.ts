@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/gateway/database.ts";
-import { leylobucksQuizQuestions } from "../src/gateway/leylobucks.ts";
-import { readQuery } from "../src/gateway/read-query.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
+import { leylobucksQuizQuestions } from "../src/bridge/leylobucks.ts";
+import { readQuery } from "../src/bridge/read-query.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 const directories: string[] = [];

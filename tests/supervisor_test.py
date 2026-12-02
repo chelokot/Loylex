@@ -18,14 +18,14 @@ LOADER.exec_module(SUPERVISOR)
 class SupervisorTest(unittest.TestCase):
     def test_selects_only_fixed_components(self) -> None:
         self.assertEqual(SUPERVISOR.selected_components("agent"), ["agent"])
-        self.assertEqual(SUPERVISOR.selected_components("all"), ["gateway", "agent"])
+        self.assertEqual(SUPERVISOR.selected_components("all"), ["bridge", "agent"])
         with self.assertRaises(SUPERVISOR.SupervisorError):
             SUPERVISOR.selected_components("host")
 
     def test_initial_compose_images_are_immutable(self) -> None:
         compose = (SCRIPT_PATH.parents[1] / "compose/compose.yaml").read_text()
         self.assertNotIn("ghcr.io/chelokot/loylex-agent:main", compose)
-        self.assertNotIn("ghcr.io/chelokot/loylex-gateway:main", compose)
+        self.assertNotIn("ghcr.io/chelokot/loylex-bridge:main", compose)
         self.assertEqual(compose.count("ghcr.io/chelokot/loylex-agent@sha256:"), 2)
 
     def test_external_secrets_use_podman_compose_mount_names(self) -> None:
@@ -62,7 +62,7 @@ class SupervisorTest(unittest.TestCase):
         supervisor = SCRIPT_PATH.read_text()
         self.assertIn("rm -f /home/loylex/.config/containers/systemd/loylex*", installer)
         self.assertNotIn('disable --now "$unit"', installer)
-        self.assertIn("register_pm3_project loylex-gateway --profile gateway\n", installer)
+        self.assertIn("register_pm3_project loylex-bridge --profile bridge\n", installer)
         for slot in ("blue", "green"):
             self.assertIn(
                 f"register_pm3_project loylex-worker-{slot} --profile {slot} --podman-run-args=--memory-swap=13g\n",

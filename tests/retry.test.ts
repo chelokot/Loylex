@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { isThreadStoreConflict } from "../src/agent/codex.ts";
 import { isTransientNetworkError, retryTransient } from "../src/agent/retry.ts";
 
-test("recognizes a closed gateway socket as transient", () => {
+test("recognizes a closed bridge socket as transient", () => {
   expect(
     isTransientNetworkError(
       new TypeError(
@@ -12,9 +12,9 @@ test("recognizes a closed gateway socket as transient", () => {
   ).toBe(true);
 });
 
-test("recognizes temporary gateway responses as transient", () => {
-  expect(isTransientNetworkError(new Error("Gateway 503: service unavailable"))).toBe(true);
-  expect(isTransientNetworkError(new Error("Gateway 500: internal error"))).toBe(false);
+test("recognizes temporary bridge responses as transient", () => {
+  expect(isTransientNetworkError(new Error("Bridge 503: service unavailable"))).toBe(true);
+  expect(isTransientNetworkError(new Error("Bridge 500: internal error"))).toBe(false);
 });
 
 test("retries transient failures with bounded delays", async () => {

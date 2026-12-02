@@ -21,21 +21,21 @@ authentication plan.
 
 The host exposes only the authenticated Loylex supervisor through `loylex system`:
 
-- `loylex system status` shows agent/gateway service state and the latest operation.
-- `loylex system restart agent|gateway|all [DELAY_SECONDS]` validates the workspace before
+- `loylex system status` shows agent/bridge service state and the latest operation.
+- `loylex system restart agent|bridge|all [DELAY_SECONDS]` validates the workspace before
   restarting the agent and restarts only the named Loylex services.
 - `loylex system deploy agent [DELAY_SECONDS]` validates agent changes, pulls the
   published `main` image, pins its exact digest, restarts the selected services, and verifies
   health. Before deploying the agent, push changes and verify that the
   Images workflow succeeded for the intended commit. A push alone does not update `:main`.
 
-Gateway deployment requires a full commit SHA and the operator's Telegram approval.
+Bridge deployment requires a full commit SHA and the operator's Telegram approval.
 Read [../github-approval/SKILL.md](../github-approval/SKILL.md) to submit it. The host builds
-the reviewed source. Agent credentials cannot approve it; deploy gateway/all are rejected.
-Restarting an installed gateway remains available.
+the reviewed source. Agent credentials cannot approve it; deploy bridge/all are rejected.
+Restarting an installed bridge remains available.
 
 Agent startup checks the complete workspace `AGENTS.md` against the image's pinned copy
-before registering with the gateway. An instruction edit therefore also requires its new
+before registering with the bridge. An instruction edit therefore also requires its new
 image to finish publishing before deployment; an older image cannot start against it.
 If another task pushes meanwhile, check the latest published commit and its instruction
 content before deploying. Do not bypass the integrity check to recover a failed rollout.

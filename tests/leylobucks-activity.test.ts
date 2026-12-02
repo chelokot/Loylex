@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/gateway/database.ts";
-import { LeylobucksActivity, leylobucksIdleMs } from "../src/gateway/leylobucks-activity.ts";
-import { LeylobucksCommands } from "../src/gateway/leylobucks-commands.ts";
-import { LeylobucksMode } from "../src/gateway/leylobucks-mode.ts";
+import { LoylexDatabase } from "../src/bridge/database.ts";
+import { LeylobucksActivity, leylobucksIdleMs } from "../src/bridge/leylobucks-activity.ts";
+import { LeylobucksCommands } from "../src/bridge/leylobucks-commands.ts";
+import { LeylobucksMode } from "../src/bridge/leylobucks-mode.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 
 const directories: string[] = [];
@@ -112,7 +112,7 @@ describe("idle Loylebucks", () => {
     expect(commands.quizAnswer(7, "A")).toBeNull();
     expect(mode.isEnabled(7)).toBe(false);
     expect(database.leylobucksStatus(7).quiz).toBeNull();
-    // The gateway HTTP mode endpoint also uses the database setter directly.
+    // The bridge HTTP mode endpoint also uses the database setter directly.
     idle(activity);
     database.setLeylobucksEnabled(7, true);
     expect(mode.isEnabled(7)).toBe(true);

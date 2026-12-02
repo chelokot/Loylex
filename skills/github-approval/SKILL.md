@@ -1,13 +1,13 @@
 ---
 name: github-approval
-description: Propose GitHub writes or gateway and host supervisor updates for operator approval through the host broker.
+description: Propose GitHub writes or bridge and host supervisor updates for operator approval through the host broker.
 ---
 
 # Approval requests
 
 Anyone may propose an operation. Only the operator's live Telegram button press executes it.
 Ordinary Git access to chelokot/Loylex and `loylex system deploy agent` remain available.
-Never seek, read or copy the broker's GitHub, Telegram or gateway-supervisor secrets.
+Never seek, read or copy the broker's GitHub, Telegram or bridge-supervisor secrets.
 
 Write JSON with `jobId` from Request metadata `job_id` and an `operation`.
 Run `loylex approve submit REQUEST.json`, then `loylex approve status ID`.
@@ -38,7 +38,7 @@ Supported operations:
 - Repository API: `{"kind":"github","repository":"owner/name","method":"POST","resource":"releases","body":{...}}`.
   POST/PATCH/PUT/DELETE support issues, releases, repository dispatches and workflow operations.
   PR mutations, credential endpoints, arbitrary URLs and shell commands are unavailable.
-- Gateway: `{"kind":"gateway","commit":"FULL_LOYLEX_COMMIT_SHA"}`. The host builds reviewed
+- Bridge: `{"kind":"bridge","commit":"FULL_LOYLEX_COMMIT_SHA"}`. The host builds reviewed
   source with a snapshotted base digest and rolls back on failed health verification.
 - Host supervisor: `{"kind":"infrastructure","commit":"FULL_LOYLEX_COMMIT_SHA"}`. Updates only
   deploy/scripts/loylex-supervisor and deploy/scripts/loylex_approvals.py, then restarts it.
