@@ -75,6 +75,7 @@ beforeEach(() => {
   dreamdbRequests.length = 0;
   socket = startSessionSocket({
     path: join(directory, "router.sock"),
+    stateDatabasePath: "",
     bridge: new BridgeClient(bridge.url, bridge.token),
     sessions: {
       jobForToken: (token) => (token === "session-7" ? 7 : null),

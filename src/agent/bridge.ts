@@ -21,9 +21,13 @@ export function jobOrigin(jobId: number): string {
   return `job:${jobId}`;
 }
 
-export function originJob(origin: string | null): number | null {
-  const jobId = Number(origin?.match(/^job:(\d+)$/)?.[1]);
-  return Number.isSafeInteger(jobId) ? jobId : null;
+export function statusOrigin(jobId: number): string {
+  return `${jobOrigin(jobId)}:status`;
+}
+
+export function parseOrigin(origin: string | null): { jobId: number; status: boolean } | null {
+  const match = origin?.match(/^job:(\d+)(:status)?$/);
+  return match ? { jobId: Number(match[1]), status: match[2] !== undefined } : null;
 }
 
 export class BridgeClient {

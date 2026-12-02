@@ -43,7 +43,12 @@ export async function startAgent(
     isLeylobucksEnabled: (userId) => router.isLeylobucksEnabled(userId),
   });
   router.onEnqueued = () => runner.wake();
-  const socket = startSessionSocket({ path: config.routerSocketPath, bridge, sessions: runner });
+  const socket = startSessionSocket({
+    path: config.routerSocketPath,
+    bridge,
+    sessions: runner,
+    stateDatabasePath: config.stateDatabasePath,
+  });
   const events = new EventStream({
     bridgeUrl: config.bridgeUrl,
     token: config.bridgeToken,

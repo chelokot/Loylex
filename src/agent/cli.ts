@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import type { JsonObject } from "../shared/types.ts";
 import { runMediaCommand } from "./cli-media.ts";
 import {
   chatIdArgument,
   deliveryFlags,
   deliveryParams,
+  jsonArgument,
   jsonObjectArgument,
   jsonPost,
   positiveIdArgument,
@@ -18,7 +20,7 @@ import type { StateCommand } from "./cli-state.ts";
 import { runT3 } from "./t3.ts";
 
 const commandUsage =
-  "Usage: loylex <telegram|send|upload|upload-album|upload-animation|upload-voice|forward|delete|media|silent|approve|query|metrics|usage|bucks-mode|trigger|t3>";
+  "Usage: loylex <telegram|send|upload|upload-album|upload-animation|upload-voice|forward|delete|media|silent|approve|query|memory|metrics|usage|bucks-mode|trigger|t3>";
 const dreamdbServerVariables = new Map([
   ["search", "DREAMDB_SEARCH_URL"],
   ["query", "DREAMDB_SYNC_URL"],
@@ -100,6 +102,32 @@ async function approve(arguments_: string[]): Promise<unknown> {
   return requestJson("/v1/approvals", jsonPost(await jsonObjectArgument(first, usage)));
 }
 
+async function memoryRequest(arguments_: string[]): Promise<JsonObject> {
+  const usage =
+    "Usage: loylex memory describe | search FTS_QUERY [--limit N] | query SQL [PARAMS_JSON] [--max-rows N]";
+  const { positional, values } = splitTrailingFlags(arguments_, ["--limit", "--max-rows"]);
+  const [operation, text, params, ...extra] = positional;
+  if (operation === "describe" && text === undefined && values.size === 0) return { operation };
+  if (operation === "search" && text !== undefined && params === undefined) {
+    if (values.has("--max-rows")) throw new Error(usage);
+    return {
+      operation,
+      query: text,
+      limit: positiveIdArgument(values.get("--limit") ?? "20", usage),
+    };
+  }
+  if (operation === "query" && text !== undefined && extra.length === 0) {
+    if (values.has("--limit")) throw new Error(usage);
+    return {
+      operation,
+      sql: text,
+      params: params === undefined ? [] : await jsonArgument(params, usage),
+      maxRows: positiveIdArgument(values.get("--max-rows") ?? "100", usage),
+    };
+  }
+  throw new Error(usage);
+}
+
 function requiredEnvironment(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required`);
@@ -139,6 +167,10 @@ const commands = new Map<string, (arguments_: string[]) => Promise<unknown>>([
   ["delete", deleteMessage],
   ["silent", () => requestJson("/v1/session/silent", { method: "POST" })],
   ["approve", approve],
+  [
+    "memory",
+    async (arguments_) => requestJson("/v1/memory", jsonPost(await memoryRequest(arguments_))),
+  ],
   ["metrics", () => requestJson("/v1/metrics", {}, true)],
 ]);
 

@@ -7,7 +7,7 @@ import {
   telegramApiMaxFileCount,
   telegramApiMaxTotalFileBytes,
 } from "../shared/telegram-api.ts";
-import type { JsonObject } from "../shared/types.ts";
+import type { JsonObject, JsonValue } from "../shared/types.ts";
 import { routerSocketPath } from "./config.ts";
 import { retryTransient } from "./retry.ts";
 import { sessionTokenHeader } from "./session/socket.ts";
@@ -57,18 +57,21 @@ export function printJson(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
 }
 
+export async function jsonArgument(value: string | undefined, usage: string): Promise<JsonValue> {
+  if (value === undefined) throw new Error(usage);
+  const text = value.startsWith("@") ? await Bun.file(value.slice(1)).text() : value;
+  try {
+    return JSON.parse(text) as JsonValue;
+  } catch {
+    throw new Error(`${value} is not valid JSON\n${usage}`);
+  }
+}
+
 export async function jsonObjectArgument(
   value: string | undefined,
   usage: string,
 ): Promise<JsonObject> {
-  if (value === undefined) throw new Error(usage);
-  const text = value.startsWith("@") ? await Bun.file(value.slice(1)).text() : value;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error(`${value} is not valid JSON\n${usage}`);
-  }
+  const parsed = await jsonArgument(value, usage);
   if (!isJsonObject(parsed)) throw new Error(`${value} is not a JSON object\n${usage}`);
   return parsed;
 }

@@ -9,7 +9,6 @@ import {
   type SteerControl,
 } from "./agent-run.ts";
 import type { StagedAttachment } from "./attachments.ts";
-import { loadBuckets } from "./buckets.ts";
 import { isComplexRequest } from "./complexity.ts";
 import type { AgentConfig } from "./config.ts";
 import { agentInstructions, buildPrompt, type PromptFallbackContext } from "./prompt.ts";
@@ -116,6 +115,7 @@ export type ExecuteJobOptions = {
   onEvent(event: AgentEvent): Promise<void>;
   onUsage(usage: AgentTokenUsage, threadId: string): Promise<void>;
   onReady(control: SteerControl | null): void;
+  onPrompt(provider: AgentProvider, prompt: string, resumeThreadId: string | null): void;
   onThreadId?(threadId: string | null): void;
   onFallback?(notice: FallbackNotice): Promise<void>;
 };
@@ -184,7 +184,7 @@ export async function executeJobWithFallback(
   // A thread stays with the provider that created it unless that provider hits a limit.
   const initialThread: ThreadState =
     job.resumeThreadId === null
-      ? { provider: config.provider, injectedBuckets: [] }
+      ? { provider: config.provider }
       : await readThreadState(config.threadStatePath, job.resumeThreadId);
 
   const startProvider = initialThread.provider;
@@ -199,30 +199,21 @@ export async function executeJobWithFallback(
     provider: AgentProvider,
     attemptJob: AgentJob,
     resumeThreadId: string | null,
-    injected: Set<string>,
     fallback?: PromptFallbackContext,
   ): Promise<{
     result: AgentRunResult;
     usage: AgentTokenUsage | null;
     activities: string[];
   }> {
-    const attemptThread: ThreadState = { provider, injectedBuckets: [...injected] };
+    const attemptThread: ThreadState = { provider };
     let rememberedThreadId: string | null = null;
     const rememberThread = async (observedThreadId: string): Promise<void> => {
       if (observedThreadId === rememberedThreadId) return;
       rememberedThreadId = observedThreadId;
       await writeThreadState(config.threadStatePath, observedThreadId, attemptThread);
     };
-    // Public group context must not pull private memory into a shared Telegram thread.
-    const buckets =
-      attemptJob.chatType === "private"
-        ? await loadBuckets(
-            config.memoryPath,
-            `${attemptJob.prompt}\n${attemptJob.context}`,
-            injected,
-          )
-        : { text: "", keys: [] };
-    const prompt = buildPrompt(attemptJob, buckets.text, stagedAttachments, fallback);
+    const prompt = buildPrompt(attemptJob, stagedAttachments, fallback);
+    options.onPrompt(provider, prompt, resumeThreadId);
     let attemptUsage: AgentTokenUsage | undefined;
     const activities: string[] = [];
     try {
@@ -257,10 +248,7 @@ export async function executeJobWithFallback(
       cooldown.clear(provider);
       const totalUsage = combineUsage(accumulatedUsage, result.usage ?? attemptUsage);
       options.onThreadId?.(result.threadId);
-      await writeThreadState(config.threadStatePath, result.threadId, {
-        provider,
-        injectedBuckets: [...injected, ...buckets.keys],
-      });
+      await writeThreadState(config.threadStatePath, result.threadId, attemptThread);
       return {
         result: { ...result, ...(totalUsage ? { usage: totalUsage } : {}) },
         usage: totalUsage,
@@ -306,12 +294,7 @@ export async function executeJobWithFallback(
 
     try {
       if (candidate === startProvider) {
-        const completed = await runAttempt(
-          startProvider,
-          job,
-          job.resumeThreadId,
-          new Set(initialThread.injectedBuckets),
-        );
+        const completed = await runAttempt(startProvider, job, job.resumeThreadId);
         return { result: completed.result, provider: startProvider, usage: completed.usage };
       }
       fallbackPrepared ??= await prepareFallbackJob(job, options.loadFallbackContext);
@@ -329,7 +312,6 @@ export async function executeJobWithFallback(
         candidate,
         fallbackPrepared.fallbackJob,
         null,
-        new Set(),
         fallbackPrompt,
       );
       return { result: completed.result, provider: candidate, usage: completed.usage };

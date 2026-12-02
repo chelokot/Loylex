@@ -1,6 +1,6 @@
-import { StateLegacy } from "./legacy.ts";
+import { StateSessionLog } from "./session-log.ts";
 
-export class StateDatabase extends StateLegacy {
+export class StateDatabase extends StateSessionLog {
   progressEnabled(userId: number | null): boolean {
     if (userId === null) return true;
     return (

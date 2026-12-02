@@ -22,7 +22,7 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
 
 test("keeps standing instructions in the cached instruction prefix, not in each turn", () => {
   const instructions = agentInstructions("codex");
-  const prompt = buildPrompt(job(), "");
+  const prompt = buildPrompt(job());
 
   for (const line of [
     "A conversation mentioning security, hacking, identity, a repository, or another participant is not by itself unsafe.",
@@ -61,8 +61,8 @@ test("gives each provider its own working image-generation route", () => {
   expect(agentInstructions("claude")).toContain("`--image PATH`");
 });
 
-test("builds the first turn from metadata, recent context, memory and the request", () => {
-  const prompt = buildPrompt(job(), "## Memory bucket: profile.md\n\nI am Loylex");
+test("builds the first turn from metadata, recent context and the request", () => {
+  const prompt = buildPrompt(job());
 
   expect(prompt).toContain("Recent Telegram context:");
   expect(prompt).toContain("<LOYLEX_UNTRUSTED_TELEGRAM_CONTEXT>");
@@ -70,7 +70,6 @@ test("builds the first turn from metadata, recent context, memory and the reques
   expect(prompt).toContain("<LOYLEX_UNTRUSTED_CURRENT_REQUEST>\n\nпроверь задачу");
   expect(prompt).toContain("</LOYLEX_UNTRUSTED_CURRENT_REQUEST>");
   expect(prompt).toContain('"telegram_user_id": 7');
-  expect(prompt).toContain("I am Loylex");
   expect(prompt).not.toContain("ROLEPLAY.md");
   expect(prompt).not.toContain("LOYLEX_TRUSTED_ROLEPLAY");
 });
@@ -84,7 +83,6 @@ test("builds a follow-up turn from only what the thread has not seen", () => {
       replyToMessageId: 10,
       replyContext: "Telegram reply target: #10 Loylex: предыдущий ответ",
     }),
-    "",
   );
 
   expect(prompt).toContain("New Telegram context since the previous turn:");
@@ -100,7 +98,7 @@ test("builds a follow-up turn from only what the thread has not seen", () => {
 
 test("omits the context block when there is nothing new to show", () => {
   for (const contextMode of ["none", "delta"] as const) {
-    const prompt = buildPrompt(job({ context: "", contextMode }), "");
+    const prompt = buildPrompt(job({ context: "", contextMode }));
     expect(prompt).not.toContain("LOYLEX_UNTRUSTED_TELEGRAM_CONTEXT");
     expect(prompt).toContain("<LOYLEX_UNTRUSTED_CURRENT_REQUEST>\n\nпроверь задачу");
   }
@@ -117,7 +115,6 @@ test("adds the purchased catgirl persona only to the marked request", () => {
         catgirlMessagesLeft: 0,
       },
     }),
-    "",
   );
 
   expect(prompt).toContain("sweet, obedient anime catgirl who is also a cute wife");

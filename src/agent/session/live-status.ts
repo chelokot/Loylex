@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentJob } from "../../shared/types.ts";
-import { type BridgeClient, jobOrigin } from "../bridge.ts";
+import { type BridgeClient, statusOrigin } from "../bridge.ts";
 import { workDocument } from "../router/presentation.ts";
 import type { StateDatabase } from "../state/database.ts";
 import { eventStatusLine } from "./event-status.ts";
@@ -39,7 +39,7 @@ export class LiveStatus {
       messageThreadId: this.job.messageThreadId,
       markdown: this.#lastDocument,
       leaseSeconds: statusLeaseSeconds,
-      origin: jobOrigin(this.job.id),
+      origin: statusOrigin(this.job.id),
     });
     this.#statusId = created.statusId;
     this.state.setStatusId(this.job.id, created.statusId);

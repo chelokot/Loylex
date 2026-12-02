@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { unavailableAssessment } from "../../shared/assessment.ts";
-import type { AgentJob, TelegramMessage } from "../../shared/types.ts";
+import type { AgentEvent, AgentJob, TelegramMessage } from "../../shared/types.ts";
 import { type AgentTokenUsage, addAgentTokenUsage } from "../../shared/usage.ts";
 import type { AgentProvider } from "../agent-run.ts";
 import { assessConversation } from "../assessment.ts";
@@ -17,6 +17,7 @@ import {
 import { responseOptions } from "../router/message-options.ts";
 import { failureMessage } from "../router/presentation.ts";
 import type { StateDatabase } from "../state/database.ts";
+import type { SessionLogKind } from "../state/session-log.ts";
 import type { Telegram } from "../telegram.ts";
 import { LiveStatus } from "./live-status.ts";
 import type { ApprovalTarget } from "./socket.ts";
@@ -64,6 +65,14 @@ export class JobRunner {
 
   markSilent(jobId: number): void {
     this.options.state.markSilent(jobId);
+    this.options.state.appendSessionLog({
+      jobId,
+      threadId: null,
+      provider: null,
+      kind: "silent",
+      text: "",
+      raw: null,
+    });
   }
 
   wake(): void {
@@ -101,12 +110,25 @@ export class JobRunner {
     const token = randomUUID();
     this.#sessions.set(token, job.id);
     const cancellation = new AbortController();
-    const status = new LiveStatus(bridge, state, job);
-    const steers = new SteerDelivery(state, telegram, job, cancellation.signal);
-    const monitor = this.#monitor(job.id, status, cancellation);
     let staged: Awaited<ReturnType<typeof stageAttachments>> | null = null;
     let usage: AgentTokenUsage | null = null;
     let threadId = job.resumeThreadId;
+    let provider: AgentProvider | null = null;
+    const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
+      state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
+    const status = new LiveStatus(bridge, state, job);
+    const observe = async (event: AgentEvent): Promise<void> => {
+      if (event.kind !== "reasoning") {
+        record(
+          event.kind,
+          event.text,
+          event.toolCallId ? { tool_call_id: event.toolCallId } : null,
+        );
+      }
+      await status.report(event);
+    };
+    const steers = new SteerDelivery(state, telegram, job, cancellation.signal, record);
+    const monitor = this.#monitor(job.id, status, cancellation);
     try {
       await status.start();
       staged = await stageAttachments(bridge, job);
@@ -123,24 +145,36 @@ export class JobRunner {
         runners,
         isCancelled: async () => cancellation.signal.aborted || state.isJobCancelled(job.id),
         loadFallbackContext: async () => state.fallbackContext(job.id, config.contextMessages),
-        onEvent: (event) => status.report(event),
+        onEvent: observe,
         onUsage: async (observedUsage, observedThreadId) => {
           usage = observedUsage;
           threadId = observedThreadId;
           state.recordUsage(job.id, observedUsage, observedThreadId);
         },
         onReady: (control) => steers.attach(control),
+        onPrompt: (attemptProvider, prompt, resumeThreadId) => {
+          provider = attemptProvider;
+          state.appendSessionLog({
+            jobId: job.id,
+            threadId: resumeThreadId,
+            provider,
+            kind: "prompt",
+            text: prompt,
+            raw: null,
+          });
+        },
         onThreadId: (observedThreadId) => {
           threadId = observedThreadId;
         },
         onFallback: (notice) =>
-          status.report({
+          observe({
             kind: "status",
             text: `Лимит ${providerLabel(notice.from)} — переключаюсь на ${providerLabel(notice.to)}`,
           }),
       });
       await steers.settle();
       threadId = executed.result.threadId;
+      record("final", executed.result.answer, null);
       usage = executed.usage ?? executed.result.usage ?? usage;
       if (cancellation.signal.aborted) return;
       const footer = await this.#settleEconomy(job, cancellation.signal, (evaluation) => {
@@ -153,6 +187,7 @@ export class JobRunner {
       if (cancellation.signal.aborted || state.isJobCancelled(job.id)) return;
       const message = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({ level: "error", jobId: job.id, message }));
+      record("failure", message, null);
       await this.#notify(job, failureMessage(message));
       state.fail(job.id, generation, message, usage, threadId);
       await status.finish(null);

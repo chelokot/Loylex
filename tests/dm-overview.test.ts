@@ -27,6 +27,7 @@ beforeEach(() => {
   bridge = new FakeBridge();
   socket = startSessionSocket({
     path: join(directory, "router.sock"),
+    stateDatabasePath: "",
     bridge: new BridgeClient(bridge.url, bridge.token),
     sessions: {
       jobForToken: () => null,

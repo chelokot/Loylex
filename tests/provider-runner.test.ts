@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -75,19 +75,6 @@ async function withEnv<T>(
 async function withWorkspace(fn: (home: string) => Promise<void>): Promise<void> {
   const home = await mkdtemp(join(tmpdir(), "loylex-provider-runner-"));
   try {
-    await mkdir(join(home, "buckets"), { recursive: true });
-    await writeFile(
-      join(home, "buckets", "index.json"),
-      JSON.stringify({
-        buckets: [
-          {
-            file: "profile.md",
-            terms: ["статус"],
-          },
-        ],
-      }),
-    );
-    await writeFile(join(home, "buckets", "profile.md"), "Private note about status.");
     await fn(home);
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -213,6 +200,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
         observedUsage.push({ usage: u, threadId: tid });
       },
       onReady: () => {},
+      onPrompt: () => {},
       onFallback: async (notice) => {
         fallbacks.push(notice);
       },
@@ -226,10 +214,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
     expect(calls.map((c) => c.provider)).toEqual(["claude", "codex"]);
     expect(calls[1]?.run.instructions).toBe(agentInstructions("codex"));
     expect(calls[1]?.run.resumeThreadId).toBeNull();
-    expect(await readThreadState(home, "codex-1")).toEqual({
-      provider: "codex",
-      injectedBuckets: [expect.stringMatching(/^profile\.md:/)],
-    });
+    expect(await readThreadState(home, "codex-1")).toEqual({ provider: "codex" });
     expect(fallbacks).toHaveLength(1);
     expect(fallbacks[0]?.skippedPrimary).toBe(false);
     expect(fallbacks[0]?.cooldownUntilMs).toBe(now + 120_000);
@@ -249,6 +234,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       onEvent: async () => {},
       onUsage: async () => {},
       onReady: () => {},
+      onPrompt: () => {},
       onFallback: async (notice) => {
         fallbacks.push(notice);
       },
@@ -274,6 +260,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       onEvent: async () => {},
       onUsage: async () => {},
       onReady: () => {},
+      onPrompt: () => {},
     });
     expect(third.provider).toBe("claude");
     expect(third.result.answer).toBe("claude answer");
@@ -282,14 +269,17 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
   });
 });
 
-test("resumed Claude thread transfers full context, prior turns, private buckets, and interrupted work to Codex", async () => {
+test("resumed Claude thread transfers full context, prior turns, and interrupted work to Codex", async () => {
   await withWorkspace(async (home) => {
     const config = testAgentConfig(home, { provider: "claude" });
-    await writeThreadState(home, "claude-session-1", {
-      provider: "claude",
-      injectedBuckets: ["profile.md:already-seen"],
-    });
+    await writeThreadState(home, "claude-session-1", { provider: "claude" });
+    const claudeRuns: AgentRun[] = [];
     const codexRuns: AgentRun[] = [];
+    const prompts: Array<{
+      provider: AgentProvider;
+      prompt: string;
+      resumeThreadId: string | null;
+    }> = [];
     let loadedFallbackContext = false;
     const fallbackContext: AgentJobFallbackContext = {
       contextMode: "full",
@@ -300,6 +290,7 @@ test("resumed Claude thread transfers full context, prior turns, private buckets
 
     const runners: Record<AgentProvider, ProviderRunner> = {
       claude: async (_config, run) => {
+        claudeRuns.push(run);
         await run.onEvent({ kind: "command", text: "git status", threadId: "claude-session-1" });
         throw new AgentLimitError("claude", "Claude Code turn failed: Rate limit reached");
       },
@@ -334,6 +325,9 @@ test("resumed Claude thread transfers full context, prior turns, private buckets
       onEvent: async () => {},
       onUsage: async () => {},
       onReady: () => {},
+      onPrompt: (provider, prompt, resumeThreadId) => {
+        prompts.push({ provider, prompt, resumeThreadId });
+      },
     });
 
     expect(loadedFallbackContext).toBe(true);
@@ -346,14 +340,18 @@ test("resumed Claude thread transfers full context, prior turns, private buckets
     expect(codexRun?.prompt).toContain("earlier detailed answer");
     expect(codexRun?.prompt).toContain("Recent Telegram context:");
     expect(codexRun?.prompt).toContain("Telegram reply target: #2 Loylex: earlier detailed answer");
-    expect(codexRun?.prompt).toContain("Private note about status.");
+    expect(prompts).toEqual([
+      {
+        provider: "claude",
+        prompt: String(claudeRuns[0]?.prompt),
+        resumeThreadId: "claude-session-1",
+      },
+      { provider: "codex", prompt: String(codexRun?.prompt), resumeThreadId: null },
+    ]);
     expect(codexRun?.prompt).toContain("command: git status");
     expect(await readThreadState(home, "codex-continued-1")).toMatchObject({ provider: "codex" });
     // Original Claude thread state stays intact.
-    expect(await readThreadState(home, "claude-session-1")).toEqual({
-      provider: "claude",
-      injectedBuckets: ["profile.md:already-seen"],
-    });
+    expect(await readThreadState(home, "claude-session-1")).toEqual({ provider: "claude" });
   });
 });
 
@@ -391,6 +389,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         onEvent: async () => {},
         onUsage: async () => {},
         onReady: () => {},
+        onPrompt: () => {},
       }),
     ).rejects.toThrow("invalid_request");
     expect(codexCalls).toBe(0);
@@ -410,12 +409,13 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         onEvent: async () => {},
         onUsage: async () => {},
         onReady: () => {},
+        onPrompt: () => {},
       }),
     ).rejects.toBeInstanceOf(AgentCancelledError);
     expect(codexCalls).toBe(0);
 
     // Existing Codex thread runs directly on Codex even when Claude is default.
-    await writeThreadState(home, "existing-codex", { provider: "codex", injectedBuckets: [] });
+    await writeThreadState(home, "existing-codex", { provider: "codex" });
     const codexResult = await executeJobWithFallback({
       config,
       job: makeJob({ resumeThreadId: "existing-codex" }),
@@ -429,6 +429,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
       onEvent: async () => {},
       onUsage: async () => {},
       onReady: () => {},
+      onPrompt: () => {},
     });
     expect(codexResult.provider).toBe("codex");
     expect(codexCalls).toBe(1);
@@ -466,6 +467,7 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
         onEvent: async () => {},
         onUsage: async () => {},
         onReady: () => {},
+        onPrompt: () => {},
         onThreadId: (tid) => {
           lastThreadId = tid;
         },

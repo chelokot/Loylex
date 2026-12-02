@@ -2,6 +2,7 @@ import type { AgentJob } from "../../shared/types.ts";
 import type { SteerControl } from "../agent-run.ts";
 import { buildPrompt } from "../prompt.ts";
 import type { StateDatabase } from "../state/database.ts";
+import type { SessionLogKind } from "../state/session-log.ts";
 import type { Telegram } from "../telegram.ts";
 
 const acceptedNotice = "Уточнение передано в работающую задачу.";
@@ -18,6 +19,7 @@ export class SteerDelivery {
     private readonly telegram: Telegram,
     private readonly job: AgentJob,
     private readonly signal: AbortSignal,
+    private readonly record: (kind: SessionLogKind, text: string, raw: unknown) => void,
   ) {
     this.#loop = this.#poll();
   }
@@ -48,23 +50,27 @@ export class SteerDelivery {
           if (this.signal.aborted || this.#control !== control) break;
           let accepted = this.#delivered.get(steer.id);
           if (accepted === undefined) {
-            const prompt = buildPrompt(
-              {
-                ...this.job,
-                messageId: steer.messageId,
-                userId: steer.userId,
-                replyToMessageId: steer.replyToMessageId,
-                replyContext: null,
-                prompt: steer.prompt,
-                context: "",
-                attachments: [],
-              },
-              "",
-            );
+            const prompt = buildPrompt({
+              ...this.job,
+              messageId: steer.messageId,
+              userId: steer.userId,
+              replyToMessageId: steer.replyToMessageId,
+              replyContext: null,
+              prompt: steer.prompt,
+              context: "",
+              attachments: [],
+            });
             accepted = await control.send(prompt, `telegram-steer-${steer.id}`).then(
               () => true,
               () => false,
             );
+            if (accepted) {
+              this.record("steer", prompt, {
+                steer_id: steer.id,
+                message_id: steer.messageId,
+                user_id: steer.userId,
+              });
+            }
             this.#delivered.set(steer.id, accepted);
           }
           await this.#finish(steer.id, accepted);

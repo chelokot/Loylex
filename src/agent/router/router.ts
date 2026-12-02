@@ -1,7 +1,7 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { BridgeEvent, BridgeNotice } from "../../shared/protocol.ts";
 import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
-import { originJob } from "../bridge.ts";
+import { parseOrigin } from "../bridge.ts";
 import { LeylobucksActivity } from "../economy/leylobucks-activity.ts";
 import { LeylobucksCommands } from "../economy/leylobucks-commands.ts";
 import { LeylobucksMode } from "../economy/leylobucks-mode.ts";
@@ -77,12 +77,21 @@ export class Router {
   async handle(event: BridgeEvent): Promise<void> {
     if (event.seq <= this.state.handledSeq()) return;
     if (event.kind === "sent") {
-      const { payload, origin } = event;
-      const jobId = originJob(origin);
+      const { payload } = event;
+      const origin = parseOrigin(event.origin);
       this.state.commitEvent(event.seq, () => {
         this.state.cacheMessage(payload, event.seq);
-        if (jobId !== null)
-          this.state.recordOutboundMessage(jobId, payload.chat.id, payload.message_id);
+        if (origin === null) return;
+        this.state.recordOutboundMessage(origin.jobId, payload.chat.id, payload.message_id);
+        if (origin.status) return;
+        this.state.appendSessionLog({
+          jobId: origin.jobId,
+          threadId: null,
+          provider: null,
+          kind: "sent",
+          text: messageText(payload),
+          raw: payload,
+        });
       });
       return;
     }

@@ -3,6 +3,7 @@ import { type ApprovalSubmission, originHeader } from "../../shared/protocol.ts"
 import { isJsonObject } from "../../shared/telegram-api.ts";
 import type { JsonObject, TelegramMessage } from "../../shared/types.ts";
 import { type BridgeClient, jobOrigin } from "../bridge.ts";
+import { runMemory } from "./memory.ts";
 
 export const sessionTokenHeader = "x-loylex-session";
 
@@ -87,6 +88,7 @@ export function startSessionSocket(options: {
   path: string;
   bridge: BridgeClient;
   sessions: SessionRegistry;
+  stateDatabasePath: string;
 }): SessionSocket {
   const { bridge, sessions } = options;
 
@@ -100,6 +102,12 @@ export function startSessionSocket(options: {
       }
       sessions.markSilent(jobId);
       return Response.json({ ok: true });
+    }
+    if (request.method === "POST" && url.pathname === "/v1/memory") {
+      if (jobId === null) {
+        return Response.json({ error: "memory needs a session token" }, { status: 400 });
+      }
+      return runMemory(options.stateDatabasePath, jobId, await request.text());
     }
     if (!url.pathname.startsWith("/v1/")) {
       return Response.json({ error: "not found" }, { status: 404 });

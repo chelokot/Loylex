@@ -64,6 +64,7 @@ beforeEach(() => {
   writeFileSync(path, "stale socket from a crashed router");
   socket = startSessionSocket({
     path,
+    stateDatabasePath: "",
     bridge: new BridgeClient(bridge.url, bridge.token),
     sessions: {
       jobForToken: (token) => (token === "session-7" ? 7 : null),
@@ -215,6 +216,7 @@ test("answers 502 when the bridge is unreachable so callers retry", async () => 
   const downPath = `${path}.down`;
   const downSocket = startSessionSocket({
     path: downPath,
+    stateDatabasePath: "",
     bridge: new BridgeClient("http://127.0.0.1:9", "token"),
     sessions: noSessions,
   });
@@ -246,6 +248,7 @@ test("keeps a request open while the bridge takes longer than the default idle t
   const slowPath = `${path}.slow`;
   const slowSocket = startSessionSocket({
     path: slowPath,
+    stateDatabasePath: "",
     bridge: new BridgeClient(`http://127.0.0.1:${slowBridge.port}`, "token"),
     sessions: noSessions,
   });

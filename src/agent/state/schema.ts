@@ -200,6 +200,39 @@ export abstract class StateSchema extends StateConnection {
         message INTEGER,
         PRIMARY KEY (chat, seed, user)
       );
+
+      CREATE TABLE IF NOT EXISTS session_log (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        job_id INTEGER NOT NULL REFERENCES jobs(id),
+        thread_id TEXT,
+        provider TEXT,
+        chat_id INTEGER NOT NULL,
+        chat_type TEXT NOT NULL,
+        user_id INTEGER,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        raw TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS session_log_job_idx ON session_log(job_id);
+      CREATE TRIGGER IF NOT EXISTS session_log_no_update BEFORE UPDATE ON session_log
+      BEGIN SELECT RAISE(ABORT, 'session_log is append-only'); END;
+      CREATE TRIGGER IF NOT EXISTS session_log_no_delete BEFORE DELETE ON session_log
+      BEGIN SELECT RAISE(ABORT, 'session_log is append-only'); END;
+
+      CREATE VIEW IF NOT EXISTS session_log_folded AS
+        SELECT seq, replace(replace(text, 'ё', 'е'), 'Ё', 'Е') AS text FROM session_log;
+      CREATE VIRTUAL TABLE IF NOT EXISTS session_log_fts USING fts5(
+        text,
+        content = 'session_log_folded',
+        content_rowid = 'seq',
+        tokenize = 'unicode61 remove_diacritics 2'
+      );
+      CREATE TRIGGER IF NOT EXISTS session_log_index AFTER INSERT ON session_log
+      BEGIN
+        INSERT INTO session_log_fts (rowid, text)
+        VALUES (NEW.seq, replace(replace(NEW.text, 'ё', 'е'), 'Ё', 'Е'));
+      END;
     `);
     if (fresh) {
       const seed = this.connection.query("INSERT INTO trigger_names (name) VALUES (?)");
