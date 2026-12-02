@@ -1,0 +1,66 @@
+import type { TelegramMessage, TelegramUpdate } from "./types.ts";
+
+export const routerOperatorId = 426043802;
+
+export const bridgeOnlyTelegramMethods = [
+  "getUpdates",
+  "setWebhook",
+  "deleteWebhook",
+  "logOut",
+  "close",
+] as const;
+
+export type BridgeNotice =
+  | { notice: "router_offline"; since: string }
+  | { notice: "router_online" }
+  | { notice: "status_expired"; statusId: string; chatId: number; messageId: number | null };
+
+export type BridgeEvent =
+  | { seq: number; at: string; replayed: boolean; kind: "update"; payload: TelegramUpdate }
+  | { seq: number; at: string; replayed: boolean; kind: "sent"; payload: TelegramMessage }
+  | { seq: number; at: string; replayed: boolean; kind: "bridge"; payload: BridgeNotice };
+
+export type EventClientMessage =
+  | { hello: { generation: number; after: number | null } }
+  | { ack: number };
+
+export const supersededCloseCode = 4001;
+
+export type StatusCreate = {
+  chatId: number;
+  replyTo: number | null;
+  messageThreadId: number | null;
+  markdown: string;
+  leaseSeconds: number;
+};
+
+export type StatusUpdate = { markdown: string | null; leaseSeconds: number | null };
+
+export type StatusFinish = { keep: false } | { keep: true; markdown: string };
+
+export type LegacyTable =
+  | "jobs"
+  | "job_steers"
+  | "outbound_messages"
+  | "leylobucks_accounts"
+  | "leylobucks_activity"
+  | "leylobucks_quiz_sessions"
+  | "leylobucks_transactions"
+  | "mines_players"
+  | "user_progress";
+
+export type LegacyExport = Record<LegacyTable, Array<Record<string, unknown>>>;
+
+export type ApprovalRequest =
+  | { kind: "merge"; pr: number }
+  | { kind: "command"; command: string; cwd: string | null; timeoutSeconds: number }
+  | { kind: "github"; method: "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body: unknown }
+  | { kind: "t3"; machine: string; action: string; arguments: unknown };
+
+export type ApprovalState = "pending" | "approved" | "rejected" | "executing" | "done" | "failed";
+
+export type ApprovalStatus = {
+  id: string;
+  state: ApprovalState;
+  result: { exitCode: number | null; output: string } | null;
+};
