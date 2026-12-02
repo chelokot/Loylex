@@ -251,6 +251,20 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.host.calls("pm3"), [["restart", "loylex-dreamdb", "--no-build"]] * 2)
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
 
+    def test_unhealthy_bridge_after_a_dreamdb_pin_restores_dreamdb_then_the_bridge(self) -> None:
+        self.commit_dreamdb_pin()
+        self.host.state["unhealthy"] = ["loylex-bridge"]
+        self.host.save()
+        deployed = self.compose_path.read_text()
+        status, body = self.deploy(NEW)
+        self.assertEqual(status, 500)
+        self.assertIn("bridge failed health verification", body["error"])
+        self.assertEqual(self.compose_path.read_text(), deployed)
+        self.assertEqual(self.host.calls("pm3"), [
+            ["restart", "loylex-dreamdb", "--no-build"], ["restart", "loylex-bridge", "--no-build"],
+        ] * 2)
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
+
 
 class BridgeRoutesTest(SupervisorTestCase):
     def test_status_and_agent_rollback_require_the_bridge_token(self) -> None:

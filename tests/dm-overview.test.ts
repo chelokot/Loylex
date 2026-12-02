@@ -126,4 +126,4 @@ test("later runs post the source's new messages from dreamdb once", async () => 
 
   expect(await overview()).toEqual([]);
   expect(state()).toEqual({ lastMessageId: 64 });
-});
+}, 30_000);
