@@ -1,137 +1,97 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { ApprovalClient } from "../src/bridge/approvals.ts";
-import { LoylexDatabase } from "../src/bridge/database.ts";
-import { BridgeServer } from "../src/bridge/server.ts";
-import type { TelegramClient } from "../src/bridge/telegram.ts";
-import type { JsonObject } from "../src/shared/types.ts";
+import type { TelegramCallbackQuery } from "../src/shared/types.ts";
 
-test("bridge protects approval messages across JSON, multipart and dedicated mutation routes", async () => {
-  const checked: Array<{ method: string; params: JsonObject }> = [];
-  const broker = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      expect(request.headers.get("authorization")).toBe("Bearer bridge-only");
-      const payload = (await request.json()) as { method: string; params: JsonObject };
-      checked.push(payload);
-      return Response.json({ allowed: false });
-    },
-  });
-  const database = new LoylexDatabase(":memory:");
-  database.archiveMessage(
+const identifier = "a".repeat(32);
+const received: Array<{
+  method: string;
+  path: string;
+  authorization: string | null;
+  body: unknown;
+}> = [];
+const supervisor = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    const body = request.method === "POST" ? await request.json() : null;
+    received.push({
+      method: request.method,
+      path,
+      authorization: request.headers.get("authorization"),
+      body,
+    });
+    if (path === "/v1/approvals/submit")
+      return Response.json({ id: identifier, state: "pending", result: null }, { status: 202 });
+    if (path === `/v1/approvals/${identifier}`)
+      return Response.json({
+        id: identifier,
+        state: "done",
+        result: { exitCode: 0, output: "ok" },
+      });
+    if (path === "/v1/approvals/callback")
+      return Response.json({ accepted: true, state: "executing" });
+    if (path === "/v1/bridge/rollback-agent") return Response.json({ ok: true, slot: "green" });
+    if (path === "/v1/bridge/status")
+      return Response.json({
+        deployedSha: "1".repeat(40),
+        activeSlot: "blue",
+        components: { bridge: "active", "agent-blue": "active", "agent-green": "inactive" },
+      });
+    return Response.json({ error: "Approval queue limit reached" }, { status: 400 });
+  },
+});
+afterAll(() => supervisor.stop(true));
+const client = new ApprovalClient("bridge-secret", supervisor.url.origin.toString(), "unused");
+
+test("submit sends the protocol request with the Telegram address and returns its status", async () => {
+  received.length = 0;
+  const status = await client.submit(
+    { chatId: -100, messageId: 10, threadId: null },
+    { kind: "command", command: "uptime", cwd: null, timeoutSeconds: 30 },
+  );
+  expect(status).toEqual({ id: identifier, state: "pending", result: null });
+  expect(received).toEqual([
     {
-      message_id: 10,
-      date: 1,
-      chat: { id: -100, type: "supergroup" },
-      from: { id: 1, is_bot: false, first_name: "Test" },
-      text: "request",
+      method: "POST",
+      path: "/v1/approvals/submit",
+      authorization: "Bearer bridge-secret",
+      body: {
+        chatId: -100,
+        replyId: 10,
+        threadId: null,
+        operation: { kind: "command", command: "uptime", cwd: null, timeoutSeconds: 30 },
+      },
     },
-    "bot_api",
-  );
-  let calls = 0;
-  const telegram = {
-    call: async () => {
-      calls++;
-      return true;
-    },
-    callMultipart: async () => {
-      calls++;
-      return true;
-    },
-    deleteMessage: async () => {
-      calls++;
-      return true;
-    },
-    editMessageCaption: async () => {
-      calls++;
-      return true;
-    },
-  } as unknown as TelegramClient;
-  const server = new BridgeServer(
-    {
-      botToken: "unused",
-      bridgeToken: "agent",
-      databasePath: ":memory:",
-      listenHost: "127.0.0.1",
-      listenPort: 0,
-      pollTimeoutSeconds: 1,
-      contextMessages: 10,
-    },
-    database,
-    telegram,
-    () => true,
-    new ApprovalClient("bridge-only", broker.url.origin, "unused"),
-  );
-  server.start();
-  const route = (server as unknown as { route(request: Request): Promise<Response> }).route.bind(
-    server,
-  );
-  try {
-    for (const method of [
-      "editMessageText",
-      "EDITMESSAGEREPLYMARKUP",
-      "deleteMessages",
-      "setWebhook",
-      "getUpdates",
-    ]) {
-      const response = await route(
-        new Request("http://localhost/v1/telegram/api", {
-          method: "POST",
-          headers: { authorization: "Bearer agent", "content-type": "application/json" },
-          body: JSON.stringify({
-            method,
-            params: { chat_id: -100, message_id: 101, message_ids: [101] },
-          }),
-        }),
-      );
-      expect(response.status).toBe(403);
-    }
-    const form = new FormData();
-    form.set("method", "editMessageMedia");
-    form.set("params", JSON.stringify({ chat_id: -100, message_id: 101 }));
-    form.set("media", new File(["image"], "image.png"));
-    expect(
-      (
-        await route(
-          new Request("http://localhost/v1/telegram/api", {
-            method: "POST",
-            headers: { authorization: "Bearer agent" },
-            body: form,
-          }),
-        )
-      ).status,
-    ).toBe(403);
-    for (const endpoint of ["delete", "edit-caption"]) {
-      expect(
-        (
-          await route(
-            new Request(`http://localhost/v1/telegram/${endpoint}`, {
-              method: "POST",
-              headers: { authorization: "Bearer agent", "content-type": "application/json" },
-              body: JSON.stringify({ chatId: -100, messageId: 101, caption: "replacement" }),
-            }),
-          )
-        ).status,
-      ).toBe(403);
-    }
-    expect(checked).toHaveLength(8);
-    expect(calls).toBe(0);
-    broker.stop(true);
-    await expect(
-      new ApprovalClient("bridge-only", broker.url.origin, "unused").guard("deleteMessage", {
-        chat_id: -100,
-        message_id: 101,
-      }),
-    ).rejects.toThrow();
-  } finally {
-    server.stop();
-    broker.stop(true);
-    database.close();
-  }
+  ]);
 });
 
-test("ordinary messaging does not depend on the approval broker", async () => {
-  const client = new ApprovalClient("bridge-only", "http://127.0.0.1:1", "unused");
-  await client.guard("sendMessage", { chat_id: -100, text: "normal reply" });
-  await client.guard("getChat", { chat_id: -100 });
+test("status, callback, rollback and deployment status use the supervisor routes", async () => {
+  received.length = 0;
+  const callback: TelegramCallbackQuery = {
+    id: "1",
+    from: { id: 426043802, is_bot: false, first_name: "Operator" },
+    chat_instance: "1",
+    data: `approve:${identifier}`,
+  };
+  expect(await client.status(identifier)).toEqual({
+    id: identifier,
+    state: "done",
+    result: { exitCode: 0, output: "ok" },
+  });
+  expect(await client.callback(callback)).toEqual({ accepted: true, state: "executing" });
+  expect(await client.rollbackAgent()).toEqual({ ok: true, slot: "green" });
+  expect((await client.deploymentStatus()).activeSlot).toBe("blue");
+  expect(received.map(({ method, path, body }) => [method, path, body])).toEqual([
+    ["GET", `/v1/approvals/${identifier}`, null],
+    ["POST", "/v1/approvals/callback", callback],
+    ["POST", "/v1/bridge/rollback-agent", {}],
+    ["GET", "/v1/bridge/status", null],
+  ]);
+});
+
+test("a supervisor refusal surfaces its status and message", async () => {
+  await expect(client.status("b".repeat(32))).rejects.toThrow(
+    `Supervisor 400: ${JSON.stringify({ error: "Approval queue limit reached" })}`,
+  );
 });

@@ -1,8 +1,9 @@
 import type { Server } from "bun";
 import { isContextualAssessment, unavailableAssessment } from "../shared/assessment.ts";
+import type { ApprovalRequest } from "../shared/protocol.ts";
 import type { AgentCompletion, AgentEvent } from "../shared/types.ts";
 import { isAgentTokenUsage } from "../shared/usage.ts";
-import { type ApprovalClient, ApprovalDeniedError } from "./approvals.ts";
+import type { ApprovalClient } from "./approvals.ts";
 import { archiveRoute } from "./archive-routes.ts";
 import type { BridgeConfig } from "./config.ts";
 import type { LoylexDatabase } from "./database.ts";
@@ -65,7 +66,7 @@ export class BridgeServer {
 
     try {
       if (request.method === "POST" && url.pathname === "/v1/approvals") {
-        const payload = await body<{ jobId?: unknown; operation?: unknown }>(request);
+        const payload = await body<{ jobId?: unknown; operation: ApprovalRequest }>(request);
         if (typeof payload.jobId !== "number" || !Number.isSafeInteger(payload.jobId)) {
           return json({ error: "jobId is required" }, 400);
         }
@@ -304,20 +305,13 @@ export class BridgeServer {
         return json(this.database.usageReport(chatId, limit));
       }
 
-      const telegramResponse = await telegramRoute(
-        request,
-        url,
-        this.database,
-        this.telegram,
-        this.approvals,
-      );
+      const telegramResponse = await telegramRoute(request, url, this.database, this.telegram);
       if (telegramResponse) {
         return telegramResponse;
       }
 
       return json({ error: "not found" }, 404);
     } catch (error) {
-      if (error instanceof ApprovalDeniedError) return json({ error: error.message }, 403);
       const message = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({ level: "error", message, path: url.pathname }));
       return json({ error: message }, 500);

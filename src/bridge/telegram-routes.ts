@@ -6,7 +6,6 @@ import {
   telegramApiMaxFileCount,
   telegramApiMaxTotalFileBytes,
 } from "../shared/telegram-api.ts";
-import type { ApprovalClient } from "./approvals.ts";
 import type { LoylexDatabase } from "./database.ts";
 import { body, json } from "./http-json.ts";
 import type { TelegramClient } from "./telegram.ts";
@@ -27,7 +26,6 @@ export async function telegramRoute(
   url: URL,
   database: LoylexDatabase,
   telegram: TelegramClient,
-  approvals: ApprovalClient | null,
 ): Promise<Response | null> {
   if (request.method === "GET" && url.pathname === "/v1/media") {
     const fileId = url.searchParams.get("file_id");
@@ -271,7 +269,6 @@ export async function telegramRoute(
           400,
         );
       }
-      await approvals?.guard(method, parameters);
       const result = await telegram.callMultipart(method, parameters, files);
       return json({ method, result });
     }
@@ -289,7 +286,6 @@ export async function telegramRoute(
     if (!isJsonObject(parameters)) {
       return json({ error: "params must be a JSON object" }, 400);
     }
-    await approvals?.guard(payload.method, parameters);
     const result = await telegram.call(payload.method, parameters);
     return json({ method: payload.method, result });
   }
@@ -318,10 +314,6 @@ export async function telegramRoute(
     if (!database.chatExists(payload.chatId)) {
       return json({ error: "unknown chat" }, 403);
     }
-    await approvals?.guard("editMessageCaption", {
-      chat_id: payload.chatId,
-      message_id: payload.messageId,
-    });
     await telegram.editMessageCaption(payload.chatId, payload.messageId, payload.caption);
     return json({ chatId: payload.chatId, messageId: payload.messageId });
   }
@@ -340,10 +332,6 @@ export async function telegramRoute(
     if (!database.chatExists(payload.chatId)) {
       return json({ error: "unknown chat" }, 403);
     }
-    await approvals?.guard("deleteMessage", {
-      chat_id: payload.chatId,
-      message_id: payload.messageId,
-    });
     const deleted = await telegram.deleteMessage(payload.chatId, payload.messageId);
     return json({
       chatId: payload.chatId,

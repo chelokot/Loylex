@@ -1,7 +1,18 @@
 import { readFileSync } from "node:fs";
-import type { JsonObject, TelegramCallbackQuery } from "../shared/types.ts";
+import type { ApprovalRequest, ApprovalState, ApprovalStatus } from "../shared/protocol.ts";
+import type { TelegramCallbackQuery } from "../shared/types.ts";
 
-export class ApprovalDeniedError extends Error {}
+export type ApprovalAddress = { chatId: number; messageId: number; threadId: number | null };
+export type AgentSlot = "blue" | "green";
+export type ComponentState = "active" | "activating" | "inactive";
+export type DeploymentStatus = {
+  deployedSha: string;
+  activeSlot: AgentSlot;
+  components: Record<"bridge" | "agent-blue" | "agent-green", ComponentState>;
+};
+
+const requestTimeoutMs = 120_000;
+const rollbackTimeoutMs = 20 * 60_000;
 
 export class ApprovalClient {
   constructor(
@@ -17,65 +28,49 @@ export class ApprovalClient {
     if (!certificatePath) throw new Error("LOYLEX_BRIDGE_SUPERVISOR_CA_FILE is required");
     return new ApprovalClient(
       readFileSync(path, "utf8").trim(),
-      "https://host.containers.internal:8791",
+      "https://host.containers.internal:8790",
       readFileSync(certificatePath, "utf8"),
     );
   }
 
-  private async request(path: string, payload?: unknown): Promise<unknown> {
-    const response = await fetch(`${this.baseUrl}/v1/approvals/${path}`, {
+  private async request<Result>(
+    path: string,
+    payload: unknown,
+    timeoutMs = requestTimeoutMs,
+  ): Promise<Result> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
       method: payload === undefined ? "GET" : "POST",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(timeoutMs),
       tls: { ca: this.certificate },
     });
-    if (!response.ok)
-      throw new Error(`Approval broker ${response.status}: ${await response.text()}`);
-    return response.json();
+    if (!response.ok) throw new Error(`Supervisor ${response.status}: ${await response.text()}`);
+    return (await response.json()) as Result;
   }
 
-  submit(
-    address: { chatId: number; messageId: number; threadId: number | null },
-    operation: unknown,
-  ): Promise<unknown> {
-    return this.request("submit", {
+  submit(address: ApprovalAddress, request: ApprovalRequest): Promise<ApprovalStatus> {
+    return this.request("/v1/approvals/submit", {
       chatId: address.chatId,
       replyId: address.messageId,
       threadId: address.threadId,
-      operation,
+      operation: request,
     });
   }
 
-  status(identifier: string): Promise<unknown> {
-    return this.request(identifier);
+  status(identifier: string): Promise<ApprovalStatus> {
+    return this.request(`/v1/approvals/${identifier}`, undefined);
   }
 
-  async callback(callback: TelegramCallbackQuery): Promise<{ accepted: boolean; state?: string }> {
-    return (await this.request("callback", callback)) as { accepted: boolean; state?: string };
+  callback(callback: TelegramCallbackQuery): Promise<{ accepted: boolean; state?: ApprovalState }> {
+    return this.request("/v1/approvals/callback", callback);
   }
 
-  async guard(method: string, parameters: JsonObject): Promise<void> {
-    const normalized = method.toLowerCase();
-    if (
-      !normalized.startsWith("editmessage") &&
-      !normalized.startsWith("deletemessage") &&
-      ![
-        "getupdates",
-        "setwebhook",
-        "deletewebhook",
-        "logout",
-        "close",
-        "deleteforumtopic",
-        "deletebusinessmessages",
-      ].includes(normalized)
-    )
-      return;
-    const result = (await this.request("telegram-guard", {
-      method: normalized,
-      params: parameters,
-    })) as { allowed: boolean };
-    if (!result.allowed)
-      throw new ApprovalDeniedError("This Telegram operation is protected by the approval broker");
+  rollbackAgent(): Promise<{ ok: true; slot: AgentSlot }> {
+    return this.request("/v1/bridge/rollback-agent", {}, rollbackTimeoutMs);
+  }
+
+  deploymentStatus(): Promise<DeploymentStatus> {
+    return this.request("/v1/bridge/status", undefined);
   }
 }
