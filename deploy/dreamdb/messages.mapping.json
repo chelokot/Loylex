@@ -27,6 +27,7 @@
       }
     },
     "source": { "type": "string" },
+    "edit_count": { "type": "long" },
     "raw": { "type": "string" }
   }
 }

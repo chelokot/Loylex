@@ -1,4 +1,4 @@
-import { type ArchiveBatch, type ArchivedMessage, archiveBatch } from "./archive-documents.ts";
+import type { ArchiveBatch } from "./archive-documents.ts";
 import type { DreamdbConfig } from "./config.ts";
 import type { Metrics } from "./metrics.ts";
 
@@ -63,6 +63,17 @@ export class Dreamdb implements ArchiveStore {
     };
   }
 
+  async countWithout(
+    collection: ArchiveCollection,
+    field: string,
+  ): Promise<{ exact: boolean; count: number }> {
+    const response = await this.#post<{ exact: boolean; doc_count: number }>(
+      `${collection}/aggregate`,
+      { filter: { not: { exists: { field } } }, aggs: {} },
+    );
+    return { exact: response.exact, count: response.doc_count };
+  }
+
   async #post<T>(path: string, body: unknown): Promise<T> {
     const response = await fetch(`${this.config.syncUrl}/api/collections/${path}`, {
       method: "POST",
@@ -79,13 +90,13 @@ export class Dreamdb implements ArchiveStore {
   }
 }
 
-export async function archiveMessages(
+export async function writeArchive(
   store: ArchiveStore,
-  messages: ArchivedMessage[],
+  batch: ArchiveBatch,
   ifAbsent: boolean,
 ): Promise<UpsertRejection[]> {
-  const batch = archiveBatch(messages);
   const rejected = await Promise.all([
+    store.upsert("events", batch.events, true),
     store.upsert("chats", batch.chats, ifAbsent),
     store.upsert("users", batch.users, ifAbsent),
     store.upsert("messages", batch.messages, ifAbsent),
