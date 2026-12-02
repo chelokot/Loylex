@@ -1,4 +1,5 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
+import { pathToFileURL } from "node:url";
 import type { LegacyExport, LegacyTable } from "../shared/protocol.ts";
 
 const legacyTables: LegacyTable[] = [
@@ -13,8 +14,15 @@ const legacyTables: LegacyTable[] = [
   "user_progress",
 ];
 
+export function openLegacyDatabase(path: string): Database {
+  return new Database(
+    `${pathToFileURL(path).href}?immutable=1`,
+    constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI,
+  );
+}
+
 export function legacyExport(path: string): LegacyExport {
-  const database = new Database(path, { readonly: true, strict: true });
+  const database = openLegacyDatabase(path);
   try {
     const existing = new Set(
       database

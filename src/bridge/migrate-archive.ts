@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -11,6 +11,7 @@ import {
 } from "./archive-documents.ts";
 import { legacyDatabasePath, loadDreamdbConfig } from "./config.ts";
 import { Dreamdb } from "./dreamdb.ts";
+import { openLegacyDatabase } from "./legacy-export.ts";
 import { Metrics } from "./metrics.ts";
 
 const usage =
@@ -82,7 +83,7 @@ const { values, positionals } = parseArgs({
   options: { legacy: { type: "string", default: legacyDatabasePath() } },
 });
 const [command, directory] = positionals;
-const legacy = new Database(values.legacy, { readonly: true, strict: true });
+const legacy = openLegacyDatabase(values.legacy);
 try {
   if (command === "sources" && directory !== undefined) await writeSources(legacy, directory);
   else if (command === "compare") process.exitCode = (await compare(legacy)) ? 0 : 1;

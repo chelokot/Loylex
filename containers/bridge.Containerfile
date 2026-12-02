@@ -7,7 +7,8 @@ COPY --chown=bun:bun src ./src
 
 USER bun
 
-ENV LOYLEX_DATABASE_PATH=/data/loylex.sqlite
+ENV LOYLEX_DATABASE_PATH=/data/bridge.sqlite
+ENV LOYLEX_LEGACY_DATABASE_PATH=/legacy/loylex.sqlite
 ENV LOYLEX_LISTEN_HOST=0.0.0.0
 ENV LOYLEX_LISTEN_PORT=8787
 

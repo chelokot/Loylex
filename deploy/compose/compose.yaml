@@ -4,6 +4,10 @@ x-pm3:
   loylex-bridge:
     required_services:
       - bridge
+  loylex-dreamdb:
+    required_services:
+      - dreamdb-sync
+      - dreamdb-search
   loylex-worker-blue:
     required_services:
       - agent-blue
@@ -21,18 +25,26 @@ services:
       - loylex
     volumes:
       - bridge-data:/data:Z,U
+      - legacy-data:/legacy:ro,z
     secrets:
       - loylex-telegram-token
       - loylex-bridge-token
       - loylex-bridge-supervisor-token
       - loylex-bridge-supervisor-ca
+      - loylex-dreamdb-write-key
+      - loylex-github-app-key
     environment:
       TELEGRAM_BOT_TOKEN_FILE: /run/secrets/loylex-telegram-token
       LOYLEX_BRIDGE_TOKEN_FILE: /run/secrets/loylex-bridge-token
-      LOYLEX_DATABASE_PATH: /data/loylex.sqlite
+      LOYLEX_DATABASE_PATH: /data/bridge.sqlite
+      LOYLEX_LEGACY_DATABASE_PATH: /legacy/loylex.sqlite
       LOYLEX_BRIDGE_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-bridge-supervisor-token
       LOYLEX_BRIDGE_SUPERVISOR_CA_FILE: /run/secrets/loylex-bridge-supervisor-ca
-      LOYLEX_CONTEXT_MESSAGES: "80"
+      DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
+      DREAMDB_WRITE_KEY_FILE: /run/secrets/loylex-dreamdb-write-key
+      LOYLEX_GITHUB_APP_ID: PLACEHOLDER_SET_BY_LEAD
+      LOYLEX_GITHUB_INSTALLATION_ID: PLACEHOLDER_SET_BY_LEAD
+      LOYLEX_GITHUB_APP_KEY_FILE: /run/secrets/loylex-github-app-key
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -55,6 +67,92 @@ services:
       retries: 3
       start_period: 20s
 
+  dreamdb-sync:
+    profiles:
+      - dreamdb
+    image: ghcr.io/chelokot/dreamdb@sha256:PLACEHOLDER_SET_BY_LEAD
+    container_name: loylex-dreamdb-sync
+    command:
+      - dreamdb-sync
+    networks:
+      - loylex
+    volumes:
+      - dreamdb:/var/lib/dreamdb:z,U
+    environment:
+      DREAMDB_CATALOG: /var/lib/dreamdb/catalog
+      DREAMDB_AUTH: /var/lib/dreamdb/auth.json
+      DREAMDB_LISTEN: 0.0.0.0:8738
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nodev,nosuid,noexec,size=128m
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    cpus: 1.0
+    mem_limit: 3g
+    pids_limit: 512
+    pull_policy: missing
+    restart: always
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://127.0.0.1:8738/health
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  dreamdb-search:
+    profiles:
+      - dreamdb
+    image: ghcr.io/chelokot/dreamdb@sha256:PLACEHOLDER_SET_BY_LEAD
+    container_name: loylex-dreamdb-search
+    command:
+      - dreamdb-search
+    networks:
+      - loylex
+    volumes:
+      - dreamdb:/var/lib/dreamdb:z,U
+    environment:
+      DREAMDB_CATALOG: /var/lib/dreamdb/catalog
+      DREAMDB_AUTH: /var/lib/dreamdb/auth.json
+      DREAMDB_LISTEN: 0.0.0.0:8737
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nodev,nosuid,noexec,size=128m
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    cpus: 1.0
+    mem_limit: 3g
+    pids_limit: 512
+    pull_policy: missing
+    restart: always
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -sS
+        - -o
+        - /dev/null
+        - http://127.0.0.1:8737/api/collections
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
   agent-blue:
     profiles:
       - blue
@@ -75,6 +173,10 @@ services:
         uid: "1000"
         gid: "1000"
         mode: "0400"
+      - source: loylex-dreamdb-read-key
+        uid: "1000"
+        gid: "1000"
+        mode: "0400"
     read_only: true
     tmpfs:
       - /tmp:rw,nodev,nosuid,size=256m
@@ -86,6 +188,9 @@ services:
       LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
       LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
+      DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
+      DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
+      DREAMDB_READ_KEY_FILE: /run/secrets/loylex-dreamdb-read-key
       LOYLEX_WORKER_SLOT: blue
       LOYLEX_AGENT_PROVIDER: claude
       CODEX_MODEL: gpt-6.2-sol
@@ -132,6 +237,10 @@ services:
         uid: "1000"
         gid: "1000"
         mode: "0400"
+      - source: loylex-dreamdb-read-key
+        uid: "1000"
+        gid: "1000"
+        mode: "0400"
     read_only: true
     tmpfs:
       - /tmp:rw,nodev,nosuid,size=256m
@@ -143,6 +252,9 @@ services:
       LOYLEX_SUPERVISOR_URL: http://host.containers.internal:8790
       LOYLEX_SUPERVISOR_TOKEN_FILE: /run/secrets/loylex-supervisor-token
       OPENAI_API_KEY_FILE: /run/secrets/loylex-openai-api-key
+      DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
+      DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
+      DREAMDB_READ_KEY_FILE: /run/secrets/loylex-dreamdb-read-key
       LOYLEX_WORKER_SLOT: green
       LOYLEX_AGENT_PROVIDER: claude
       CODEX_MODEL: gpt-6.2-sol
@@ -171,7 +283,13 @@ services:
 
 volumes:
   bridge-data:
+    name: loylex-bridge-data
+    external: true
+  legacy-data:
     name: loylex-gateway-data
+    external: true
+  dreamdb:
+    name: loylex-dreamdb
     external: true
   agent-home:
     name: loylex-agent-home
@@ -206,4 +324,10 @@ secrets:
   loylex-bridge-supervisor-ca:
     external: true
   loylex-openai-api-key:
+    external: true
+  loylex-dreamdb-write-key:
+    external: true
+  loylex-dreamdb-read-key:
+    external: true
+  loylex-github-app-key:
     external: true

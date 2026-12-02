@@ -1,14 +1,19 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type ApprovalRequest, routerOperatorId } from "../src/shared/protocol.ts";
 import { eventually, type RouterClient, TestBridge } from "./support/bridge.ts";
 import type { RecordedCall } from "./support/fake-telegram.ts";
 
 let bridge: TestBridge;
 const ackers: Timer[] = [];
+const cleanups: Array<() => void> = [];
 
 afterEach(async () => {
   for (const acker of ackers.splice(0)) clearInterval(acker);
+  for (const cleanup of cleanups.splice(0)) cleanup();
   await bridge.stop();
 });
 
@@ -135,16 +140,23 @@ test("approvals are forwarded to the supervisor and their callbacks are answered
   await router.waitFor((event) => event.kind === "update" && "callback_query" in event.payload);
 });
 
-test("the legacy export returns the v1 tables that move to the agent", async () => {
-  bridge = new TestBridge();
-  const legacy = new Database(bridge.config.legacyDatabasePath, { create: true });
+test("the legacy export reads the v1 tables that move to the agent from a read-only mount", async () => {
+  const mount = mkdtempSync(join(tmpdir(), "loylex-legacy-"));
+  const path = join(mount, "loylex.sqlite");
+  const legacy = new Database(path, { create: true });
   legacy.exec(`
+    PRAGMA journal_mode = WAL;
     CREATE TABLE mines_players (user_id INTEGER PRIMARY KEY, balance INTEGER);
     INSERT INTO mines_players VALUES (7, 120), (8, 0);
     CREATE TABLE messages (chat_id INTEGER, message_id INTEGER);
   `);
   legacy.close();
-  await bridge.start();
+  chmodSync(mount, 0o555);
+  cleanups.push(() => {
+    chmodSync(mount, 0o755);
+    rmSync(mount, { recursive: true, force: true });
+  });
+  bridge = await new TestBridge({ legacyDatabasePath: path }).start();
   const exported = (await (await bridge.fetch("/v1/legacy/export")).json()) as Record<
     string,
     unknown[]
