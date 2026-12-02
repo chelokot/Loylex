@@ -198,40 +198,29 @@ const user = { id: 7, is_bot: false, first_name: "User" };
 
 test("every edit is its own event while the message keeps its latest text and counts edits across flushes", async () => {
   bridge = await new TestBridge().start();
-  const original = bridge.telegram.message(-100, "first draft");
+  const question = bridge.telegram.message(-100, "question");
+  const original = bridge.telegram.message(-100, "first draft", { reply_to_message: question });
   const id = `-100:${original.message_id}`;
   const edited = (text: string) => ({
     edited_message: { ...original, text, edit_date: original.date + 1 },
   });
   bridge.telegram.push({ message: original });
   bridge.telegram.push(edited("second draft"));
-  await eventually(() =>
-    expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({
-      text: "second draft",
-      edit_count: 1,
-    }),
-  );
+  await eventually(() => expect(archiveCursor()).toBe(2));
+  expect(bridge.dreamdb.documents("messages").get(id)).toMatchObject({
+    text: "second draft",
+    edit_count: 1,
+  });
+  const subject = {
+    kind: "update",
+    chat_id: -100,
+    message_id: original.message_id,
+    from_user_id: 7,
+    reply_to_message_id: question.message_id,
+  };
   expect(events()).toEqual([
-    {
-      id: "1",
-      seq: 1,
-      kind: "update",
-      update_type: "message",
-      chat_id: -100,
-      message_id: original.message_id,
-      from_user_id: 7,
-      text: "first draft",
-    },
-    {
-      id: "2",
-      seq: 2,
-      kind: "update",
-      update_type: "edited_message",
-      chat_id: -100,
-      message_id: original.message_id,
-      from_user_id: 7,
-      text: "second draft",
-    },
+    { id: "1", seq: 1, update_type: "message", text: "first draft", ...subject },
+    { id: "2", seq: 2, update_type: "edited_message", text: "second draft", ...subject },
   ]);
   expect(JSON.parse(String(bridge.dreamdb.documents("events").get("1")?.raw))).toEqual({
     update_id: 1,
@@ -310,6 +299,7 @@ test("reactions, member changes, callbacks on inaccessible messages and bridge n
       message: { message_id: 42, date: 0, chat: group },
     },
   });
+  await eventually(() => expect(archiveCursor()).toBe(3));
   const status = await bridge.fetch("/v1/status", {
     method: "POST",
     headers: { "content-type": "application/json" },

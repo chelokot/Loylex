@@ -47,7 +47,8 @@ A collection cannot be created empty, so the collections are built from the v1 a
    done
    ```
 
-   Without a legacy archive, create each collection from a one-line `posts.jsonl` seed document,
+   Without a legacy archive, or for a collection whose source came out empty (`events` when the
+   legacy `updates` table is empty), create it from a one-line `posts.jsonl` seed document,
    then remove it with `dreamdb collection --catalog /var/lib/dreamdb/catalog --name <c> delete --id <seed id>`.
 3. Write `/var/lib/dreamdb/auth.json` as `{"master_key": {"sha256": "<hex digest of the master key>"}}`
    and start `dreamdb-sync` and `dreamdb-search` (pm3 project `loylex-dreamdb`).
