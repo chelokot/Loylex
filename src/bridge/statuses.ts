@@ -1,5 +1,10 @@
 import type { Database } from "bun:sqlite";
-import type { StatusCreate, StatusFinish, StatusUpdate } from "../shared/protocol.ts";
+import type {
+  StatusCreate,
+  StatusCreated,
+  StatusFinish,
+  StatusUpdate,
+} from "../shared/protocol.ts";
 import type { TelegramMessage } from "../shared/types.ts";
 import type { BotApi } from "./bot-api.ts";
 import type { EventLog } from "./event-log.ts";
@@ -63,7 +68,7 @@ export class Statuses {
     for (const timer of this.#timers.values()) clearTimeout(timer);
   }
 
-  create(status: StatusCreate): string {
+  async create(status: StatusCreate): Promise<StatusCreated> {
     const row = this.database
       .query<{ id: number }, [number, number | null, number | null, string, number]>(`
         INSERT INTO statuses (chat_id, reply_to, message_thread_id, markdown, lease_expires_at)
@@ -77,8 +82,12 @@ export class Statuses {
         Date.now() + status.leaseSeconds * 1_000,
       );
     if (row === null) throw new Error("status insert returned no row");
-    this.#schedule(row.id);
-    return String(row.id);
+    await this.#enqueue(row.id, () => this.#render(row.id)).catch(() => {});
+    return {
+      statusId: String(row.id),
+      messageId: this.#row(row.id)?.message_id ?? null,
+      draftId: status.chatId > 0 ? row.id : null,
+    };
   }
 
   update(id: number, update: StatusUpdate): boolean {

@@ -28,18 +28,22 @@ export abstract class StateJobResults extends StateJobProgress {
       );
   }
 
+  recordOutboundMessage(jobId: number, chatId: number, messageId: number): void {
+    this.connection
+      .query(`
+        INSERT INTO outbound_messages (chat_id, message_id, job_id, codex_thread_id, sent_at)
+        SELECT ?1, ?2, id, codex_thread_id, ?3 FROM jobs WHERE id = ?4
+        ON CONFLICT(chat_id, message_id) DO UPDATE SET
+          job_id = excluded.job_id,
+          codex_thread_id = COALESCE(excluded.codex_thread_id, outbound_messages.codex_thread_id)
+      `)
+      .run(chatId, messageId, Date.now(), jobId);
+  }
+
   recordSessionMessage(jobId: number, message: TelegramMessage, text: string): void {
     this.connection
       .transaction(() => {
-        this.connection
-          .query(`
-            INSERT INTO outbound_messages (chat_id, message_id, job_id, codex_thread_id, sent_at)
-            SELECT ?1, ?2, id, codex_thread_id, ?3 FROM jobs WHERE id = ?4
-            ON CONFLICT(chat_id, message_id) DO UPDATE SET
-              job_id = excluded.job_id,
-              codex_thread_id = COALESCE(excluded.codex_thread_id, outbound_messages.codex_thread_id)
-          `)
-          .run(message.chat.id, message.message_id, Date.now(), jobId);
+        this.recordOutboundMessage(jobId, message.chat.id, message.message_id);
         this.connection
           .query(`
             UPDATE jobs SET

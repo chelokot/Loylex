@@ -34,6 +34,8 @@ export type StatusCreate = {
   leaseSeconds: number;
 };
 
+export type StatusCreated = { statusId: string; messageId: number | null; draftId: number | null };
+
 export type StatusUpdate = { markdown: string | null; leaseSeconds: number | null };
 
 export type StatusFinish = { keep: false } | { keep: true; markdown: string };

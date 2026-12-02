@@ -5,6 +5,7 @@ import type {
   EventClientMessage,
   LegacyExport,
   StatusCreate,
+  StatusCreated,
   StatusFinish,
   StatusUpdate,
 } from "../../src/shared/protocol.ts";
@@ -255,7 +256,12 @@ export class FakeBridge {
         leaseSeconds: create.leaseSeconds,
         finished: null,
       });
-      return Response.json({ statusId });
+      const created: StatusCreated = {
+        statusId,
+        messageId: null,
+        draftId: create.chatId > 0 ? Number(statusId) : null,
+      };
+      return Response.json(created);
     }
     const status = id === undefined ? undefined : this.statuses.get(id);
     if (!status) return Response.json({ error: "unknown status" }, { status: 404 });

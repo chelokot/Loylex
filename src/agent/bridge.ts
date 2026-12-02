@@ -1,4 +1,10 @@
-import type { LegacyExport, StatusCreate, StatusFinish, StatusUpdate } from "../shared/protocol.ts";
+import type {
+  LegacyExport,
+  StatusCreate,
+  StatusCreated,
+  StatusFinish,
+  StatusUpdate,
+} from "../shared/protocol.ts";
 import type { JsonObject } from "../shared/types.ts";
 import { retryTransient } from "./retry.ts";
 
@@ -41,12 +47,11 @@ export class BridgeClient {
     return (await response.json()) as TelegramResponse;
   }
 
-  async createStatus(status: StatusCreate): Promise<string> {
-    const created = await this.json<{ statusId: string }>("/v1/status", {
+  createStatus(status: StatusCreate): Promise<StatusCreated> {
+    return this.json<StatusCreated>("/v1/status", {
       method: "POST",
       body: JSON.stringify(status),
     });
-    return created.statusId;
   }
 
   async updateStatus(statusId: string, update: StatusUpdate): Promise<void> {

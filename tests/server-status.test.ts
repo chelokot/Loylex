@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import type { BridgeEvent } from "../src/shared/protocol.ts";
+import type { BridgeEvent, StatusCreated } from "../src/shared/protocol.ts";
 import { eventually, TestBridge } from "./support/bridge.ts";
 import type { RecordedCall } from "./support/fake-telegram.ts";
 
@@ -17,7 +17,7 @@ function send(method: "POST" | "PATCH" | "DELETE", path: string, body: unknown) 
   });
 }
 
-async function createStatus(chatId: number, leaseSeconds = 30): Promise<string> {
+async function createStatus(chatId: number, leaseSeconds = 30): Promise<StatusCreated> {
   const response = await send("POST", "/v1/status", {
     chatId,
     replyTo: 5,
@@ -26,7 +26,7 @@ async function createStatus(chatId: number, leaseSeconds = 30): Promise<string> 
     leaseSeconds,
   });
   expect(response.status).toBe(201);
-  return ((await response.json()) as { statusId: string }).statusId;
+  return (await response.json()) as StatusCreated;
 }
 
 const markdownOf = (call: RecordedCall) =>
@@ -35,7 +35,7 @@ const markdownOf = (call: RecordedCall) =>
 test("a group status is one message whose edits are coalesced and which keeps a final version", async () => {
   bridge = await new TestBridge().start();
   const router = await bridge.router({ generation: 1, after: null });
-  const statusId = await createStatus(-100);
+  const { statusId, messageId } = await createStatus(-100);
   const [sent] = await eventually(() => {
     const calls = bridge.telegram.callsOf("sendRichMessage");
     expect(calls).toHaveLength(1);
@@ -50,6 +50,7 @@ test("a group status is one message whose edits are coalesced and which keeps a 
     BridgeEvent,
     { kind: "sent" }
   >;
+  expect(messageId).toBe(payload.message_id);
 
   for (const step of ["step 1", "step 2", "step 3"])
     expect((await send("PATCH", `/v1/status/${statusId}`, { markdown: step })).status).toBe(200);
@@ -75,7 +76,7 @@ test("a group status is one message whose edits are coalesced and which keeps a 
 
 test("deleting a group status removes its message", async () => {
   bridge = await new TestBridge().start();
-  const statusId = await createStatus(-100);
+  const { statusId } = await createStatus(-100);
   await eventually(() => expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1));
   expect(await (await send("DELETE", `/v1/status/${statusId}`, { keep: false })).json()).toEqual({
     messageId: null,
@@ -85,20 +86,21 @@ test("deleting a group status removes its message", async () => {
 
 test("a private status streams a stoppable draft and leaves either a final message or nothing", async () => {
   bridge = await new TestBridge().start();
-  const kept = await createStatus(5);
+  const { statusId: kept, draftId } = await createStatus(5);
   await eventually(() =>
     expect(bridge.telegram.callsOf("sendRichMessageDraft")[0]?.params).toEqual({
       chat_id: 5,
-      draft_id: Number(kept),
+      draft_id: draftId,
       rich_message: { markdown: "working" },
       can_stop: true,
     }),
   );
+  expect(draftId).toBe(Number(kept));
   const final = await send("DELETE", `/v1/status/${kept}`, { keep: true, markdown: "answer" });
   expect(await final.json()).toMatchObject({ messageId: expect.any(Number) });
   expect(bridge.telegram.callsOf("sendRichMessage").map(markdownOf)).toEqual(["answer"]);
 
-  const dropped = await createStatus(5);
+  const { statusId: dropped } = await createStatus(5);
   await eventually(() => expect(bridge.telegram.callsOf("sendRichMessageDraft")).toHaveLength(2));
   await send("DELETE", `/v1/status/${dropped}`, { keep: false });
   expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1);
@@ -108,7 +110,7 @@ test("a private status streams a stoppable draft and leaves either a final messa
 test("an expired lease leaves a failure notice and emits status_expired", async () => {
   bridge = await new TestBridge().start();
   const router = await bridge.router({ generation: 1, after: null });
-  const statusId = await createStatus(-100, 0.4);
+  const { statusId } = await createStatus(-100, 0.4);
   const sent = await router.waitFor((event) => event.kind === "sent");
   const expired = await router.waitFor((event) => event.kind === "bridge");
   expect(expired.payload).toEqual({
@@ -125,7 +127,7 @@ test("an expired lease leaves a failure notice and emits status_expired", async 
 
 test("a renewed lease keeps the status alive", async () => {
   bridge = await new TestBridge().start();
-  const statusId = await createStatus(-100, 0.4);
+  const { statusId } = await createStatus(-100, 0.4);
   for (let renewal = 0; renewal < 4; renewal++) {
     await Bun.sleep(200);
     expect((await send("PATCH", `/v1/status/${statusId}`, { leaseSeconds: 0.4 })).status).toBe(200);
@@ -135,7 +137,7 @@ test("a renewed lease keeps the status alive", async () => {
 
 test("statuses survive a bridge restart, including edits not yet shown", async () => {
   bridge = await new TestBridge({ timings: { statusEditIntervalMs: 400 } }).start();
-  const statusId = await createStatus(-100);
+  const { statusId } = await createStatus(-100);
   const first = await eventually(() => {
     const [call] = bridge.telegram.callsOf("sendRichMessage");
     expect(call).toBeDefined();
