@@ -20,8 +20,9 @@ class ApprovalTestCase(HostFixture, unittest.TestCase):
         return self.approvals._row(identifier)["message_id"]
 
     def callback(self, identifier: str, user: int = broker.OPERATOR_ID, message: int | None = None,
-                 action: str = "approve", chat: int = -100, edited: bool = False) -> dict[str, Any]:
-        shown = {"message_id": self.message_id(identifier) if message is None else message, "chat": {"id": chat}}
+                 action: str = "approve", chat: int = -100, edited: bool = False, inaccessible: bool = False) -> dict[str, Any]:
+        shown = {"message_id": self.message_id(identifier) if message is None else message, "chat": {"id": chat},
+                 "date": 0 if inaccessible else 1_800_000_000}
         if edited:
             shown["edit_date"] = 1
         return self.approvals.callback({

@@ -195,13 +195,18 @@ class ApprovalBoundaryTest(ApprovalTestCase):
     def test_only_the_live_operator_on_the_unedited_original_message_decides(self) -> None:
         identifier = self.submit(command("true"))
         for refused in (
-            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True},
+            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True}, {"inaccessible": True},
         ):
             with self.subTest(refused=refused):
                 self.assertFalse(self.callback(identifier, **refused)["accepted"])
         self.assertFalse(self.approvals.callback({
             "from": {"id": broker.OPERATOR_ID, "is_bot": True},
-            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}},
+            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}, "date": 1_800_000_000},
+            "data": f"approve:{identifier}",
+        })["accepted"])
+        self.assertFalse(self.approvals.callback({
+            "from": {"id": broker.OPERATOR_ID, "is_bot": False},
+            "inline_message_id": "AAAAAQ",
             "data": f"approve:{identifier}",
         })["accepted"])
         self.assertFalse(self.callback(identifier, action="other")["accepted"])

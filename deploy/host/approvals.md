@@ -41,7 +41,9 @@ matched against `main`'s `.github/protected-paths`.
 ## Rules
 
 - Only a live callback from user 426043802, not a bot, on the original unedited chat and message
-  of a pending, unexpired request decides it.
+  of a pending, unexpired request decides it. A callback whose `message` is an
+  `InaccessibleMessage` (`date` 0) or that carries only `inline_message_id` is refused: neither
+  shows whether the notice was edited.
 - `pending -> executing` is committed before the single attempt. An execution interrupted by a
   restart is marked failed and never replayed.
 - At most three active requests per chat, ten in total and thirty created per hour.
