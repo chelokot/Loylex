@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
 import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
@@ -73,6 +74,30 @@ test("the live status is created with a lease, streamed and removed at the end",
   expect(status?.replyTo).toBe(request.message_id);
   expect(status?.markdown).toContain("ls -la");
   expect(status?.finished?.keep).toBe(true);
+});
+
+test("a hanging status renew neither holds back the job lease heartbeat nor piles up", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const renewHangs = Promise.withResolvers<void>();
+  harness.bridge.statusRenewGate = renewHangs.promise;
+  let finish: () => void = () => {};
+  harness.script = (_run, session) =>
+    new Promise((resolve) => {
+      finish = () => resolve(session.cli("silent"));
+    });
+  await harness.start({ heartbeatIntervalMs: 100 });
+  harness.bridge.message(group, alice, "loylex long work");
+  await until(() => harness.bridge.statusRenewals === 1);
+  const state = new Database(harness.config.stateDatabasePath, { readonly: true });
+  const lease = () => state.query("SELECT lease_expires_at FROM jobs").all();
+  const leaseWhileRenewHangs = lease();
+  await Bun.sleep(1_200);
+  expect(lease()).not.toEqual(leaseWhileRenewHangs);
+  expect(harness.bridge.statusRenewals).toBe(1);
+  state.close();
+  renewHangs.resolve();
+  finish();
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
 });
 
 for (const [name, interrupt] of [

@@ -53,6 +53,8 @@ export class FakeBridge {
   telegramResponder: (call: TelegramCall) => JsonObject | null = () => null;
   sentResponseGate: Promise<unknown> = Promise.resolve();
   failStatusCreates = 0;
+  statusRenewGate: Promise<unknown> = Promise.resolve();
+  statusRenewals = 0;
   #events: BridgeEvent[] = [];
   #cursor = 0;
   #connections: Connection[] = [];
@@ -280,6 +282,10 @@ export class FakeBridge {
     if (!status) return Response.json({ error: "unknown status" }, { status: 404 });
     if (request.method === "PATCH") {
       const update = (await request.json()) as StatusUpdate;
+      if (update.leaseSeconds !== null) {
+        this.statusRenewals++;
+        await this.statusRenewGate;
+      }
       if (update.markdown !== null) status.markdown = update.markdown;
       if (update.leaseSeconds !== null) status.leaseSeconds = update.leaseSeconds;
       return Response.json({ ok: true });

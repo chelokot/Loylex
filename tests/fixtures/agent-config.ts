@@ -28,6 +28,7 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     contextMessages: 80,
     pollIntervalMs: 1000,
     maxConcurrentJobs: 1,
+    heartbeatIntervalMs: 20_000,
     ...overrides,
   };
 }

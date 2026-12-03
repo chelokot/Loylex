@@ -25,7 +25,6 @@ import { SteerDelivery } from "./steer-delivery.ts";
 
 export const missingReplyNotice =
   "Не получилось ответить: сессия завершилась, не отправив сообщение. Повторите запрос или ответьте на это сообщение, чтобы продолжить.";
-const heartbeatIntervalMs = 20_000;
 
 export type JobRunnerOptions = {
   config: AgentConfig;
@@ -238,8 +237,9 @@ export class JobRunner {
   }
 
   async #monitor(jobId: number, status: LiveStatus, cancellation: AbortController): Promise<void> {
-    const { state } = this.options;
-    let nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+    const { config, state } = this.options;
+    let nextHeartbeatAt = Date.now() + config.heartbeatIntervalMs;
+    let renewing = false;
     while (!cancellation.signal.aborted) {
       if (state.isJobCancelled(jobId)) {
         cancellation.abort();
@@ -250,8 +250,13 @@ export class JobRunner {
           cancellation.abort();
           return;
         }
-        await status.renew();
-        nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+        if (!renewing) {
+          renewing = true;
+          void status.renew().finally(() => {
+            renewing = false;
+          });
+        }
+        nextHeartbeatAt += config.heartbeatIntervalMs;
       }
       await Promise.race([
         Bun.sleep(500),

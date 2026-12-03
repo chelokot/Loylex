@@ -5,6 +5,7 @@ import type { StateDatabase } from "../state/database.ts";
 import { eventStatusLine } from "./event-status.ts";
 
 export const statusLeaseSeconds = 120;
+const statusUpdateTimeoutMs = 10_000;
 
 function warn(jobId: number, event: string, error: unknown): void {
   console.error(
@@ -48,7 +49,11 @@ export class LiveStatus {
   async renew(): Promise<void> {
     if (this.#statusId === null) return;
     await this.bridge
-      .updateStatus(this.#statusId, { markdown: null, leaseSeconds: statusLeaseSeconds })
+      .updateStatus(
+        this.#statusId,
+        { markdown: null, leaseSeconds: statusLeaseSeconds },
+        statusUpdateTimeoutMs,
+      )
       .catch((error) => warn(this.job.id, "status_renew_failed", error));
   }
 
@@ -63,7 +68,11 @@ export class LiveStatus {
     if (document === this.#lastDocument) return;
     this.#lastDocument = document;
     await this.bridge
-      .updateStatus(this.#statusId, { markdown: document, leaseSeconds: null })
+      .updateStatus(
+        this.#statusId,
+        { markdown: document, leaseSeconds: null },
+        statusUpdateTimeoutMs,
+      )
       .catch((error) => warn(this.job.id, "status_update_failed", error));
   }
 

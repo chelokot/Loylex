@@ -28,6 +28,7 @@ export type AgentConfig = {
   contextMessages: number;
   pollIntervalMs: number;
   maxConcurrentJobs: number;
+  heartbeatIntervalMs: number;
 };
 
 function secret(): string {
@@ -93,5 +94,6 @@ export function loadAgentConfig(): AgentConfig {
     contextMessages: Number.parseInt(process.env.LOYLEX_CONTEXT_MESSAGES ?? "80", 10),
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
     maxConcurrentJobs: Number.parseInt(process.env.LOYLEX_MAX_CONCURRENT_JOBS ?? "50", 10),
+    heartbeatIntervalMs: 20_000,
   };
 }
