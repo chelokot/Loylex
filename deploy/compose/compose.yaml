@@ -82,6 +82,7 @@ services:
       DREAMDB_CATALOG: /var/lib/dreamdb/catalog
       DREAMDB_AUTH: /var/lib/dreamdb/auth.json
       DREAMDB_LISTEN: 0.0.0.0:8738
+      RAYON_NUM_THREADS: "8"
     read_only: true
     security_opt:
       - no-new-privileges:true
