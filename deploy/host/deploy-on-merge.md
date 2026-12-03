@@ -56,8 +56,8 @@ EOF
 
 ## 2. GitHub App for the agent
 
-Create a GitHub App owned by `chelokot`, installed only on `chelokot/Loylex`, with no webhook and
-these repository permissions:
+The App is `loylex-agent` (id 6037946, installation 188541260), owned by `chelokot`, installed
+only on `chelokot/Loylex`, with no webhook and these repository permissions:
 
 | Permission | Access |
 | --- | --- |
@@ -70,7 +70,7 @@ these repository permissions:
 Everything else stays at no access. The bridge holds its private key and proxies `/v1/github/*`
 and `/v1/git/*` for the agent. Save its private key on the host as
 `/home/loylex/.config/loylex/github-app-key.pem` (mode 0600); `install-host.sh` creates the Podman
-secret `loylex-github-app-key` from it. Set `LOYLEX_GITHUB_APP_ID` and `LOYLEX_GITHUB_INSTALLATION_ID` of the bridge in
+secret `loylex-github-app-key` from it. Its ids are set on the bridge in
 `deploy/compose/compose.yaml`.
 
 ## 3. Tailscale

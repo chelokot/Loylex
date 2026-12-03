@@ -42,8 +42,8 @@ services:
       LOYLEX_BRIDGE_SUPERVISOR_CA_FILE: /run/secrets/loylex-bridge-supervisor-ca
       DREAMDB_SYNC_URL: http://loylex-dreamdb-sync:8738
       DREAMDB_WRITE_KEY_FILE: /run/secrets/loylex-dreamdb-write-key
-      LOYLEX_GITHUB_APP_ID: PLACEHOLDER_SET_BY_LEAD
-      LOYLEX_GITHUB_INSTALLATION_ID: PLACEHOLDER_SET_BY_LEAD
+      LOYLEX_GITHUB_APP_ID: "6037946"
+      LOYLEX_GITHUB_INSTALLATION_ID: "188541260"
       LOYLEX_GITHUB_APP_KEY_FILE: /run/secrets/loylex-github-app-key
     read_only: true
     security_opt:
