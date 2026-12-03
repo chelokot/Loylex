@@ -39,6 +39,35 @@ test("prompts are append-only: each turn carries only context the thread has not
   expect(harness.runs[1]?.resumeThreadId).toBe("thread-1");
 });
 
+test("a resumed turn that fails before the provider sees it leaves its context to the next turn", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.script = (_run, session) =>
+    session.cli("send", String(group.id), `reply ${harness.runs.length}`);
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex summarize");
+  await until(() => harness.bridge.sent.length === 1);
+  const answer = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(group, bob, "background the thread missed");
+  harness.bridge.failStatusCreates = 1;
+  harness.bridge.message(group, alice, "follow-up that failed", { reply_to_message: answer });
+  await until(() => harness.bridge.sent.length === 2);
+  await Bun.sleep(100);
+  harness.bridge.message(group, alice, "follow-up that runs", { reply_to_message: answer });
+  await until(() => harness.bridge.sent.length === 3);
+  harness.bridge.message(group, alice, "last follow-up", {
+    reply_to_message: harness.bridge.sent[1] as TelegramMessage,
+  });
+  await until(() => harness.runs.length === 3);
+
+  const [, second, third] = harness.runs;
+  expect(second?.resumeThreadId).toBe("thread-1");
+  expect(second?.prompt).toContain("background the thread missed");
+  expect(second?.prompt).toContain("follow-up that failed");
+  expect(third?.resumeThreadId).toBe("thread-1");
+  expect(third?.prompt).not.toContain("background the thread missed");
+  expect(third?.prompt).not.toContain("follow-up that failed");
+});
+
 test("a reply routed before the session's send returns still continues the thread with only the delta", async () => {
   harness = new AgentHarness(new FakeBridge());
   const sendReturned = Promise.withResolvers<void>();

@@ -8,10 +8,6 @@ const contextColumns = `
   m.media_json, m.message_id, m.message_thread_id, m.reply_to_message_id, m.raw_json
 `;
 
-function ofThread(job: string): string {
-  return `(${job}.codex_thread_id = $thread OR ${job}.resume_thread_id = $thread)`;
-}
-
 export abstract class StateContext extends StateMessages {
   protected jobContext(job: JobRow, limit: number): JobContext {
     if (job.context_mode === "none") {
@@ -35,18 +31,18 @@ export abstract class StateContext extends StateMessages {
               SELECT 1 FROM outbound_messages AS o
               LEFT JOIN jobs AS sender ON sender.id = o.job_id
               WHERE o.chat_id = m.chat_id AND o.message_id = m.message_id
-                AND (o.codex_thread_id = $thread OR ${ofThread("sender")})
+                AND (o.codex_thread_id = $thread OR sender.codex_thread_id = $thread)
             )
             AND NOT EXISTS (
               SELECT 1 FROM jobs AS requested
               WHERE requested.chat_id = m.chat_id AND requested.message_id = m.message_id
-                AND ${ofThread("requested")}
+                AND requested.codex_thread_id = $thread
             )
             AND NOT EXISTS (
               SELECT 1 FROM job_steers AS s
               JOIN jobs AS steered ON steered.id = s.job_id
               WHERE steered.chat_id = m.chat_id AND s.message_id = m.message_id
-                AND s.state = 'accepted' AND ${ofThread("steered")}
+                AND s.state = 'accepted' AND steered.codex_thread_id = $thread
             )
           ORDER BY m.seq DESC
           LIMIT $limit
@@ -188,7 +184,8 @@ export abstract class StateContext extends StateMessages {
       >(`
         SELECT j.message_id, j.prompt, j.answer
         FROM jobs AS j
-        WHERE j.chat_id = $chat AND ${ofThread("j")} AND j.id < $before AND j.state = 'completed'
+        WHERE j.chat_id = $chat AND (j.codex_thread_id = $thread OR j.resume_thread_id = $thread)
+          AND j.id < $before AND j.state = 'completed'
         ORDER BY j.id ASC
       `)
       .all({ chat: chatId, thread: threadId, before: beforeJobId });
@@ -232,12 +229,13 @@ export abstract class StateContext extends StateMessages {
           WHERE chat_id = $chat AND message_id = $message AND codex_thread_id = $thread
           UNION ALL
           SELECT 1 FROM jobs AS requested
-          WHERE requested.chat_id = $chat AND requested.message_id = $message AND ${ofThread("requested")}
+          WHERE requested.chat_id = $chat AND requested.message_id = $message
+            AND requested.codex_thread_id = $thread
           UNION ALL
           SELECT 1 FROM job_steers AS s
           JOIN jobs AS steered ON steered.id = s.job_id
           WHERE steered.chat_id = $chat AND s.message_id = $message AND s.state = 'accepted'
-            AND ${ofThread("steered")}
+            AND steered.codex_thread_id = $thread
           UNION ALL
           SELECT 1 FROM messages AS m
           JOIN thread_context AS seen ON seen.thread_id = $thread

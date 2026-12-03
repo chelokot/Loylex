@@ -52,6 +52,7 @@ export class FakeBridge {
   legacyExport: LegacyExport | null = null;
   telegramResponder: (call: TelegramCall) => JsonObject | null = () => null;
   sentResponseGate: Promise<unknown> = Promise.resolve();
+  failStatusCreates = 0;
   #events: BridgeEvent[] = [];
   #cursor = 0;
   #connections: Connection[] = [];
@@ -258,6 +259,10 @@ export class FakeBridge {
 
   async #status(request: Request, id: string | undefined): Promise<Response> {
     if (request.method === "POST" && id === undefined) {
+      if (this.failStatusCreates > 0) {
+        this.failStatusCreates--;
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      }
       const create = (await request.json()) as StatusCreate;
       const statusId = String(this.#nextStatusId++);
       this.statuses.set(statusId, {

@@ -112,7 +112,7 @@ export class JobRunner {
     const cancellation = new AbortController();
     let staged: Awaited<ReturnType<typeof stageAttachments>> | null = null;
     let usage: AgentTokenUsage | null = null;
-    let threadId = job.resumeThreadId;
+    let threadId: string | null = null;
     let provider: AgentProvider | null = null;
     const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
       state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
