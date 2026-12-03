@@ -3,3 +3,6 @@ src/bridge/**
 src/shared/**
 containers/bridge.Containerfile
 deploy/**
+AGENTS.md
+CLAUDE.md
+instructions/**

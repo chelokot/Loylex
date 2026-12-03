@@ -132,6 +132,7 @@ COPY --chown=root:root skills /opt/loylex/seed/skills
 COPY --chown=root:root memory-seed /opt/loylex/memory-seed
 COPY --chmod=0755 containers/agent-entrypoint.sh /usr/local/bin/loylex-agent
 COPY --chmod=0755 containers/warp-supervisor.sh /usr/local/bin/loylex-warp-supervisor
+COPY --chmod=0755 containers/workspace-sync.sh /usr/local/bin/loylex-workspace-sync
 COPY --chmod=0755 containers/loylex-warp /usr/local/bin/loylex-warp
 COPY --chmod=0755 containers/loylex-cli /usr/local/bin/loylex
 

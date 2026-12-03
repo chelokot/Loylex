@@ -21,10 +21,12 @@ class ProtectedPathTest(unittest.TestCase):
             ".github/workflows/images.yml", ".github/protected-paths", "src/bridge/server.ts",
             "src/bridge/database/messages.ts", "src/shared/protocol.ts", "containers/bridge.Containerfile",
             "deploy/scripts/loylex-supervisor", "src/agent/router.ts", "containers/agent.Containerfile",
-            "src/bridge.ts", "docs/deploy/notes.md", "Deploy/x", "README.md",
+            "src/bridge.ts", "docs/deploy/notes.md", "Deploy/x", "README.md", "AGENTS.md", "CLAUDE.md",
+            "instructions/critical-architecture.md", "skills/telegram/AGENTS.md", "docs/instructions/x.md",
         }, PATTERNS), [
-            ".github/protected-paths", ".github/workflows/images.yml", "containers/bridge.Containerfile",
-            "deploy/scripts/loylex-supervisor", "src/bridge/database/messages.ts", "src/bridge/server.ts",
+            ".github/protected-paths", ".github/workflows/images.yml", "AGENTS.md", "CLAUDE.md",
+            "containers/bridge.Containerfile", "deploy/scripts/loylex-supervisor",
+            "instructions/critical-architecture.md", "src/bridge/database/messages.ts", "src/bridge/server.ts",
             "src/shared/protocol.ts",
         ])
 
