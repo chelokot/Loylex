@@ -20,6 +20,7 @@ export type AgentConfig = {
   antigravityModel: string;
   antigravityEffort: string | null;
   antigravityProxy: string | null;
+  operatorStandardsUrl: string;
   repositoryPath: string;
   memoryPath: string;
   threadStatePath: string;
@@ -86,6 +87,8 @@ export function loadAgentConfig(): AgentConfig {
     antigravityModel: process.env.ANTIGRAVITY_MODEL ?? "gemini-4-neon-medium",
     antigravityEffort: process.env.ANTIGRAVITY_EFFORT || null,
     antigravityProxy: process.env.ANTIGRAVITY_HTTPS_PROXY ?? null,
+    operatorStandardsUrl:
+      "https://raw.githubusercontent.com/chelokot/machine/main/home/agents/AGENTS.md",
     repositoryPath: process.env.LOYLEX_REPOSITORY_PATH ?? "/workspace/Loylex",
     memoryPath: process.env.LOYLEX_MEMORY_PATH ?? "/memory",
     threadStatePath: "/home/loylex/.local/state/loylex",

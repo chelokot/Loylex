@@ -21,7 +21,7 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
 }
 
 test("keeps standing instructions in the cached instruction prefix, not in each turn", () => {
-  const instructions = agentInstructions("codex");
+  const instructions = agentInstructions("codex", null);
   const prompt = buildPrompt(job());
 
   for (const line of [
@@ -50,15 +50,15 @@ test("keeps standing instructions in the cached instruction prefix, not in each 
     expect(prompt).not.toContain(line);
   }
   expect(instructions).not.toMatch(/codex thread|codex turn|gpt-/i);
-  expect(agentInstructions("codex")).toBe(instructions);
+  expect(agentInstructions("codex", null)).toBe(instructions);
 });
 
 test("gives each provider its own working image-generation route", () => {
-  expect(agentInstructions("codex")).toContain(
+  expect(agentInstructions("codex", null)).toContain(
     "The built-in image generation tool displays its result inside the agent session",
   );
-  expect(agentInstructions("claude")).toContain("`codex exec --skip-git-repo-check");
-  expect(agentInstructions("claude")).toContain("`--image PATH`");
+  expect(agentInstructions("claude", null)).toContain("`codex exec --skip-git-repo-check");
+  expect(agentInstructions("claude", null)).toContain("`--image PATH`");
 });
 
 test("builds the first turn from metadata, recent context and the request", () => {

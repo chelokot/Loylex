@@ -20,6 +20,8 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     antigravityModel: "test-agy-model",
     antigravityEffort: null,
     antigravityProxy: null,
+    operatorStandardsUrl:
+      "data:text/markdown,%23 Code%0Acode%0A%23%23 MR/PR description%0Apr%0A%23 Facts%0Afacts",
     repositoryPath: home,
     memoryPath: home,
     threadStatePath: home,
