@@ -53,24 +53,12 @@ function toolActivity(text: string): string {
 }
 
 type ActivityEntry = {
-  kind: "command" | "tool" | "narrative";
+  kind: "command" | "tool";
   text: string;
 };
 
 function activityEntries(status: string): ActivityEntry[] {
   const entries: ActivityEntry[] = [];
-  const add = (entry: ActivityEntry): void => {
-    const previous = entries.at(-1);
-    if (
-      entry.kind === "narrative" &&
-      previous?.kind === "narrative" &&
-      previous.text === entry.text
-    ) {
-      return;
-    }
-    entries.push(entry);
-  };
-
   for (const entry of status.split("\n\n")) {
     const separator = entry.indexOf(":");
     const kind = separator === -1 ? "status" : entry.slice(0, separator);
@@ -80,17 +68,9 @@ function activityEntries(status: string): ActivityEntry[] {
         visibleTerminalCommand(text),
         maxCommandActivityCharacters,
       );
-      add({ kind: "command", text: compact || "terminal command" });
+      entries.push({ kind: "command", text: compact || "terminal command" });
     } else if (kind === "tool") {
-      const visible = toolActivity(text);
-      if (visible) {
-        add({ kind: "tool", text: visible });
-      }
-    } else if (kind === "reasoning" || kind === "commentary") {
-      const visible = compactActivityText(text);
-      if (visible) {
-        add({ kind: "narrative", text: visible });
-      }
+      entries.push({ kind: "tool", text: toolActivity(text) });
     }
   }
   return entries;
@@ -115,13 +95,11 @@ function formattedActivityLine(entry: ActivityEntry): string {
   if (entry.kind === "command") {
     return `- **Run** ${inlineCode(entry.text)}`;
   }
-  if (entry.kind === "tool") {
-    const match = entry.text.match(/^(Searched for|Used) '([\s\S]*)'$/);
-    if (match) {
-      return `- **${match[1] ?? "Used"}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
-    }
+  const match = entry.text.match(/^(Searched for|Used) '([\s\S]*)'$/);
+  if (match) {
+    return `- **${match[1] ?? "Used"}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
   }
-  return `- ${escapeHtml(entry.text)}`;
+  return `- ${literalMarkdown(entry.text)}`;
 }
 
 export function workDocument(status: string, live = false): string {

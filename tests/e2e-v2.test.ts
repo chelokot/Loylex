@@ -12,7 +12,6 @@ import type {
 } from "../src/shared/types.ts";
 import { until } from "./support/agent-harness.ts";
 import { eventually } from "./support/bridge.ts";
-import type { RecordedCall } from "./support/fake-telegram.ts";
 import { richDetails, workAction } from "./support/rich-markdown.ts";
 import { archived, archivedMessage, richTexts, type Stack, startStack } from "./support/stack.ts";
 
@@ -134,33 +133,29 @@ test("a group status lists only concrete actions, literally and in one shape, fr
   ] as const;
   const commands = steps.map(([command]) => command);
   const events: AgentEvent[] = steps.flatMap(([command, outcome]) => [
+    { kind: "commentary", text: "Сначала проверю **архив** группы." },
     { kind: "command", text: command },
+    { kind: "reasoning", text: "Посмотрю, что вернула команда." },
     { kind: "status", text: outcome },
   ]);
+  const renders = () =>
+    stack.bridge.telegram.calls.filter(
+      (call) =>
+        ["sendRichMessage", "editMessageText"].includes(call.method) &&
+        call.params.chat_id === group.id,
+    );
   stack.script = async (run, session) => {
+    await until(() => renders().length === 1);
     for (const event of events) {
-      await Bun.sleep(150);
+      const rendered = renders().length;
       await run.onEvent({ ...event, threadId: session.threadId });
+      if (event.kind === "command") await until(() => renders().length === rendered + 1);
     }
-    await Bun.sleep(150);
     await session.cli("silent");
   };
   await stack.start();
   const request = trigger("loylex когда впервые сказали лейло?");
 
-  const [created] = await eventually(() => {
-    const calls = stack.bridge.telegram
-      .callsOf("sendRichMessage")
-      .filter((call) => call.params.chat_id === group.id);
-    expect(calls).toHaveLength(1);
-    return calls;
-  });
-  const renders = () => [
-    created as RecordedCall,
-    ...stack.bridge.telegram
-      .callsOf("editMessageText")
-      .filter((call) => call.params.chat_id === group.id),
-  ];
   const states = () =>
     renders().map((call) => {
       const rich = call.params.rich_message as { markdown: string; skip_entity_detection: boolean };
@@ -172,7 +167,9 @@ test("a group status lists only concrete actions, literally and in one shape, fr
     10_000,
   );
 
-  expect(created?.params.reply_parameters).toMatchObject({ message_id: request.message_id });
+  expect(renders()[0]?.params.reply_parameters).toMatchObject({
+    message_id: request.message_id,
+  });
   expect(states()).toEqual([
     { summary: "Ход работы", blocks: [" "] },
     ...commands.map((command, index) => ({

@@ -74,6 +74,8 @@ const visibleCommand = (command: string) => command.replaceAll(/\s+/g, " ").trim
 
 const job2794 = [
   "status: Начинаю работу",
+  "commentary: Сначала проверю заметки про архив.",
+  "reasoning: Нужен самый ранний матч по дате.",
   "command: cat /home/loylex/.claude/projects/-workspace-Loylex/memory/telegram-archive-query-gotchas.md; sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40",
   "status: Команда завершена",
   `command: cd ~; C=-1001756869879; date -u -d @1709060091 loylex query messages query '{"filter": {"terms": {"field": "chat_id", "values": ['$C']}}}'`,
@@ -97,16 +99,16 @@ describe("activityLines", () => {
     ]);
   });
 
-  test("keeps commentary, commands, and tools in chronological order", () => {
+  test("lists only concrete commands and tools, in order, without narrative", () => {
     const status = [
       "commentary: Сначала проверю окружение, затем сопоставлю результаты.",
       "command: uname -a",
+      "reasoning: Нужно посмотреть изображение.",
       "tool: Used 'view_image' [tool-call:one]",
       "command: git status --short",
     ].join("\n\n");
 
     expect(activityLines(status)).toEqual([
-      "Сначала проверю окружение, затем сопоставлю результаты.",
       "Run 'uname -a'",
       "Used 'view_image'",
       "Run 'git status --short'",
@@ -150,28 +152,24 @@ describe("workDocument", () => {
     expect(workDocument("status: Готово")).toBe("");
   });
 
-  test("keeps a work summary when it contains one visible item", () => {
-    expect(normalizeWorkSummary(workDocument("commentary: Проверяю код\n\nstatus: Готово"))).toBe(
-      "<details><summary>WORK</summary>\n\n- Проверяю код\n\n</details>",
-    );
+  test("omits the work summary when the job only talked", () => {
+    expect(workDocument("commentary: Проверяю код\n\nreasoning: Думаю\n\nstatus: Готово")).toBe("");
   });
 
-  test("keeps useful multi-step work history", () => {
-    expect(
-      normalizeWorkSummary(
-        workDocument("commentary: Проверяю код\n\ncommentary: Запускаю тесты\n\nstatus: Готово"),
-      ),
-    ).toBe("<details><summary>WORK</summary>\n\n- Проверяю код\n- Запускаю тесты\n\n</details>");
+  test("keeps a work summary when it contains one visible item", () => {
+    expect(normalizeWorkSummary(workDocument("command: ls\n\nstatus: Готово"))).toBe(
+      "<details><summary>WORK</summary>\n\n- **Run** <code>ls</code>\n\n</details>",
+    );
   });
 });
 
 describe("live work status", () => {
   const prefixes = job2794.map((_, index) => job2794.slice(0, index + 1).join("\n\n"));
 
-  test("provider service lines never appear, live or final", () => {
+  test("provider service lines and narrative never appear, live or final", () => {
     for (const log of prefixes)
       for (const markdown of [workDocument(log, true), workDocument(log)])
-        for (const service of ["Начинаю работу", "Команда заверш", "Лимит"])
+        for (const service of ["Начинаю работу", "Команда заверш", "Лимит", "Сначала", "Нужен"])
           expect(markdown).not.toContain(service);
   });
 
@@ -242,11 +240,13 @@ test("uses the latest visible activity as the live title", () => {
   const title = (log: string) => rendered(workDocument(log, true)).summary;
 
   expect(title(status)).toBe("Used 'apply_patch'");
-  expect(title(`${status}\n\ncommentary:   Проверяю   <код> & тесты  `)).toBe(
-    "Проверяю <код> & тесты",
+  expect(title(`${status}\n\ncommentary: Проверяю код`)).toBe("Used 'apply_patch'");
+  expect(title(`${status}\n\ncommand:   grep   '<код>' & tests  `)).toBe(
+    "Run 'grep '<код>' & tests'",
   );
-  expect(title(`${status}\n\ncommand: git status`)).toBe("Run 'git status'");
-  expect(title(`${status}\n\ncommentary: ${"🙂".repeat(90)}`)).toBe(`${"🙂".repeat(79)}…`);
+  expect(title(`${status}\n\ncommand: echo ${"🙂".repeat(90)}`)).toBe(
+    `Run 'echo ${"🙂".repeat(69)}…`,
+  );
 });
 
 test("removes shell quoting from a command with quoted arguments", () => {
@@ -255,17 +255,18 @@ test("removes shell quoting from a command with quoted arguments", () => {
   expect(rendered(workDocument(status)).blocks).toEqual([workAction("Run", "printf '%s' hello")]);
 });
 
-test("formats narrative work alongside concrete actions", () => {
+test("leaves narrative out of the history next to concrete actions", () => {
   expect(
     workDocument(
       [
         "commentary: Проверяю **код** и `конфигурацию`.",
         "command: git diff -- src/agent/router/presentation.ts",
+        "reasoning: Теперь поправлю файл.",
         "tool: Used 'apply_patch' [tool-call:patch-1]",
       ].join("\n\n"),
     ),
   ).toBe(
-    "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** <code>git diff \\-\\- src/agent/router/presentation\\.ts</code>\n- **Used** <code>apply\\_patch</code>\n\n</details>",
+    "<details><summary>Ход работы</summary>\n\n- **Run** <code>git diff \\-\\- src/agent/router/presentation\\.ts</code>\n- **Used** <code>apply\\_patch</code>\n\n</details>",
   );
 });
 
@@ -455,12 +456,12 @@ test("explains a busy Codex thread without exposing CLI diagnostics", () => {
 
 test("keeps the work history in a failure document", () => {
   const message = failedDocument(
-    "commentary: Проверяю архив",
+    "command: loylex archive",
     "TypeError: The socket connection was closed unexpectedly",
   );
 
   expect(message).toContain("<summary>Ход работы</summary>");
-  expect(message).toContain("- Проверяю архив");
+  expect(message).toContain("- **Run** <code>loylex archive</code>");
   expect(message).toContain("Не получилось завершить задачу.");
   expect(message).toContain("The socket connection was closed unexpectedly");
 });
