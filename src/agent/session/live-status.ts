@@ -33,7 +33,7 @@ export class LiveStatus {
   }
 
   async start(): Promise<void> {
-    this.#lastDocument = workDocument("", true);
+    this.#lastDocument = this.detailed ? workDocument("", true) : "";
     const created = await this.bridge.createStatus({
       chatId: this.job.chatId,
       replyTo: this.job.chatType === "private" ? null : this.job.messageId,

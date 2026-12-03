@@ -180,6 +180,39 @@ test("a group status lists only concrete actions, literally and in one shape, fr
   ]);
 });
 
+test("with progress turned off, a group request gets its thinking reaction and the answer but no status", async () => {
+  stack = await startStack();
+  stack.script = async (run, session) => {
+    await run.onEvent({ kind: "command", text: "ls", threadId: session.threadId });
+    await session.cli("send", String(group.id), "только ответ");
+  };
+  await stack.start();
+  stack.bridge.telegram.push({ message: groupMessage(alice, "/progress") });
+  const disabled = "Ход работы выключен для твоих запросов. Буду присылать только итоговый ответ.";
+  await eventually(() => expect(richTexts(stack, group.id)).toEqual([disabled]));
+  const request = trigger("loylex сделай тихо");
+
+  const state = new Database(stack.config.stateDatabasePath, { readonly: true });
+  try {
+    await eventually(
+      () =>
+        expect(
+          state.query("SELECT state FROM jobs WHERE message_id = ?").get(request.message_id),
+        ).toEqual({ state: "completed" }),
+      10_000,
+    );
+  } finally {
+    state.close();
+  }
+  expect(richTexts(stack, group.id)).toEqual([disabled, "только ответ"]);
+  expect(stack.bridge.telegram.callsOf("editMessageText")).toEqual([]);
+  expect(
+    stack.bridge.telegram
+      .callsOf("setMessageReaction")
+      .some((call) => call.params.message_id === request.message_id),
+  ).toBe(true);
+});
+
 test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {
   stack = await startStack();
   const formerlyExcluded = 849670500;
