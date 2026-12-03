@@ -164,7 +164,7 @@ export class Statuses {
 
   async #render(id: number): Promise<void> {
     const row = this.#row(id);
-    if (row === null || row.rendered === row.markdown) return;
+    if (row === null || row.markdown === "" || row.rendered === row.markdown) return;
     const started = performance.now();
     this.#lastEditAt.set(id, Date.now());
     let messageId = row.message_id;
