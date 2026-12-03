@@ -101,6 +101,23 @@ test("Telegram errors pass through with their status and emit nothing", async ()
   expect(router.events.filter(sent)).toHaveLength(0);
 });
 
+test("deletions through the passthrough are logged with the numeric chat id", async () => {
+  bridge.telegram.respond("getChat", () => ({
+    status: 200,
+    body: { ok: true, result: { id: -100, type: "supergroup", title: "Group" } },
+  }));
+  await post("deleteMessage", { chat_id: -100, message_id: 5 });
+  await post("deleteMessages", { chat_id: "@group", message_ids: [6, 7] });
+  await eventually(() =>
+    expect(
+      router.events.flatMap((event) => (event.kind === "bridge" ? [event.payload] : [])),
+    ).toEqual([
+      { notice: "deleted", chatId: -100, messageIds: [5] },
+      { notice: "deleted", chatId: -100, messageIds: [6, 7] },
+    ]),
+  );
+});
+
 test("429 is retried after retry_after up to three times", async () => {
   bridge.telegram.rateLimit("sendMessage", 3, 0);
   expect((await post("sendMessage", { chat_id: -100, text: "eventually" })).status).toBe(200);

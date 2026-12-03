@@ -167,7 +167,7 @@ export class Statuses {
     if (isPrivate(row)) {
       await this.telegram.sendDraft(row.chat_id, row.id, row.markdown, row.message_thread_id);
     } else {
-      messageId = await this.#publish(row, row.markdown, false);
+      messageId = await this.#publish(row, row.markdown);
     }
     this.database
       .query("UPDATE statuses SET rendered = ?, message_id = ? WHERE id = ?")
@@ -179,11 +179,11 @@ export class Statuses {
     );
   }
 
-  async #publish(row: StatusRow, markdown: string, final: boolean): Promise<number> {
+  async #publish(row: StatusRow, markdown: string): Promise<number> {
     if (row.message_id !== null) {
       const edited = await this.telegram.editRich(row.chat_id, row.message_id, markdown);
       if (edited !== "missing") {
-        if (final && edited !== "unchanged") this.#recordSent(edited, row.origin);
+        if (edited !== "unchanged") this.#recordSent(edited, row.origin);
         return row.message_id;
       }
     }
@@ -209,12 +209,18 @@ export class Statuses {
   }
 
   #publishFinal(row: StatusRow, markdown: string): Promise<number> {
-    return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown, true);
+    return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown);
   }
 
   async #remove(row: StatusRow): Promise<null> {
-    if (!isPrivate(row) && row.message_id !== null)
-      await this.telegram.deleteMessage(row.chat_id, row.message_id);
+    if (isPrivate(row) || row.message_id === null) return null;
+    await this.telegram.deleteMessage(row.chat_id, row.message_id);
+    this.log.append([
+      {
+        kind: "bridge",
+        payload: { notice: "deleted", chatId: row.chat_id, messageIds: [row.message_id] },
+      },
+    ]);
     return null;
   }
 

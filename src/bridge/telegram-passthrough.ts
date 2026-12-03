@@ -6,9 +6,13 @@ import {
   telegramApiMaxFileCount,
   telegramApiMaxTotalFileBytes,
 } from "../shared/telegram-api.ts";
-import type { JsonObject, TelegramMessage } from "../shared/types.ts";
+import type { JsonObject, JsonValue, TelegramChat, TelegramMessage } from "../shared/types.ts";
 import type { BotApi } from "./bot-api.ts";
-import type { EventLog } from "./event-log.ts";
+import type { EventBody, EventLog } from "./event-log.ts";
+
+type TelegramCall = { params: JsonObject; body: JsonObject | FormData };
+
+type Recorder = (result: unknown) => EventBody[];
 
 const bridgeOnly = new Set<string>(bridgeOnlyTelegramMethods.map((method) => method.toLowerCase()));
 
@@ -41,36 +45,77 @@ function parameters(raw: unknown): JsonObject | string {
   }
 }
 
-async function multipartPayload(request: Request): Promise<FormData | string> {
+async function multipartCall(request: Request): Promise<TelegramCall | string> {
   const form = await request.formData();
   const params = parameters(form.get("params"));
   if (typeof params === "string") return params;
-  const payload = new FormData();
+  const body = new FormData();
   for (const [key, value] of Object.entries(params))
-    payload.set(key, typeof value === "string" ? value : JSON.stringify(value));
+    body.set(key, typeof value === "string" ? value : JSON.stringify(value));
   let files = 0;
   let totalBytes = 0;
   for (const [field, value] of form.entries()) {
     if (field === "params") continue;
     if (!isTelegramApiFieldName(field) || typeof value === "string")
       return `field ${field} must be a named file`;
-    if (payload.has(field)) return `field ${field} was provided more than once`;
+    if (body.has(field)) return `field ${field} was provided more than once`;
     if (value.size > telegramApiMaxFileBytes)
       return `file ${field} exceeds ${telegramApiMaxFileBytes} bytes`;
     totalBytes += value.size;
     files += 1;
-    payload.set(field, value, value.name);
+    body.set(field, value, value.name);
   }
   if (files === 0 || files > telegramApiMaxFileCount)
     return `multipart requests must contain 1-${telegramApiMaxFileCount} files`;
   if (totalBytes > telegramApiMaxTotalFileBytes)
     return `files exceed ${telegramApiMaxTotalFileBytes} bytes in total`;
-  return payload;
+  return { params, body };
 }
 
-async function jsonPayload(request: Request): Promise<JsonObject | string> {
+async function jsonCall(request: Request): Promise<TelegramCall | string> {
   const text = await request.text();
-  return text.trim() === "" ? {} : parameters(text);
+  const params = text.trim() === "" ? {} : parameters(text);
+  return typeof params === "string" ? params : { params, body: params };
+}
+
+function messageIds(value: JsonValue | undefined): number[] {
+  return [value].flat().map(Number);
+}
+
+async function chatId(value: JsonValue | undefined, telegram: BotApi): Promise<number> {
+  if (typeof value !== "string") return Number(value);
+  return (await telegram.call<TelegramChat>("getChat", { chat_id: value })).id;
+}
+
+async function deletion(
+  params: JsonObject,
+  deleted: JsonValue | undefined,
+  telegram: BotApi,
+): Promise<Recorder> {
+  const deletedIn = await chatId(params.chat_id, telegram);
+  return () => [
+    {
+      kind: "bridge",
+      payload: { notice: "deleted", chatId: deletedIn, messageIds: messageIds(deleted) },
+    },
+  ];
+}
+
+function recorder(
+  method: string,
+  params: JsonObject,
+  origin: string | null,
+  telegram: BotApi,
+): Promise<Recorder> | Recorder {
+  switch (method.toLowerCase()) {
+    case "deletemessage":
+      return deletion(params, params.message_id, telegram);
+    case "deletemessages":
+      return deletion(params, params.message_ids, telegram);
+    default:
+      return (result) =>
+        sentMessages(result).map((message) => ({ kind: "sent", payload: message, origin }));
+  }
 }
 
 export async function telegramPassthrough(
@@ -81,20 +126,13 @@ export async function telegramPassthrough(
 ): Promise<Response> {
   if (bridgeOnly.has(method.toLowerCase()))
     return refusal(403, `${method} belongs to the bridge and cannot be called through it`);
-  const payload = request.headers.get("content-type")?.startsWith("multipart/form-data")
-    ? await multipartPayload(request)
-    : await jsonPayload(request);
-  if (typeof payload === "string") return refusal(400, payload);
-  const reply = await telegram.forward(method, payload);
-  const origin = request.headers.get(originHeader);
-  if (reply.body.ok)
-    log.append(
-      sentMessages(reply.body.result).map((message) => ({
-        kind: "sent",
-        payload: message,
-        origin,
-      })),
-    );
+  const call = request.headers.get("content-type")?.startsWith("multipart/form-data")
+    ? await multipartCall(request)
+    : await jsonCall(request);
+  if (typeof call === "string") return refusal(400, call);
+  const record = await recorder(method, call.params, request.headers.get(originHeader), telegram);
+  const reply = await telegram.forward(method, call.body);
+  if (reply.body.ok) log.append(record(reply.body.result));
   return new Response(reply.text, {
     status: reply.status,
     headers: { "content-type": "application/json" },
