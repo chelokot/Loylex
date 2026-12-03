@@ -12,7 +12,8 @@ text never reaches Telegram: every reply is a message you send, or `loylex silen
 
 - `loylex send CHAT_ID 'RICH MARKDOWN' [--reply-to MESSAGE_ID] [--thread THREAD_ID]` sends Rich
   Markdown. In groups reply to `telegram_message_id` and keep `telegram_message_thread_id`; in
-  private chats send without a reply marker.
+  private chats send without a reply marker. Media blocks with a local path, such as
+  `![caption](./shot.jpg)`, are uploaded with the message (see Photos and videos in answers).
 - `loylex upload CHAT_ID FILE [CAPTION]` picks the type from the file: a JPEG or PNG up to 10 MB
   goes as a photo (`sendPhoto`), a `.gif` as an animation, a video as a video (`sendVideo`), and
   anything else as a document. To send an image as an uncompressed file, or one that `sendPhoto`
@@ -116,28 +117,46 @@ successful bridge response before reporting completion. If the failure reveals a
 capability, fix the upload path and its tests through a pull request and complete the original
 delivery in the same task rather than stopping at a diagnosis.
 
-## Photos in answers
+## Photos and videos in answers
 
-Telegram fetches remote image URLs itself. A URL that the container downloads fine can still fail
-there: on 2026-11-22 a wohnglueck.de JPEG (curl got `200 image/jpeg`) returned
-`RICH_MESSAGE_PHOTO_URL_INVALID`, and the whole rich message was rejected. Do not put external
-image links in a rich message.
+When people want to see something (a game, a place, a product, a result), show it inside one rich
+message: the text with the media in it, several shots as a `<tg-slideshow>` (swipeable) or a
+`<tg-collage>` (grid), a trailer or a key photo as its own block. Not an album with the text in a
+separate message.
 
-To send photos from the web:
+Embed local files, not remote URLs. Telegram fetches remote media itself, and one URL it refuses
+rejects the whole message: on 2026-11-22 a wohnglueck.de JPEG (curl got `200 image/jpeg`) returned
+`RICH_MESSAGE_PHOTO_URL_INVALID`. `loylex send` uploads every Markdown media block whose target is
+a local path, at most 10 per message; the optional title becomes the caption.
 
-1. Download each image into a new, empty directory with a browser User-Agent, and check the bytes
-   with `file`. Accept JPEG and PNG only.
-2. Look at each file before sending. Drop logos and placeholders, and say when a photo is only a
-   view, a staged render, or a broker's watermarked image.
-3. Send the files (`upload` for one, `upload-album` for 2–10). Wait for exit code 0 before you
-   mention the photos.
-4. Keep the text message text-only and point to the photos ("фото выше"). Do not copy a raw tool
-   error into it; fix the cause or leave it out.
+1. Download each file into a new, empty directory with a browser User-Agent, and check the bytes
+   with `file`: JPEG or PNG for photos, MP4 for video (turn an HLS or DASH trailer into MP4 with
+   `ffmpeg -c copy`).
+2. Look at each file before sending. Drop logos, placeholders and near-duplicates, cover the
+   whole subject (a game's latest content, not only its launch shots), and say when a photo is
+   only a view, a staged render, or a broker's watermarked image.
+3. Send one message and wait for exit code 0:
+
+   ```bash
+   loylex send -1001234567890 '# Valheim
+
+   <tg-slideshow>
+   ![](./valheim/ashlands.jpg)
+   ![](./valheim/longship.jpg)
+   </tg-slideshow>
+
+   Co-op survival about dead Vikings...
+
+   ![](./valheim/trailer.mp4 "1.0 trailer")' --reply-to 42
+   ```
+
+Use `upload` or `upload-album` only when the files themselves are what was asked for, for example
+to save or forward them. Never copy a raw tool error into a message; fix the cause or leave it out.
 
 ## Formatting
 
 Rich Markdown supports GitHub-flavored Markdown, tables, `$$LaTeX$$`, supported Rich HTML,
-`<details>`, `<tg-collage>`, `<tg-slideshow>`, and media URLs. Keep a rich message within 32,768
+`<details>`, `<tg-collage>`, `<tg-slideshow>`, and media blocks. Keep a rich message within 32,768
 UTF-8 characters and 500 blocks. A fenced `latex` block displays the source instead of rendering
 it, so use one only when the user explicitly asks for raw LaTeX.
 

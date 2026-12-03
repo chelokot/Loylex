@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { JsonObject } from "../shared/types.ts";
-import { runMediaCommand } from "./cli-media.ts";
+import { embedLocalMedia, runMediaCommand } from "./cli-media.ts";
 import {
   chatIdArgument,
   deliveryFlags,
@@ -58,11 +58,19 @@ function send(arguments_: string[]): Promise<unknown> {
   const { positional, values } = splitTrailingFlags(arguments_, deliveryFlags);
   const [rawChatId, ...markdown] = positional;
   if (markdown.length === 0) throw new Error(usage);
-  return telegramCall("sendRichMessage", {
-    chat_id: chatIdArgument(rawChatId, usage),
-    rich_message: { markdown: markdown.join(" ").replaceAll("\\n", "\n") },
-    ...deliveryParams(values, usage),
-  });
+  const embedded = embedLocalMedia(markdown.join(" ").replaceAll("\\n", "\n"));
+  return telegramCall(
+    "sendRichMessage",
+    {
+      chat_id: chatIdArgument(rawChatId, usage),
+      rich_message: {
+        markdown: embedded.markdown,
+        ...(embedded.media.length === 0 ? {} : { media: embedded.media }),
+      },
+      ...deliveryParams(values, usage),
+    },
+    embedded.files,
+  );
 }
 
 function forward(arguments_: string[]): Promise<unknown> {

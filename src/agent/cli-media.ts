@@ -10,6 +10,7 @@ import {
   routerFetch,
   splitTrailingFlags,
   telegramCall,
+  type UploadFile,
 } from "./cli-router.ts";
 import { retryTransient } from "./retry.ts";
 
@@ -40,6 +41,15 @@ const uploads: Record<MediaKind, SingleUpload> = {
   document: { method: "sendDocument", field: "document" },
 };
 const voice: SingleUpload = { method: "sendVoice", field: "voice" };
+const richMediaLinks: Record<MediaKind, string> = {
+  photo: "photo",
+  animation: "video",
+  video: "video",
+  document: "document",
+};
+const localMediaTarget = /(!\[[^\]]*\]\()(?![a-z][a-z\d+.-]*:|<)([^\s)]+)/gi;
+
+export type EmbeddedMedia = { markdown: string; media: JsonObject[]; files: UploadFile[] };
 
 function mediaKind(path: string): MediaKind {
   const extension = extname(path).slice(1).toLowerCase();
@@ -59,6 +69,19 @@ const singleUploads = new Map<string, (path: string) => SingleUpload>([
 
 function mediaGroupType(path: string): "photo" | "video" {
   return ["animation", "video"].includes(mediaKind(path)) ? "video" : "photo";
+}
+
+export function embedLocalMedia(markdown: string): EmbeddedMedia {
+  const media: JsonObject[] = [];
+  const files: UploadFile[] = [];
+  const rewritten = markdown.replace(localMediaTarget, (_, opening: string, path: string) => {
+    const id = `media${files.length}`;
+    const kind = mediaKind(path);
+    files.push({ field: id, path, filename: basename(path) });
+    media.push({ id, media: { type: kind, media: `attach://${id}` } });
+    return `${opening}tg://${richMediaLinks[kind]}?id=${id}`;
+  });
+  return { markdown: rewritten, media, files };
 }
 
 function captionParams(caption: string | undefined): JsonObject {
