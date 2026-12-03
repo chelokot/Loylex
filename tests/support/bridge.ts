@@ -109,6 +109,7 @@ export class TestBridge {
         replayedAfterMs: 60_000,
         statusEditIntervalMs: 100,
         archiveWindowMs: 50,
+        archiveAlertMs: 600_000,
         ...options.timings,
       },
     };

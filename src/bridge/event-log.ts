@@ -133,13 +133,13 @@ export class EventLog {
       .run(name, seq);
   }
 
-  oldestPendingAt(): number | null {
+  oldestPendingAt(cursor: "router" | "archive"): number | null {
     return (
       this.database
         .query<{ created_at: number }, [number]>(
           "SELECT created_at FROM events WHERE seq > ? ORDER BY seq LIMIT 1",
         )
-        .get(this.cursor("router"))?.created_at ?? null
+        .get(this.cursor(cursor))?.created_at ?? null
     );
   }
 

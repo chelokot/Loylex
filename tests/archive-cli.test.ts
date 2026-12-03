@@ -1,11 +1,12 @@
-import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TelegramExport } from "../src/shared/telegram-export.ts";
-import type { TelegramMessage, TelegramUpdate } from "../src/shared/types.ts";
+import type { TelegramUpdate } from "../src/shared/types.ts";
+import { eventually, TestBridge } from "./support/bridge.ts";
 import { FakeDreamdb, fakeDreamdbReadKey, fakeDreamdbWriteKey } from "./support/fake-dreamdb.ts";
+import { type LegacyMessage, writeLegacyArchive } from "./support/legacy-archive.ts";
 
 let directory: string;
 let dreamdb: FakeDreamdb;
@@ -29,6 +30,7 @@ async function run(script: string, ...args: string[]): Promise<{ code: number; l
       DREAMDB_SYNC_URL: dreamdb.url,
       DREAMDB_READ_KEY_FILE: join(directory, "read.key"),
       DREAMDB_WRITE_KEY_FILE: join(directory, "write.key"),
+      LOYLEX_DATABASE_PATH: join(directory, "bridge.sqlite"),
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -48,35 +50,8 @@ async function run(script: string, ...args: string[]): Promise<{ code: number; l
   };
 }
 
-function legacyArchive(
-  messages: Array<{ message: TelegramMessage; source: string }>,
-  updates: TelegramUpdate[] = [],
-): string {
-  const path = join(directory, "legacy.sqlite");
-  const legacy = new Database(path, { create: true });
-  legacy.exec(`CREATE TABLE IF NOT EXISTS messages (
-    chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, date INTEGER NOT NULL,
-    raw_json TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))`);
-  legacy.exec(`CREATE TABLE IF NOT EXISTS updates (
-    update_id INTEGER PRIMARY KEY, event_type TEXT NOT NULL,
-    received_at INTEGER NOT NULL, raw_json TEXT NOT NULL)`);
-  legacy.transaction(() => {
-    for (const { message, source } of messages)
-      legacy
-        .query("INSERT INTO messages VALUES (?, ?, ?, ?, ?)")
-        .run(message.chat.id, message.message_id, message.date, JSON.stringify(message), source);
-    for (const update of updates)
-      legacy.query("INSERT INTO updates VALUES (?, ?, ?, ?)").run(
-        update.update_id,
-        Object.keys(update)
-          .filter((key) => key !== "update_id")
-          .join(),
-        update.update_id * 1_000,
-        JSON.stringify(update),
-      );
-  })();
-  legacy.close();
-  return path;
+function legacyArchive(messages: LegacyMessage[], updates: TelegramUpdate[] = []): string {
+  return writeLegacyArchive(join(directory, "legacy.sqlite"), messages, updates);
 }
 
 const andrii = { id: 7, is_bot: false, first_name: "Andrii" };
@@ -225,6 +200,48 @@ test("the legacy archive becomes dreamdb sources whose per-chat counts are compa
     incomplete: 1,
     events: { legacy: 4, dreamdb: 3 },
   });
+});
+
+test("a live edit of a migrated message continues the edit count of the legacy archive", async () => {
+  const bridge = new TestBridge();
+  try {
+    const message = { message_id: 1, date: 1, chat: group, from: andrii, text: "one" };
+    const legacy = legacyArchive(
+      [{ message: { ...message, text: "two", edit_date: 3 }, source: "bot_api" }],
+      [
+        { update_id: 10, message },
+        { update_id: 11, edited_message: { ...message, text: "one!", edit_date: 2 } },
+        { update_id: 12, edited_message: { ...message, text: "two", edit_date: 3 } },
+      ],
+    );
+    const sources = join(directory, "sources");
+    const migrate = () =>
+      run(
+        "migrate-archive.ts",
+        ...["sources", sources, "--legacy", legacy, "--database", bridge.config.databasePath],
+      );
+    await migrate();
+    for (const collection of ["events", "messages", "users", "chats"])
+      bridge.dreamdb.create(collection, join(sources, collection));
+    expect(bridge.dreamdb.documents("messages").get("-100:1")).toMatchObject({ edit_count: 2 });
+    await bridge.start();
+
+    for (const [text, editCount] of [
+      ["three", 3],
+      ["four", 4],
+    ] as const) {
+      bridge.telegram.push({ edited_message: { ...message, text, edit_date: editCount + 1 } });
+      await eventually(() =>
+        expect(bridge.dreamdb.documents("messages").get("-100:1")).toMatchObject({
+          text,
+          edit_count: editCount,
+        }),
+      );
+      await migrate();
+    }
+  } finally {
+    await bridge.stop();
+  }
 });
 
 test("compare counts every chat when there are more chats than one aggregation returns", async () => {

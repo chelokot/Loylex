@@ -32,7 +32,11 @@ let rejected = 0;
 for (let start = 0; start < messages.length; start += batchSize) {
   for (const rejection of await writeArchive(
     dreamdb,
-    { events: [], ...archiveViews(messages.slice(start, start + batchSize), () => 0) },
+    {
+      events: [],
+      deleted: [],
+      ...archiveViews(messages.slice(start, start + batchSize), () => 0),
+    },
     true,
   )) {
     rejected += 1;

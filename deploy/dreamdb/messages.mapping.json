@@ -6,12 +6,14 @@
     "message_thread_id": { "type": "long" },
     "date": { "type": "date" },
     "edit_date": { "type": "date" },
+    "deleted_at": { "type": "date" },
     "from_user_id": { "type": "long" },
     "sender_chat_id": { "type": "long" },
     "text": { "type": "string", "text": {} },
     "reply_to_message_id": { "type": "long" },
     "media_group_id": { "type": "string" },
     "forward_origin": { "type": "string" },
+    "copy_of": { "type": "string" },
     "media": {
       "type": "array",
       "items": {

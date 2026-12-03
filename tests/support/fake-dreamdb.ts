@@ -337,6 +337,9 @@ export class FakeDreamdb {
     const rejecting = this.rejections.get(collection) ?? 0;
     if (rejecting > 0) this.rejections.set(collection, rejecting - 1);
     const seen = new Set<unknown>();
+    const removedWhereMissing = Object.fromEntries(
+      upserted.flatMap((document) => Object.keys(document)).map((field) => [field, null]),
+    );
     const results = upserted.map((document): UpsertResult => {
       const id = document[mapping.id];
       if (typeof id !== "string")
@@ -350,7 +353,7 @@ export class FakeDreamdb {
       if (problem) return { id, outcome: "rejected", reason: "document", error: problem };
       const existing = documents.get(id);
       if (existing && body.if_absent === true) return { id, outcome: "rejected", reason: "exists" };
-      documents.set(id, merged(existing, document));
+      documents.set(id, merged(existing, { ...removedWhereMissing, ...document }));
       return { id, outcome: existing ? "replaced" : "inserted" };
     });
     const failuresAfterWrite = this.failuresAfterWrite.get(collection) ?? 0;
@@ -393,9 +396,7 @@ export class FakeDreamdb {
       hits: hits.slice(offset, offset + limit).map((document) => ({
         id: document[mapping.id],
         values: Object.fromEntries(
-          columns
-            .filter((column) => document[column] !== undefined)
-            .map((column) => [column, String(document[column])]),
+          columns.map((column) => [column, String(document[column] ?? "")]),
         ),
       })),
     });

@@ -54,14 +54,19 @@ for example `https://core.telegram.org/bots/api/methods/sendmessage.md` or
 
 - `messages`: the latest state of every message, id `CHAT_ID:MESSAGE_ID`, fields `chat_id`,
   `message_id`, `message_thread_id`, `date`, `edit_date`, `from_user_id`, `sender_chat_id`, `text`,
-  `reply_to_message_id`, `media_group_id`, `forward_origin`, `media`, `source`, `edit_count`, `raw`.
+  `reply_to_message_id`, `media_group_id`, `forward_origin`, `copy_of`, `media`, `source`,
+  `edit_count`, `deleted_at`, `raw`. `deleted_at` is set when the bot deleted the message; its
+  text stays. `copy_of` names the source `{chat_id, message_ids}` of a copy or forward.
 - `events`: the immutable log of every update, sent message and bridge notice, id `seq`, fields
   `seq`, `at`, `kind`, `update_type`, `chat_id`, `message_id`, `from_user_id`,
   `reply_to_message_id`, `text`, `raw`. Read it when `edit_count > 0`, for what was said before an
   edit, or for reactions and callbacks.
 - `users` and `chats`: the latest profile of each.
 
-`forward_origin` and `raw` are JSON strings. `text` holds the text or caption.
+`forward_origin`, `copy_of` and `raw` are JSON strings. `text` holds the text or caption. A `text`
+filter needs every word of its query, in any order, each as a substring (`лочк` finds `ёлочка`);
+it ignores case but not `ё`/`е`: put both spellings in an `or`. `_relevance` is a `search` sort
+and needs a `text` filter.
 
 Endpoints:
 

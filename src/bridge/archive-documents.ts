@@ -48,10 +48,15 @@ export type MessageDocument = {
   reply_to_message_id: number | null;
   media_group_id: string | null;
   forward_origin: string | null;
+  copy_of: string | null;
   media: MediaDocument[];
   source: ArchiveSource;
   edit_count: number;
   raw: string;
+};
+
+export type MessageDeletion = Pick<MessageDocument, "id" | "chat_id" | "message_id"> & {
+  deleted_at: number;
 };
 
 export type UserDocument = {
@@ -75,7 +80,7 @@ export type ArchiveViews = {
   chats: ChatDocument[];
 };
 
-export type ArchiveBatch = ArchiveViews & { events: EventDocument[] };
+export type ArchiveBatch = ArchiveViews & { events: EventDocument[]; deleted: MessageDeletion[] };
 
 const mediaKinds = [
   "photo",
@@ -134,8 +139,12 @@ function mediaDocument(kind: string, value: JsonValue | undefined): MediaDocumen
   ];
 }
 
+function documentId(chatId: number, messageId: number): string {
+  return `${chatId}:${messageId}`;
+}
+
 export function messageDocumentId(message: TelegramMessage): string {
-  return `${message.chat.id}:${message.message_id}`;
+  return documentId(message.chat.id, message.message_id);
 }
 
 function messageDocument({ message, source }: ArchivedMessage, editCount: number): MessageDocument {
@@ -152,6 +161,7 @@ function messageDocument({ message, source }: ArchivedMessage, editCount: number
     reply_to_message_id: message.reply_to_message?.message_id ?? null,
     media_group_id: message.media_group_id ?? null,
     forward_origin: message.forward_origin ? JSON.stringify(message.forward_origin) : null,
+    copy_of: message.copy_of === undefined ? null : JSON.stringify(message.copy_of),
     media: mediaKinds.flatMap((kind) =>
       mediaDocument(kind, message[kind] as JsonValue | undefined),
     ),
@@ -182,9 +192,9 @@ function eventSubject(event: EventBody, updateType: string | null): EventSubject
   if (event.kind === "update")
     return subject(updateType === null ? null : event.payload[updateType]);
   const notice = event.payload;
-  return notice.notice === "status_expired"
-    ? { ...subject(null), chat_id: notice.chatId, message_id: notice.messageId }
-    : subject(null);
+  if (notice.notice === "status_expired")
+    return { ...subject(null), chat_id: notice.chatId, message_id: notice.messageId };
+  return notice.notice === "deleted" ? { ...subject(null), chat_id: notice.chatId } : subject(null);
 }
 
 function eventDocument(
@@ -238,13 +248,29 @@ function chatDocument(chat: TelegramChat): ChatDocument {
   };
 }
 
+function byId<T extends { id: string }>(documents: T[]): T[] {
+  return [...new Map(documents.map((document) => [document.id, document])).values()];
+}
+
+export function messageDeletions(events: LoggedEvent[]): MessageDeletion[] {
+  return byId(
+    events.flatMap(({ kind, payload, createdAt }) =>
+      kind === "bridge" && payload.notice === "deleted"
+        ? payload.messageIds.map((messageId) => ({
+            id: documentId(payload.chatId, messageId),
+            chat_id: payload.chatId,
+            message_id: messageId,
+            deleted_at: createdAt,
+          }))
+        : [],
+    ),
+  );
+}
+
 export function archiveViews(
   messages: ArchivedMessage[],
   editsBefore: (id: string) => number,
 ): ArchiveViews {
-  const byId = <T extends { id: string }>(documents: T[]): T[] => [
-    ...new Map(documents.map((document) => [document.id, document])).values(),
-  ];
   const edits = new Map<string, number>();
   const editCount = ({ message, edit }: ArchivedMessage): number => {
     const id = messageDocumentId(message);

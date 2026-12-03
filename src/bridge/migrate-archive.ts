@@ -12,13 +12,15 @@ import {
   legacyEventDocument,
   messageDocumentId,
 } from "./archive-documents.ts";
-import { legacyDatabasePath, loadDreamdbConfig } from "./config.ts";
-import { Dreamdb } from "./dreamdb.ts";
+import { seedEditCounts } from "./archive-writer.ts";
+import { bridgeDatabasePath, legacyDatabasePath, loadDreamdbConfig } from "./config.ts";
+import { type ArchiveCollection, Dreamdb } from "./dreamdb.ts";
+import { EventLog } from "./event-log.ts";
 import { openLegacyDatabase } from "./legacy-export.ts";
 import { Metrics } from "./metrics.ts";
 
 const usage =
-  "Usage: bun src/bridge/migrate-archive.ts sources <directory> | compare [--legacy <sqlite>]";
+  "Usage: bun src/bridge/migrate-archive.ts sources <directory> [--database <bridge sqlite>] | compare [--legacy <sqlite>]";
 const batchSize = 1_000;
 
 function* legacyMessages(legacy: Database): Generator<ArchivedMessage> {
@@ -39,14 +41,18 @@ function* legacyUpdates(legacy: Database): Generator<[TelegramUpdate, number]> {
     yield [JSON.parse(row.raw_json) as TelegramUpdate, row.received_at];
 }
 
-async function writeSources(legacy: Database, directory: string): Promise<void> {
+async function writeSources(
+  legacy: Database,
+  directory: string,
+  bridgeDatabase: string,
+): Promise<void> {
   const collections = ["events", "messages", "users", "chats"] as const;
   const sinks = Object.fromEntries(
     collections.map((collection) => {
       mkdirSync(join(directory, collection), { recursive: true });
       return [collection, Bun.file(join(directory, collection, "posts.jsonl")).writer()];
     }),
-  ) as Record<keyof ArchiveBatch, Bun.FileSink>;
+  ) as Record<ArchiveCollection, Bun.FileSink>;
   const edits = new Map<string, number>();
   let events = 0;
   for (const [update, receivedAt] of legacyUpdates(legacy)) {
@@ -58,6 +64,12 @@ async function writeSources(legacy: Database, directory: string): Promise<void> 
       const id = messageDocumentId(message);
       edits.set(id, (edits.get(id) ?? 0) + 1);
     }
+  }
+  const bridge = new EventLog(bridgeDatabase);
+  try {
+    seedEditCounts(bridge.database, edits);
+  } finally {
+    bridge.close();
   }
   const users = new Map<string, ArchiveBatch["users"][number]>();
   const chats = new Map<string, ArchiveBatch["chats"][number]>();
@@ -116,12 +128,16 @@ async function compare(legacy: Database): Promise<boolean> {
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { legacy: { type: "string", default: legacyDatabasePath() } },
+  options: {
+    legacy: { type: "string", default: legacyDatabasePath() },
+    database: { type: "string", default: bridgeDatabasePath() },
+  },
 });
 const [command, directory] = positionals;
 const legacy = openLegacyDatabase(values.legacy);
 try {
-  if (command === "sources" && directory !== undefined) await writeSources(legacy, directory);
+  if (command === "sources" && directory !== undefined)
+    await writeSources(legacy, directory, values.database);
   else if (command === "compare") process.exitCode = (await compare(legacy)) ? 0 : 1;
   else throw new Error(usage);
 } finally {

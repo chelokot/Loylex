@@ -94,17 +94,25 @@ export class SafeMode {
     }
   }
 
-  async #tell(markdown: string): Promise<void> {
-    try {
-      const message = await this.telegram.sendRich(routerOperatorId, markdown, {
-        replyTo: null,
-        threadId: null,
-      });
-      this.log.append([{ kind: "sent", payload: message, origin: null }]);
-    } catch (error) {
-      console.error(
-        JSON.stringify({ level: "error", component: "safe-mode", message: failure(error) }),
-      );
-    }
+  #tell(markdown: string): Promise<void> {
+    return tellOperator(this.telegram, this.log, markdown);
+  }
+}
+
+export async function tellOperator(
+  telegram: BotApi,
+  log: EventLog,
+  markdown: string,
+): Promise<void> {
+  try {
+    const message = await telegram.sendRich(routerOperatorId, markdown, {
+      replyTo: null,
+      threadId: null,
+    });
+    log.append([{ kind: "sent", payload: message, origin: null }]);
+  } catch (error) {
+    console.error(
+      JSON.stringify({ level: "error", component: "operator", message: failure(error) }),
+    );
   }
 }

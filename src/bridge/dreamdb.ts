@@ -1,15 +1,29 @@
-import type { ArchiveBatch } from "./archive-documents.ts";
+import type {
+  ArchiveBatch,
+  ChatDocument,
+  EventDocument,
+  MessageDeletion,
+  MessageDocument,
+  UserDocument,
+} from "./archive-documents.ts";
 import type { DreamdbConfig } from "./config.ts";
 import type { Metrics } from "./metrics.ts";
 
-export type ArchiveCollection = keyof ArchiveBatch;
+type ArchiveDocuments = {
+  events: EventDocument[];
+  messages: MessageDocument[] | MessageDeletion[];
+  users: UserDocument[];
+  chats: ChatDocument[];
+};
+
+export type ArchiveCollection = keyof ArchiveDocuments;
 
 export type UpsertRejection = { id: string | null; reason: string; error: string | null };
 
 export type ArchiveStore = {
   upsert<C extends ArchiveCollection>(
     collection: C,
-    documents: ArchiveBatch[C],
+    documents: ArchiveDocuments[C],
     ifAbsent: boolean,
   ): Promise<UpsertRejection[]>;
 };
@@ -33,7 +47,7 @@ export class Dreamdb implements ArchiveStore {
 
   async upsert<C extends ArchiveCollection>(
     collection: C,
-    documents: ArchiveBatch[C],
+    documents: ArchiveDocuments[C],
     ifAbsent: boolean,
   ): Promise<UpsertRejection[]> {
     if (documents.length === 0) return [];
@@ -106,7 +120,12 @@ export async function writeArchive(
     store.upsert("events", batch.events, true),
     store.upsert("chats", batch.chats, ifAbsent),
     store.upsert("users", batch.users, ifAbsent),
-    store.upsert("messages", batch.messages, ifAbsent),
+    store
+      .upsert("messages", batch.messages, ifAbsent)
+      .then(async (rejected) => [
+        ...rejected,
+        ...(await store.upsert("messages", batch.deleted, ifAbsent)),
+      ]),
   ]);
   return rejected.flat();
 }

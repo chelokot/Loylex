@@ -1,15 +1,32 @@
+import type { Database } from "bun:sqlite";
 import {
   archiveViews,
   eventMessages,
   loggedEventDocument,
   type MessageDocument,
+  messageDeletions,
 } from "./archive-documents.ts";
+import type { BridgeTimings } from "./config.ts";
 import { type ArchiveStore, writeArchive } from "./dreamdb.ts";
 import type { EventLog } from "./event-log.ts";
+
+export type ArchiveLag = { pendingEvents: number; lagMs: number; failingSince: string | null };
 
 const windowEvents = 500;
 const firstRetryMs = 500;
 const lastRetryMs = 60_000;
+const editCountsTable =
+  "CREATE TABLE IF NOT EXISTS archive_edit_counts (id TEXT PRIMARY KEY, count INTEGER NOT NULL)";
+
+export function seedEditCounts(database: Database, counts: Map<string, number>): void {
+  database.exec(editCountsTable);
+  database.transaction(() => {
+    for (const [id, count] of counts)
+      database
+        .query("INSERT OR IGNORE INTO archive_edit_counts (id, count) VALUES (?, ?)")
+        .run(id, count);
+  })();
+}
 
 function reportWriteFailure(details: Record<string, unknown>): void {
   console.error(
@@ -21,16 +38,17 @@ export class ArchiveWriter {
   #stopped = false;
   #wakeOnAppend = false;
   #resume: () => void = () => {};
+  #failingSince: number | null = null;
+  #alerted = false;
   readonly done: Promise<void>;
 
   constructor(
     private readonly log: EventLog,
     private readonly store: ArchiveStore,
-    private readonly windowMs: number,
+    private readonly timings: Pick<BridgeTimings, "archiveWindowMs" | "archiveAlertMs">,
+    private readonly alert: (markdown: string) => Promise<void>,
   ) {
-    log.database.exec(
-      "CREATE TABLE IF NOT EXISTS archive_edit_counts (id TEXT PRIMARY KEY, count INTEGER NOT NULL)",
-    );
+    log.database.exec(editCountsTable);
     log.onAppend(() => {
       if (this.#wakeOnAppend) this.#resume();
     });
@@ -41,6 +59,15 @@ export class ArchiveWriter {
     this.#stopped = true;
     this.#resume();
     return this.done;
+  }
+
+  lag(): ArchiveLag {
+    const oldest = this.log.oldestPendingAt("archive");
+    return {
+      pendingEvents: this.log.countAfter(this.log.cursor("archive"), Number.MAX_SAFE_INTEGER),
+      lagMs: oldest === null ? 0 : Date.now() - oldest,
+      failingSince: this.#failingSince === null ? null : new Date(this.#failingSince).toISOString(),
+    };
   }
 
   #wait(milliseconds: number | null, wakeOnAppend: boolean): Promise<void> {
@@ -72,6 +99,26 @@ export class ArchiveWriter {
           .run(message.id, message.edit_count);
       this.log.advance("archive", seq);
     })();
+    this.#failingSince = null;
+    this.#alerted = false;
+  }
+
+  #failed(reason: string, retryMs: number): void {
+    reportWriteFailure({ afterSeq: this.log.cursor("archive"), retryMs, message: reason });
+    const failingSince = this.#failingSince ?? Date.now();
+    this.#failingSince = failingSince;
+    if (this.#alerted || Date.now() - failingSince < this.timings.archiveAlertMs) return;
+    this.#alerted = true;
+    const { pendingEvents } = this.lag();
+    void this.alert(
+      [
+        `**Архив в dreamdb не пишется с ${new Date(failingSince).toISOString()}.**`,
+        `Событий ждут записи: ${pendingEvents}. Последняя ошибка:`,
+        "```",
+        reason,
+        "```",
+      ].join("\n"),
+    );
   }
 
   #pending(): number {
@@ -83,7 +130,7 @@ export class ArchiveWriter {
       await this.#wait(null, true);
       return false;
     }
-    const flushAt = Date.now() + this.windowMs;
+    const flushAt = Date.now() + this.timings.archiveWindowMs;
     while (!this.#stopped && this.#pending() < windowEvents && Date.now() < flushAt)
       await this.#wait(flushAt - Date.now(), true);
     return !this.#stopped;
@@ -103,6 +150,7 @@ export class ArchiveWriter {
       try {
         const batch = {
           events: events.map(loggedEventDocument),
+          deleted: messageDeletions(events),
           ...archiveViews(events.flatMap(eventMessages), (id) => this.#editCount(id)),
         };
         const rejected = await writeArchive(this.store, batch, false);
@@ -114,11 +162,7 @@ export class ArchiveWriter {
         backlog = events.length === windowEvents;
         retryMs = firstRetryMs;
       } catch (error) {
-        reportWriteFailure({
-          afterSeq: this.log.cursor("archive"),
-          retryMs,
-          message: error instanceof Error ? error.message : String(error),
-        });
+        this.#failed(error instanceof Error ? error.message : String(error), retryMs);
         if (this.#stopped) return;
         await this.#wait(retryMs, false);
         retryMs = Math.min(retryMs * 2, lastRetryMs);

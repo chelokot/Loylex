@@ -17,6 +17,7 @@ export type BridgeTimings = {
   replayedAfterMs: number;
   statusEditIntervalMs: number;
   archiveWindowMs: number;
+  archiveAlertMs: number;
 };
 
 export type BridgeConfig = {
@@ -57,6 +58,10 @@ function integer(name: string, fallback: number): number {
   return value;
 }
 
+export function bridgeDatabasePath(): string {
+  return process.env.LOYLEX_DATABASE_PATH ?? "/data/bridge.sqlite";
+}
+
 export function legacyDatabasePath(): string {
   return process.env.LOYLEX_LEGACY_DATABASE_PATH ?? "/legacy/loylex.sqlite";
 }
@@ -70,7 +75,7 @@ export function loadBridgeConfig(): BridgeConfig {
     botToken: secretFile("TELEGRAM_BOT_TOKEN_FILE"),
     bridgeToken: secretFile("LOYLEX_BRIDGE_TOKEN_FILE"),
     telegramApiUrl: "https://api.telegram.org",
-    databasePath: process.env.LOYLEX_DATABASE_PATH ?? "/data/bridge.sqlite",
+    databasePath: bridgeDatabasePath(),
     legacyDatabasePath: legacyDatabasePath(),
     listenHost: process.env.LOYLEX_LISTEN_HOST ?? "0.0.0.0",
     listenPort: integer("LOYLEX_LISTEN_PORT", 8787),
@@ -88,6 +93,7 @@ export function loadBridgeConfig(): BridgeConfig {
       replayedAfterMs: 60_000,
       statusEditIntervalMs: 1_500,
       archiveWindowMs: 2_000,
+      archiveAlertMs: 600_000,
     },
   };
 }

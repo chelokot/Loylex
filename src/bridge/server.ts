@@ -18,7 +18,7 @@ import {
   statusFinish,
   statusUpdate,
 } from "./requests.ts";
-import { SafeMode } from "./safe-mode.ts";
+import { SafeMode, tellOperator } from "./safe-mode.ts";
 import { Statuses } from "./statuses.ts";
 import type { Supervisor } from "./supervisor.ts";
 import { telegramMedia, telegramPassthrough } from "./telegram-passthrough.ts";
@@ -54,7 +54,8 @@ export async function startBridge(
   const archive = new ArchiveWriter(
     log,
     new Dreamdb(config.dreamdb, metrics),
-    config.timings.archiveWindowMs,
+    config.timings,
+    (markdown) => tellOperator(telegram, log, markdown),
   );
   const github = new GitHubApp(config.github);
   const pruner = setInterval(() => log.prune(Date.now()), pruneIntervalMs);
@@ -160,7 +161,7 @@ export async function startBridge(
       method: "GET",
       pattern: /^\/v1\/metrics$/,
       name: "/v1/metrics",
-      handle: () => json(metrics.snapshot()),
+      handle: () => json({ ...metrics.snapshot(), archive: archive.lag() }),
     },
     {
       method: "GET",

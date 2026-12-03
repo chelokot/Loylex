@@ -58,7 +58,7 @@ export class EventStream {
 
   routerSilentSince(): number | null {
     if (this.#active === null) return this.#disconnectedAt;
-    const pendingAt = this.log.oldestPendingAt();
+    const pendingAt = this.log.oldestPendingAt("router");
     return pendingAt === null ? null : Math.max(pendingAt, this.#lastAckAt);
   }
 
