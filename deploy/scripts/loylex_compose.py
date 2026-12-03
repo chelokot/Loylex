@@ -6,6 +6,7 @@ from loylex_commands import SupervisorError, run_command
 
 
 IMAGE_POLL_SECONDS = 15
+PLACEHOLDER = "PLACEHOLDER_SET_BY_LEAD"
 SERVICE_REPOSITORIES = {
     "bridge": "ghcr.io/chelokot/loylex-bridge",
     "agent-blue": "ghcr.io/chelokot/loylex-agent",
@@ -49,6 +50,12 @@ def _image_index(lines: list[str], service: str) -> int:
     return expected_images[0]
 
 
+def refuse_placeholders(content: str) -> None:
+    lines = [str(number) for number, line in enumerate(content.splitlines(), 1) if PLACEHOLDER in line]
+    if lines:
+        raise SupervisorError(f"Compose file still has {PLACEHOLDER} on lines {', '.join(lines)}; set those values before deploying")
+
+
 def compose_image(content: str, service: str) -> str:
     lines = content.splitlines()
     return lines[_image_index(lines, service)][len("    image:"):].strip()
@@ -87,6 +94,7 @@ def pinned_image(service: str, sha: str, wait_seconds: int) -> str:
 
 if __name__ == "__main__":
     content = sys.stdin.read()
+    refuse_placeholders(content)
     for service in SERVICE_REPOSITORIES:
         content = replace_compose_image_line(content, service, pinned_image(service, sys.argv[1], 0))
     sys.stdout.write(content)

@@ -15,7 +15,14 @@ from unittest import mock
 SCRIPTS = Path(__file__).parents[1] / "deploy/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import loylex_approvals
+import loylex_compose
 import loylex_github
+
+DECLARED_COMPOSE = (
+    (SCRIPTS.parent / "compose/compose.yaml").read_text()
+    .replace(f"sha256:{loylex_compose.PLACEHOLDER}", "sha256:" + "e" * 64)
+    .replace(loylex_compose.PLACEHOLDER, "1")
+)
 
 Respond = Callable[[str, str, bytes, dict[str, str]], tuple[int, Any]]
 

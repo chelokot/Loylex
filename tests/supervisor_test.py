@@ -7,7 +7,7 @@ from importlib.machinery import SourceFileLoader
 from typing import Any
 from unittest import mock
 
-from host_fakes import SCRIPTS, HostFixture, tarball, tree
+from host_fakes import DECLARED_COMPOSE as DECLARED, SCRIPTS, HostFixture, tarball, tree
 import loylex_compose as compose
 import loylex_deploy as deploy
 from loylex_approvals import Approvals
@@ -24,7 +24,6 @@ NEW = "2" * 40
 BRIDGE = "ghcr.io/chelokot/loylex-bridge"
 AGENT = "ghcr.io/chelokot/loylex-agent"
 DREAMDB = "ghcr.io/chelokot/dreamdb"
-DECLARED = (SCRIPTS.parent / "compose/compose.yaml").read_text()
 TUNED = DECLARED.replace("\nservices:\n", "\nservices:\n  # tuned\n", 1)
 BASE = {
     "README.md": "readme",
@@ -219,6 +218,19 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.host.calls("systemctl") + self.host.calls("systemd-run"), [])
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": NEW})
 
+
+    def test_a_compose_file_with_a_placeholder_is_refused_before_anything_changes(self) -> None:
+        placeholder = DECLARED.replace("\nservices:\n", f"\nservices:\n  # {compose.PLACEHOLDER}\n", 1)
+        self.commit(NEW, {**BASE, "deploy/compose/compose.yaml": placeholder,
+                          "deploy/scripts/loylex-supervisor": "new supervisor"})
+        deployed = self.compose_path.read_text()
+        status, body = self.deploy(NEW)
+        self.assertEqual(status, 500)
+        self.assertIn(f"Compose file still has {compose.PLACEHOLDER}", body["error"])
+        self.assertEqual(self.compose_path.read_text(), deployed)
+        self.assertEqual((self.home / ".local/bin/loylex-supervisor").read_text(), "supervisor")
+        self.assertEqual(self.host.calls("pm3") + self.host.calls("systemctl"), [])
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
 
     def commit_dreamdb_pin(self) -> None:
         repinned = DECLARED

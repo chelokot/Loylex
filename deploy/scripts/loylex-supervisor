@@ -13,7 +13,9 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 import loylex_deploy as deploy
 from loylex_commands import ConflictError, SupervisorError, run_command
-from loylex_compose import PROTECTED_REPOSITORIES, carry_deployed_images, compose_image, pinned_image, replace_compose_image_line
+from loylex_compose import (
+    PROTECTED_REPOSITORIES, carry_deployed_images, compose_image, pinned_image, refuse_placeholders, replace_compose_image_line,
+)
 from loylex_supervisor_http import serve
 
 
@@ -113,6 +115,7 @@ class Supervisor:
         if "host" in components:
             files = deploy.host_files(sha)
             declared, mode = files[deploy.COMPOSE]
+            refuse_placeholders(declared.decode())
             carried = carry_deployed_images(original_compose, declared.decode())
             restart_dreamdb = any(
                 compose_image(original_compose, service) != compose_image(carried, service) for service in PROTECTED_REPOSITORIES

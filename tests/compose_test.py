@@ -4,11 +4,10 @@ import subprocess
 import sys
 import unittest
 
-from host_fakes import SCRIPTS, FakeHost
+from host_fakes import DECLARED_COMPOSE as DECLARED, SCRIPTS, FakeHost
 import loylex_compose as compose
 from loylex_commands import SupervisorError
 
-DECLARED = (SCRIPTS.parent / "compose/compose.yaml").read_text()
 SHA = "abcdef0" + "1" * 33
 
 
@@ -72,11 +71,19 @@ class PinCommandTest(unittest.TestCase):
         self.host = FakeHost()
         self.addCleanup(self.host.close)
 
-    def pin(self) -> subprocess.CompletedProcess[str]:
+    def pin(self, content: str = DECLARED) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(SCRIPTS / "loylex_compose.py"), SHA],
-            input=DECLARED, capture_output=True, text=True, env=os.environ, check=False,
+            input=content, capture_output=True, text=True, env=os.environ, check=False,
         )
+
+    def test_a_placeholder_is_refused_before_any_image_is_pulled(self) -> None:
+        placeholder = DECLARED.replace("name: loylex\n", f"name: loylex\nx-app-id: {compose.PLACEHOLDER}\n", 1)
+        result = self.pin(placeholder)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"Compose file still has {compose.PLACEHOLDER} on lines 2;", result.stderr)
+        self.assertEqual(self.host.calls("podman"), [])
 
     def test_pins_every_service_to_the_digest_of_the_commit_image(self) -> None:
         self.host.state["images"] = {
