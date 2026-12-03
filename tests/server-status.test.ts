@@ -45,7 +45,7 @@ test("a group status is one message whose edits are coalesced and which keeps a 
   expect(sent?.params).toMatchObject({
     chat_id: -100,
     reply_parameters: { message_id: 5, allow_sending_without_reply: true },
-    rich_message: { markdown: "working" },
+    rich_message: { markdown: "working", skip_entity_detection: true },
   });
   const { payload, origin } = (await router.waitFor((event) => event.kind === "sent")) as Extract<
     BridgeEvent,
@@ -185,7 +185,7 @@ test("a private status streams a stoppable draft and leaves either a final messa
     expect(bridge.telegram.callsOf("sendRichMessageDraft")[0]?.params).toEqual({
       chat_id: 5,
       draft_id: Number(kept),
-      rich_message: { markdown: "working" },
+      rich_message: { markdown: "working", skip_entity_detection: true },
       can_stop: true,
     }),
   );

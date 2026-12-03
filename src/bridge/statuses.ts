@@ -6,7 +6,7 @@ import type {
   StatusUpdate,
 } from "../shared/protocol.ts";
 import type { TelegramMessage } from "../shared/types.ts";
-import type { BotApi } from "./bot-api.ts";
+import type { BotApi, RichMessage } from "./bot-api.ts";
 import type { EventLog } from "./event-log.ts";
 import type { Metrics } from "./metrics.ts";
 
@@ -26,6 +26,10 @@ const expiredNotice =
   "**Работа прервалась.** Агент перестал обновлять статус, поэтому задача, скорее всего, не завершена. Повторите запрос.";
 
 const sweepIntervalMs = 250;
+
+function statusMessage(markdown: string): RichMessage {
+  return { markdown, skip_entity_detection: true };
+}
 
 function isPrivate(row: StatusRow): boolean {
   return row.chat_id > 0;
@@ -165,7 +169,12 @@ export class Statuses {
     this.#lastEditAt.set(id, Date.now());
     let messageId = row.message_id;
     if (isPrivate(row)) {
-      await this.telegram.sendDraft(row.chat_id, row.id, row.markdown, row.message_thread_id);
+      await this.telegram.sendDraft(
+        row.chat_id,
+        row.id,
+        statusMessage(row.markdown),
+        row.message_thread_id,
+      );
     } else {
       messageId = await this.#publish(row, row.markdown);
     }
@@ -181,13 +190,17 @@ export class Statuses {
 
   async #publish(row: StatusRow, markdown: string): Promise<number> {
     if (row.message_id !== null) {
-      const edited = await this.telegram.editRich(row.chat_id, row.message_id, markdown);
+      const edited = await this.telegram.editRich(
+        row.chat_id,
+        row.message_id,
+        statusMessage(markdown),
+      );
       if (edited !== "missing") {
         if (edited !== "unchanged") this.#recordSent(edited, row.origin);
         return row.message_id;
       }
     }
-    const message = await this.telegram.sendRich(row.chat_id, markdown, {
+    const message = await this.telegram.sendRich(row.chat_id, statusMessage(markdown), {
       replyTo: row.reply_to,
       threadId: row.message_thread_id,
     });

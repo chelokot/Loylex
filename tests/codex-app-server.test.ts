@@ -8,6 +8,7 @@ import type { AgentConfig } from "../src/agent/config.ts";
 import { workDocument } from "../src/agent/router/presentation.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
 import { testAgentConfig } from "./fixtures/agent-config.ts";
+import { richDetails, workAction } from "./support/rich-markdown.ts";
 
 async function config(): Promise<AgentConfig> {
   const home = await mkdtemp(join(tmpdir(), "loylex-app-server-test-"));
@@ -99,7 +100,9 @@ test("passes a journal-only web search into Telegram work history", async () => 
     expect(result.answer).toBe("Done");
     const tools = events.filter((event) => event.kind === "tool");
     expect(tools).toHaveLength(1);
-    expect(workDocument(`tool: ${tools[0]?.text}`)).toContain("France M51.3");
+    expect(richDetails(workDocument(`tool: ${tools[0]?.text}`), true).blocks).toEqual([
+      workAction("Searched for", "France M51.3"),
+    ]);
   } finally {
     await rm(settings.codexHome, { recursive: true, force: true });
   }
