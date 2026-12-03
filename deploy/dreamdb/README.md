@@ -17,7 +17,8 @@ One image runs two servers on the volume `loylex-dreamdb` (catalog at `/var/lib/
 | `dreamdb-sync` | 8738 | upsert, query, aggregate, documents | the bridge (write key), agents (read key) |
 | `dreamdb-search` | 8737 | search with `risk`, ~1 s behind sync | agents (read key) |
 
-The image must be built for x86-64-v2, and the servers need `nofile` 65536. `dreamdb-sync` needs
+The image is built for x86-64-v2 by the `image` workflow of `chelokot/dreamdb` (run by hand; its
+summary prints the digest to pin), and the servers need `nofile` 65536. `dreamdb-sync` needs
 `RAYON_NUM_THREADS: "8"`: rayon sizes its pool from the container's CPU limit, and with as many
 collections committing at once as it has threads every commit and query hangs for good (one CPU:
 a single upsert).

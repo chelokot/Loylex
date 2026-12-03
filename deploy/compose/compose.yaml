@@ -70,7 +70,7 @@ services:
   dreamdb-sync:
     profiles:
       - dreamdb
-    image: ghcr.io/chelokot/dreamdb@sha256:PLACEHOLDER_SET_BY_LEAD
+    image: ghcr.io/chelokot/dreamdb@sha256:b50edcf7124f71b711ca9da915a80f36025248507a911df49e2bb6c69b23fa9b
     container_name: loylex-dreamdb-sync
     command:
       - dreamdb-sync
@@ -113,7 +113,7 @@ services:
   dreamdb-search:
     profiles:
       - dreamdb
-    image: ghcr.io/chelokot/dreamdb@sha256:PLACEHOLDER_SET_BY_LEAD
+    image: ghcr.io/chelokot/dreamdb@sha256:b50edcf7124f71b711ca9da915a80f36025248507a911df49e2bb6c69b23fa9b
     container_name: loylex-dreamdb-search
     command:
       - dreamdb-search
