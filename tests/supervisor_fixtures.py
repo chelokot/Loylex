@@ -96,3 +96,6 @@ class SupervisorTestCase(HostFixture, unittest.TestCase):
 
     def image(self, service: str) -> str:
         return compose.compose_image(self.compose_path.read_text(), service)
+
+    def generation(self, service: str) -> int:
+        return compose.agent_generation(self.compose_path.read_text(), service)

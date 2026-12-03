@@ -46,13 +46,22 @@ class ComposeTest(unittest.TestCase):
         for service, repository in compose.SERVICE_REPOSITORIES.items():
             deployed = compose.replace_compose_image_line(deployed, service, f"{repository}@sha256:{service}")
         declared = DECLARED.replace("\nservices:\n", "\nservices:\n  # declared change\n", 1)
-        result = compose.carry_deployed_images(deployed, declared)
+        deployed = compose.with_agent_generation(compose.with_agent_generation(deployed, "agent-blue", 7), "agent-green", 9)
+        result = compose.carry_deployed_pins(deployed, declared)
         for service, repository in compose.SERVICE_REPOSITORIES.items():
             self.assertEqual(compose.compose_image(result, service), f"{repository}@sha256:{service}")
+        self.assertEqual([compose.agent_generation(result, service) for service in compose.AGENT_SERVICES], [7, 9])
+        pinned = ("    image:", compose.GENERATION)
         self.assertEqual(
-            [line for line in result.splitlines() if not line.startswith("    image:")],
-            [line for line in declared.splitlines() if not line.startswith("    image:")],
+            [line for line in result.splitlines() if not line.startswith(pinned)],
+            [line for line in declared.splitlines() if not line.startswith(pinned)],
         )
+
+    def test_the_next_agent_generation_is_above_every_slot_even_with_a_clock_behind(self) -> None:
+        ahead = 10 ** 15
+        content = compose.with_agent_generation(DECLARED, "agent-green", ahead)
+        self.assertEqual(compose.next_agent_generation(content), ahead + 1)
+        self.assertGreater(compose.next_agent_generation(DECLARED), 1_700_000_000_000)
 
 
 class InstallerSecretsTest(unittest.TestCase):
@@ -96,6 +105,9 @@ class PinCommandTest(unittest.TestCase):
         result = self.pin()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(compose.compose_image(result.stdout, "bridge"), "ghcr.io/chelokot/loylex-bridge@sha256:" + "b" * 64)
+        generations = {compose.agent_generation(result.stdout, slot) for slot in compose.AGENT_SERVICES}
+        self.assertEqual(len(generations), 1)
+        self.assertGreater(generations.pop(), 1_700_000_000_000)
         for slot in ("agent-blue", "agent-green"):
             self.assertEqual(compose.compose_image(result.stdout, slot), "ghcr.io/chelokot/loylex-agent@sha256:" + "a" * 64)
 

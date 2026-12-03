@@ -66,12 +66,24 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.image("agent-blue"), f"{AGENT}@{digest('a')}")
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": NEW})
         self.assertEqual(self.host.calls("pm3"), [["restart", "loylex-bridge", "--no-build"], *PM3_AGENT_ROLL])
+        self.assertGreater(self.generation("agent-green"), 1_700_000_000_000)
         self.assertEqual(self.host.load()["containers"]["loylex-agent-blue"], "exited")
         self.assertEqual((self.home / ".local/bin/loylex_retired.py").read_text(), "stale")
         self.assertEqual(self.host.calls("systemctl") + self.host.calls("systemd-run"), [])
         restarted = SUPERVISOR.Supervisor()
         self.assertEqual(restarted.deploy(NEW), {"sha": NEW, "components": []})
         self.assertEqual(restarted.status()["activeSlot"], "green")
+
+    def test_every_roll_and_rollback_bakes_a_strictly_higher_agent_generation(self) -> None:
+        self.commit(NEW, {**BASE, "src/agent/main.ts": "agent v2"})
+        self.publish_images()
+        ahead = 10 ** 15
+        self.compose_path.write_text(compose.with_agent_generation(self.compose_path.read_text(), "agent-blue", ahead))
+        self.assertEqual(self.deploy(NEW)[0], 200)
+        self.assertEqual(self.generation("agent-green"), ahead + 1)
+        self.assertEqual(self.supervisor.rollback_agent(), {"ok": True, "slot": "blue"})
+        self.assertEqual(self.generation("agent-blue"), ahead + 2)
+        self.assertEqual(self.host.calls("pm3")[-4][:2], ["start", "loylex-worker-blue"])
 
     def test_failed_bridge_health_restores_the_previous_bridge(self) -> None:
         self.commit(NEW, {**BASE, "src/bridge/server.ts": "bridge v2"})

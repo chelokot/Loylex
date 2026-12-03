@@ -189,6 +189,7 @@ services:
       DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
       DREAMDB_READ_KEY_FILE: /run/secrets/loylex-dreamdb-read-key
       LOYLEX_WORKER_SLOT: blue
+      LOYLEX_AGENT_GENERATION: "0"
       LOYLEX_AGENT_PROVIDER: claude
       CODEX_MODEL: gpt-6.2-sol
       CODEX_REASONING_EFFORT: low
@@ -250,6 +251,7 @@ services:
       DREAMDB_SEARCH_URL: http://loylex-dreamdb-search:8737
       DREAMDB_READ_KEY_FILE: /run/secrets/loylex-dreamdb-read-key
       LOYLEX_WORKER_SLOT: green
+      LOYLEX_AGENT_GENERATION: "0"
       LOYLEX_AGENT_PROVIDER: claude
       CODEX_MODEL: gpt-6.2-sol
       CODEX_REASONING_EFFORT: low
