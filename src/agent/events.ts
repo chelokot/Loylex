@@ -51,6 +51,7 @@ export class EventStream {
       headers: { authorization: `Bearer ${this.options.token}` },
     } as unknown as string[]);
     this.#socket = socket;
+    let live = true;
     let queue = Promise.resolve();
     const send = (message: EventClientMessage) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -61,6 +62,7 @@ export class EventStream {
     socket.addEventListener("message", (message) => {
       const event = JSON.parse(String(message.data)) as BridgeEvent;
       queue = queue.then(async () => {
+        if (!live) return;
         try {
           await this.options.handle(event);
           send({ ack: event.seq });
@@ -74,12 +76,14 @@ export class EventStream {
               message: error instanceof Error ? error.message : String(error),
             }),
           );
+          live = false;
           socket.close(1011);
         }
       });
     });
     return new Promise((resolve) => {
       socket.addEventListener("close", (event) => {
+        live = false;
         void queue.then(() => resolve(event.code));
       });
     });
