@@ -130,6 +130,44 @@ test("send posts sendRichMessage with reply and thread through the session socke
   expect(recorded).toHaveLength(1);
 });
 
+test("send uploads local media blocks with the rich message and leaves links alone", async () => {
+  const shot = await file("shot.jpg", "jpeg");
+  const trailer = await file("trailer.mp4", "mp4");
+  const loop = await file("loop.gif", "gif");
+  const notes = await file("notes.pdf", "pdf");
+  await succeeds(
+    "send",
+    "-100",
+    [
+      `<tg-slideshow>\\n![](${shot})\\n![](https://example.com/a.jpg)\\n</tg-slideshow>`,
+      `![ ](tg://emoji?id=5368324170671202286) ![](${trailer} "Trailer")`,
+      `![](${loop}) ![](${notes})`,
+    ].join("\\n"),
+  );
+  expect(bridge.calls).toEqual([
+    {
+      method: "sendRichMessage",
+      params: {
+        chat_id: -100,
+        rich_message: {
+          markdown: [
+            "<tg-slideshow>\n![](tg://photo?id=media0)\n![](https://example.com/a.jpg)\n</tg-slideshow>",
+            '![ ](tg://emoji?id=5368324170671202286) ![](tg://video?id=media1 "Trailer")',
+            "![](tg://video?id=media2) ![](tg://document?id=media3)",
+          ].join("\n"),
+          media: [
+            { id: "media0", media: { type: "photo", media: "attach://media0" } },
+            { id: "media1", media: { type: "video", media: "attach://media1" } },
+            { id: "media2", media: { type: "animation", media: "attach://media2" } },
+            { id: "media3", media: { type: "document", media: "attach://media3" } },
+          ],
+        },
+      },
+      files: ["media0", "media1", "media2", "media3"],
+    },
+  ]);
+});
+
 test("telegram passes any method with params and named files", async () => {
   const photo = await file("photo.png", "png");
   await succeeds("telegram", "sendPhoto", '{"chat_id":-100}', "--file", "photo", photo);
