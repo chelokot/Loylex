@@ -8,11 +8,14 @@ sha gets 409, the deployed sha is a 200 noop. Changed paths since the deployed c
 - `deploy/**` reinstalls the host files (scripts, Compose, systemd units), carrying over the
   deployed bridge and agent pins. When that changes a dreamdb pin, `loylex-dreamdb` restarts
   first and must pass its health checks;
-- a bridge change pins `loylex-bridge:sha-<7>`, and a bridge or Compose change restarts the bridge;
-- an agent change pins `loylex-agent:sha-<7>` (a Compose change alone keeps the live image), and
+- a bridge change pins `loylex-bridge:sha-<40>`, and a bridge or Compose change restarts the bridge;
+- an agent change pins `loylex-agent:sha-<40>` (a Compose change alone keeps the live image), and
   either rolls the agent into the inactive slot: it starts and passes its health check, then the
   old slot drains its jobs and stops;
 - changed units reload systemd, and changed supervisor files restart the supervisor 10 s later.
+
+Images are built only on pushes to `main` (or a manual run by the operator) and tagged with the full
+commit sha, so no other ref can produce a tag the supervisor pulls.
 
 A failure before the new agent slot is live restores the host files and the Compose file and
 restarts what was restarted; once the new slot is live it stays. The deployed sha is recorded
@@ -98,6 +101,6 @@ and `dreamdb-write-key` and `dreamdb-read-key` (the dreamdb bootstrap in
 missing and creates the Podman secret of each one that does not exist yet.
 
 Run `deploy/scripts/install-host.sh` as root from a checkout of a `main` commit whose images
-`ghcr.io/chelokot/loylex-{bridge,agent}:sha-<7>` already exist. It pins those digests, records the
+`ghcr.io/chelokot/loylex-{bridge,agent}:sha-<40>` already exist. It pins those digests, records the
 commit in `~/.local/state/loylex-supervisor/state.json`, binds the deploy listener to the host's
 tailnet IPv4 and opens 8791/tcp only on `tailscale0` (zone `loylex-tailnet`, which also allows SSH).

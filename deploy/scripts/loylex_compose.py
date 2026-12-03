@@ -76,7 +76,7 @@ def carry_deployed_images(deployed: str, declared: str) -> str:
 
 def pinned_image(service: str, sha: str, wait_seconds: int) -> str:
     repository = SERVICE_REPOSITORIES[service]
-    tag = f"{repository}:sha-{sha[:7]}"
+    tag = f"{repository}:sha-{sha}"
     deadline = time.monotonic() + wait_seconds
     while True:
         try:

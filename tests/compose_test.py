@@ -85,10 +85,12 @@ class PinCommandTest(unittest.TestCase):
         self.assertIn(f"Compose file still has {compose.PLACEHOLDER} on lines 2;", result.stderr)
         self.assertEqual(self.host.calls("podman"), [])
 
-    def test_pins_every_service_to_the_digest_of_the_commit_image(self) -> None:
+    def test_pins_every_service_to_the_digest_of_the_full_commit_sha_image(self) -> None:
         self.host.state["images"] = {
-            "ghcr.io/chelokot/loylex-bridge:sha-abcdef0": "sha256:" + "b" * 64,
-            "ghcr.io/chelokot/loylex-agent:sha-abcdef0": "sha256:" + "a" * 64,
+            "ghcr.io/chelokot/loylex-bridge:sha-abcdef0": "sha256:" + "c" * 64,
+            "ghcr.io/chelokot/loylex-agent:sha-abcdef0": "sha256:" + "c" * 64,
+            f"ghcr.io/chelokot/loylex-bridge:sha-{SHA}": "sha256:" + "b" * 64,
+            f"ghcr.io/chelokot/loylex-agent:sha-{SHA}": "sha256:" + "a" * 64,
         }
         self.host.save()
         result = self.pin()
@@ -97,7 +99,9 @@ class PinCommandTest(unittest.TestCase):
         for slot in ("agent-blue", "agent-green"):
             self.assertEqual(compose.compose_image(result.stdout, slot), "ghcr.io/chelokot/loylex-agent@sha256:" + "a" * 64)
 
-    def test_missing_commit_image_fails_without_output(self) -> None:
+    def test_a_short_sha_image_alone_is_not_the_commit_image(self) -> None:
+        self.host.state["images"] = {f"ghcr.io/chelokot/loylex-{name}:sha-abcdef0": "sha256:" + "c" * 64 for name in ("bridge", "agent")}
+        self.host.save()
         result = self.pin()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")

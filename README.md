@@ -125,7 +125,7 @@ Every change is a pull request to `main`, and every merge deploys:
    `loylex approve '{"kind":"merge","pr":N}'`: the operator sees title, link and files in
    Telegram, and Approve merges it with the operator's token; Reject comments and closes it.
    Approving or merging on GitHub works too.
-4. The `images` workflow builds `ghcr.io/chelokot/loylex-{bridge,agent}:sha-<7>` and calls the
+4. The `images` workflow builds `ghcr.io/chelokot/loylex-{bridge,agent}:sha-<40>` and calls the
    supervisor over the tailnet. It deploys only the head of `main` and only what changed: host
    files for `deploy/`, dreamdb when its pins change, the bridge, and a blue/green agent rollover
    in which the new slot connects first and the old one finishes its jobs.

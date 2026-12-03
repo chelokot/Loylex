@@ -86,7 +86,7 @@ class SupervisorTestCase(HostFixture, unittest.TestCase):
         self.github.tarballs[sha] = tarball(sha, files)
 
     def publish_images(self) -> None:
-        self.host.state["images"] = {f"{BRIDGE}:sha-{NEW[:7]}": digest("b"), f"{AGENT}:sha-{NEW[:7]}": digest("c")}
+        self.host.state["images"] = {f"{BRIDGE}:sha-{NEW}": digest("b"), f"{AGENT}:sha-{NEW}": digest("c")}
         self.host.save()
 
     def deploy(self, sha: str) -> tuple[int, dict[str, Any]]:
