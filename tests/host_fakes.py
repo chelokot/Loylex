@@ -174,7 +174,9 @@ if name == "podman" and args[:2] == ["secret", "inspect"]:
     print(json.dumps([{"SecretData": state["secrets"][args[-1]]}]))
     sys.exit(0)
 state["calls"].append([name, *args])
-if name == "pm3" and args[0] in ("start", "restart", "stop"):
+if [name, *args] in state["failing"]:
+    code = 1
+elif name == "pm3" and args[0] in ("start", "restart", "stop"):
     for container in projects[args[1]]:
         state["containers"][container] = "exited" if args[0] == "stop" else "running"
 elif name == "podman" and args[0] == "inspect":
@@ -204,7 +206,7 @@ class FakeHost:
             (self.bin / name).chmod(0o755)
         self.state_path = self.home / "fake-host.json"
         self.state = {
-            "calls": [], "unhealthy": [], "images": {},
+            "calls": [], "unhealthy": [], "images": {}, "failing": [],
             "containers": {
                 "loylex-bridge": "running", "loylex-dreamdb-sync": "running", "loylex-dreamdb-search": "running",
                 "loylex-agent-blue": "running", "loylex-agent-green": "exited",

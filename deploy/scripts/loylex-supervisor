@@ -103,13 +103,14 @@ class Supervisor:
             head = deploy.head()
             if head != sha:
                 raise ConflictError(f"{sha} is not the head of main ({head})")
-            components = deploy.components(deploy.changed_paths(self.deployed_sha, sha, github.public))
-            self._deploy(sha, components)
+            paths = deploy.changed_paths(self.deployed_sha, sha, github.public)
+            components = deploy.components(paths)
+            self._deploy(sha, components, paths)
             self.deployed_sha = sha
             self._write_state()
             return {"sha": sha, "components": components}
 
-    def _deploy(self, sha: str, components: list[str]) -> None:
+    def _deploy(self, sha: str, components: list[str], paths: set[str] | None) -> None:
         original_compose = COMPOSE_FILE.read_text()
         changed: dict[str, deploy.FileState] = {}
         restart_dreamdb = False
@@ -126,7 +127,6 @@ class Supervisor:
         compose_changed = deploy.COMPOSE in changed
         restart_bridge = "bridge" in components or compose_changed
         target_slot = self._inactive_agent_slot() if "agent" in components or compose_changed else None
-        agent_committed = False
         restarted: list[str] = []
         try:
             compose = COMPOSE_FILE.read_text()
@@ -146,11 +146,11 @@ class Supervisor:
                     self._restart(project)
             if target_slot is not None:
                 self._roll_agent(target_slot)
-                agent_committed = True
         except Exception:
             # Once the new slot has registered, it is the live generation. Keep that
             # slot and its image intact so a failed drain never rolls the queue backwards.
-            if agent_committed or self.active_agent_slot == target_slot:
+            if self.active_agent_slot == target_slot:
+                self._reload_host(paths)
                 raise
             deploy.restore_files(HOME, changed)
             self._atomic_write(COMPOSE_FILE, original_compose)
@@ -158,11 +158,15 @@ class Supervisor:
                 for project in reversed(restarted):
                     restores.callback(self._restart, project)
             raise
-        if deploy.any_changed(changed, deploy.UNITS):
+        self._reload_host(paths)
+
+    @staticmethod
+    def _reload_host(paths: set[str] | None) -> None:
+        if deploy.touched(paths, deploy.UNITS):
             run_command(["systemctl", "--user", "daemon-reload"])
-        if deploy.any_changed(changed, deploy.BACKUP_UNITS):
+        if deploy.touched(paths, deploy.BACKUP_UNITS):
             run_command(["systemctl", "--user", "restart", "loylex-backup.timer"])
-        if deploy.any_changed(changed, deploy.SUPERVISOR_FILES):
+        if deploy.touched(paths, deploy.SUPERVISOR_FILES):
             run_command(["systemd-run", "--user", "--on-active=10s", "systemctl", "--user", "restart", "loylex-supervisor.service"])
 
     @staticmethod

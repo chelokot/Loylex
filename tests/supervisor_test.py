@@ -1,104 +1,20 @@
-import importlib.util
 import json
 import stat
-import threading
 import unittest
-from importlib.machinery import SourceFileLoader
 from typing import Any
 from unittest import mock
 
-from host_fakes import DECLARED_COMPOSE as DECLARED, SCRIPTS, HostFixture, tarball, tree
+from supervisor_fixtures import (
+    AGENT, BASE, BRIDGE, DECLARED, DREAMDB, NEW, OLD, PM3_AGENT_ROLL, SCRIPTS, SUPERVISOR, SUPERVISOR_RESTART, TUNED,
+    SupervisorTestCase, digest,
+)
 import loylex_compose as compose
 import loylex_deploy as deploy
 import loylex_github as github
 from loylex_approvals import Approvals
 from loylex_commands import SupervisorError, run_command
 from loylex_http import request
-from loylex_supervisor_http import BridgeServer, DeployHandler, SupervisorServer
-
-LOADER = SourceFileLoader("loylex_supervisor", str(SCRIPTS / "loylex-supervisor"))
-SUPERVISOR = importlib.util.module_from_spec(importlib.util.spec_from_loader(LOADER.name, LOADER))
-LOADER.exec_module(SUPERVISOR)
-
-OLD = "1" * 40
-NEW = "2" * 40
-BRIDGE = "ghcr.io/chelokot/loylex-bridge"
-AGENT = "ghcr.io/chelokot/loylex-agent"
-DREAMDB = "ghcr.io/chelokot/dreamdb"
-TUNED = DECLARED.replace("\nservices:\n", "\nservices:\n  # tuned\n", 1)
-BASE = {
-    "README.md": "readme",
-    "src/agent/main.ts": "agent",
-    "src/bridge/server.ts": "bridge",
-    "deploy/compose/compose.yaml": DECLARED,
-    "deploy/scripts/loylex-supervisor": "supervisor",
-    "deploy/scripts/loylex_deploy.py": "deploy",
-    "deploy/systemd/loylex-backup.timer": "timer",
-}
-PM3_AGENT_ROLL = [
-    ["start", "loylex-worker-green", "--", "--force-recreate"],
-    ["enable", "loylex-worker-green"],
-    ["disable", "loylex-worker-blue"],
-    ["stop", "loylex-worker-blue"],
-]
-
-
-def digest(character: str) -> str:
-    return "sha256:" + character * 64
-
-
-class SupervisorTestCase(HostFixture, unittest.TestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.home = self.host.home
-        self.state_path = self.home / ".local/state/loylex-supervisor/state.json"
-        self.compose_path = self.home / deploy.COMPOSE
-        for name, value in {
-            "HOME": self.home, "STATE_PATH": self.state_path, "STACK_DIRECTORY": self.home / "stack",
-            "COMPOSE_FILE": self.compose_path, "HEALTH_TIMEOUT_SECONDS": 1, "IMAGE_WAIT_SECONDS": 0,
-        }.items():
-            patch = mock.patch.object(SUPERVISOR, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
-        self.commit(OLD, BASE)
-        for name, content in deploy.host_files(OLD).items():
-            deploy.write(self.home / name, *content)
-        deployed = DECLARED
-        for service, image in (("bridge", f"{BRIDGE}@{digest('0')}"), ("agent-blue", f"{AGENT}@{digest('a')}"),
-                               ("agent-green", f"{AGENT}@{digest('9')}")):
-            deployed = compose.replace_compose_image_line(deployed, service, image)
-        self.compose_path.write_text(deployed)
-        self.state_path.parent.mkdir(parents=True)
-        self.state_path.write_text(json.dumps({"activeAgentSlot": "blue", "deployedSha": OLD}))
-        self.github.head = NEW
-        self.github.requests.clear()
-        self.supervisor = SUPERVISOR.Supervisor()
-        self.deployer = self.serve(SupervisorServer(("127.0.0.1", 0), DeployHandler, self.supervisor, "deploy-secret"))
-
-    def serve(self, server: SupervisorServer) -> str:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}"
-
-    def commit(self, sha: str, files: dict[str, str]) -> None:
-        self.github.trees[sha] = tree(files)
-        self.github.tarballs[sha] = tarball(sha, files)
-
-    def publish_images(self) -> None:
-        self.host.state["images"] = {f"{BRIDGE}:sha-{NEW}": digest("b"), f"{AGENT}:sha-{NEW}": digest("c")}
-        self.host.save()
-
-    def deploy(self, sha: str, authorization: str = "Bearer deploy-secret") -> tuple[int, dict[str, Any]]:
-        status, body = request(self.deployer, "/v1/deploy", "POST", json.dumps({"sha": sha}).encode(),
-                               {"content-type": "application/json", "authorization": authorization}, 1024 * 1024)
-        return status, json.loads(body)
-
-    def saved_state(self) -> dict[str, str]:
-        return json.loads(self.state_path.read_text())
-
-    def image(self, service: str) -> str:
-        return compose.compose_image(self.compose_path.read_text(), service)
+from loylex_supervisor_http import BridgeServer
 
 
 class DeployTest(SupervisorTestCase):
@@ -210,9 +126,38 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.compose_path.read_text(), deployed)
         self.assertEqual(self.host.calls("pm3"), [])
         self.assertEqual(self.host.calls("systemctl"), [["--user", "daemon-reload"], ["--user", "restart", "loylex-backup.timer"]])
-        self.assertEqual(self.host.calls("systemd-run"), [
-            ["--user", "--on-active=10s", "systemctl", "--user", "restart", "loylex-supervisor.service"],
-        ])
+        self.assertEqual(self.host.calls("systemd-run"), [SUPERVISOR_RESTART])
+        self.assertEqual(self.saved_state()["deployedSha"], NEW)
+
+    def make_failing(self, *commands: list[str]) -> None:
+        self.host.load()
+        self.host.state.update(failing=list(commands), calls=[])
+        self.host.save()
+
+    def test_a_failed_drain_keeps_the_new_slot_restarts_the_supervisor_and_a_retry_finishes(self) -> None:
+        self.commit(NEW, {**BASE, "src/agent/main.ts": "agent v2", "deploy/scripts/loylex_deploy.py": "deploy v2"})
+        self.publish_images()
+        self.make_failing(["pm3", "stop", "loylex-worker-blue"])
+        self.assertEqual(self.deploy(NEW)[0], 500)
+        self.assertEqual(self.image("agent-green"), f"{AGENT}@{digest('c')}")
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": OLD})
+        self.assertEqual(self.host.calls("systemd-run"), [SUPERVISOR_RESTART])
+        self.make_failing()
+        self.host.state["containers"]["loylex-agent-blue"] = "exited"
+        self.host.save()
+        self.assertEqual(self.deploy(NEW), (200, {"sha": NEW, "components": ["agent", "host"]}))
+        self.assertEqual(self.host.calls("systemd-run"), [SUPERVISOR_RESTART])
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": NEW})
+
+    def test_a_retry_after_a_failed_post_step_repeats_the_post_steps(self) -> None:
+        self.commit(NEW, {**BASE, "deploy/scripts/loylex_deploy.py": "deploy v2", "deploy/systemd/loylex-backup.timer": "timer v2"})
+        self.make_failing(["systemctl", "--user", "daemon-reload"])
+        self.assertEqual(self.deploy(NEW)[0], 500)
+        self.assertEqual(self.saved_state()["deployedSha"], OLD)
+        self.make_failing()
+        self.assertEqual(self.deploy(NEW), (200, {"sha": NEW, "components": ["host"]}))
+        self.assertEqual(self.host.calls("systemctl"), [["--user", "daemon-reload"], ["--user", "restart", "loylex-backup.timer"]])
+        self.assertEqual(self.host.calls("systemd-run"), [SUPERVISOR_RESTART])
         self.assertEqual(self.saved_state()["deployedSha"], NEW)
 
     def test_compose_change_with_the_same_dreamdb_pins_rolls_the_bridge_and_agent_only(self) -> None:

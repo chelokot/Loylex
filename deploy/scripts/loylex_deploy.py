@@ -25,9 +25,9 @@ HOST_FILES = (
     ("deploy/systemd/loylex-*", ".config/systemd/user", 0o644),
 )
 COMPOSE = "stack/compose.yaml"
-UNITS = (".config/systemd/user/*",)
-BACKUP_UNITS = (".config/systemd/user/loylex-backup.*",)
-SUPERVISOR_FILES = (".local/bin/loylex-supervisor", ".local/bin/loylex_*.py", ".config/systemd/user/loylex-supervisor.service")
+UNITS = ("deploy/systemd/*",)
+BACKUP_UNITS = ("deploy/systemd/loylex-backup.*",)
+SUPERVISOR_FILES = ("deploy/scripts/loylex-supervisor", "deploy/scripts/loylex_*.py", "deploy/systemd/loylex-supervisor.service")
 
 FileState = tuple[bytes, int] | None
 
@@ -48,8 +48,12 @@ def changed_paths(deployed: str, target: str, read: Callable[[str], Any]) -> set
     return {path for path, _, _ in old ^ new}
 
 
+def touched(paths: set[str] | None, patterns: tuple[str, ...]) -> bool:
+    return paths is None or any(matches(path, patterns) for path in paths)
+
+
 def components(paths: set[str] | None) -> list[str]:
-    return [name for name, patterns in COMPONENT_PATHS.items() if paths is None or any(matches(path, patterns) for path in paths)]
+    return [name for name, patterns in COMPONENT_PATHS.items() if touched(paths, patterns)]
 
 
 def host_files(sha: str) -> dict[str, tuple[bytes, int]]:
@@ -103,6 +107,3 @@ def restore_files(home: Path, originals: dict[str, FileState]) -> None:
         else:
             write(home / name, *before)
 
-
-def any_changed(changed: dict[str, FileState], patterns: tuple[str, ...]) -> bool:
-    return any(matches(name, patterns) for name in changed)

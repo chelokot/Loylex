@@ -19,8 +19,9 @@ Images are built only on pushes to `main` (or a manual run by the operator) and 
 commit sha, so no other ref can produce a tag the supervisor pulls.
 
 A failure before the new agent slot is live restores the host files and the Compose file and
-restarts what was restarted; once the new slot is live it stays. The deployed sha is recorded
-only after success.
+restarts what was restarted; once the new slot is live it stays, and the systemd reload and
+supervisor restart still run. The deployed sha is recorded only after success, and those steps
+follow the paths changed since it, so a retry of the same sha repeats them.
 
 ## 1. Branch protection
 
