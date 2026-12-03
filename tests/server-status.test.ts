@@ -77,14 +77,105 @@ test("a group status is one message whose edits are coalesced and which keeps a 
   expect((await send("DELETE", `/v1/status/${statusId}`, { keep: false })).status).toBe(404);
 });
 
-test("deleting a group status removes its message", async () => {
+test("deleting a group status removes its message and logs the deletion", async () => {
   bridge = await new TestBridge().start();
+  const router = await bridge.router({ generation: 1, after: null });
   const { statusId } = await createStatus(-100);
-  await eventually(() => expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1));
+  const sent = await router.waitFor((event) => event.kind === "sent");
   expect(await (await send("DELETE", `/v1/status/${statusId}`, { keep: false })).json()).toEqual({
     messageId: null,
   });
   expect(bridge.telegram.callsOf("deleteMessage")).toHaveLength(1);
+  expect((await router.waitFor((event) => event.kind === "bridge")).payload).toEqual({
+    notice: "deleted",
+    chatId: -100,
+    messageIds: [sent.kind === "sent" ? sent.payload.message_id : -1],
+  });
+});
+
+test("the archive shows the latest status text even when the final edit changes nothing", async () => {
+  bridge = await new TestBridge().start();
+  const shown = new Map<number, string>();
+  bridge.telegram.respond("editMessageText", (call) => {
+    const messageId = Number(call.params.message_id);
+    if (shown.get(messageId) === markdownOf(call))
+      return {
+        status: 400,
+        body: { ok: false, error_code: 400, description: "Bad Request: message is not modified" },
+      };
+    shown.set(messageId, markdownOf(call));
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        result: {
+          ...bridge.telegram.message(-100, markdownOf(call)),
+          message_id: messageId,
+          edit_date: Math.floor(Date.now() / 1_000),
+        },
+      },
+    };
+  });
+  const { statusId } = await createStatus(-100);
+  await eventually(() => expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(1));
+  await send("PATCH", `/v1/status/${statusId}`, { markdown: "B" });
+  await eventually(() => expect(bridge.telegram.callsOf("editMessageText")).toHaveLength(1));
+  const finished = await send("DELETE", `/v1/status/${statusId}`, { keep: true, markdown: "B" });
+  const { messageId } = (await finished.json()) as { messageId: number };
+  expect(bridge.telegram.callsOf("editMessageText")).toHaveLength(2);
+  await eventually(() =>
+    expect(bridge.dreamdb.documents("messages").get(`-100:${messageId}`)).toMatchObject({
+      text: "B",
+      edit_count: 1,
+    }),
+  );
+});
+
+test("a finish that Telegram fails stays retryable and is still swept by the lease", async () => {
+  bridge = await new TestBridge().start();
+  let telegramDown = true;
+  const outage = { status: 500, body: { ok: false, error_code: 500, description: "Internal" } };
+  bridge.telegram.respond("deleteMessage", () =>
+    telegramDown ? outage : { status: 200, body: { ok: true, result: true } },
+  );
+  bridge.telegram.respond("editMessageText", (call) =>
+    telegramDown
+      ? outage
+      : {
+          status: 200,
+          body: {
+            ok: true,
+            result: {
+              ...bridge.telegram.message(-100, markdownOf(call)),
+              message_id: Number(call.params.message_id),
+              edit_date: Math.floor(Date.now() / 1_000),
+            },
+          },
+        },
+  );
+  const { statusId: kept } = await createStatus(-100);
+  const { statusId: dropped } = await createStatus(-100);
+  const { statusId: abandoned } = await createStatus(-100, 1);
+  await eventually(() => expect(bridge.telegram.callsOf("sendRichMessage")).toHaveLength(3));
+
+  const finishKept = () => send("DELETE", `/v1/status/${kept}`, { keep: true, markdown: "done" });
+  const finishDropped = () => send("DELETE", `/v1/status/${dropped}`, { keep: false });
+  expect((await finishKept()).status).toBe(502);
+  expect((await finishDropped()).status).toBe(502);
+  expect((await send("DELETE", `/v1/status/${abandoned}`, { keep: false })).status).toBe(502);
+
+  telegramDown = false;
+  expect((await finishKept()).status).toBe(200);
+  expect(markdownOf(bridge.telegram.callsOf("editMessageText").at(-1) as RecordedCall)).toBe(
+    "done",
+  );
+  expect((await finishDropped()).status).toBe(200);
+  const router = await bridge.router({ generation: 1, after: null });
+  expect(
+    await router.waitFor(
+      (event) => event.kind === "bridge" && event.payload.notice === "status_expired",
+    ),
+  ).toMatchObject({ payload: { statusId: abandoned, chatId: -100 } });
 });
 
 test("a private status streams a stoppable draft and leaves either a final message or nothing", async () => {

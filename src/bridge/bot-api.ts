@@ -1,4 +1,11 @@
-import type { JsonObject, TelegramMessage, TelegramUpdate, TelegramUser } from "../shared/types.ts";
+import type {
+  JsonObject,
+  JsonValue,
+  TelegramChat,
+  TelegramMessage,
+  TelegramUpdate,
+  TelegramUser,
+} from "../shared/types.ts";
 import type { Metrics } from "./metrics.ts";
 
 type BotApiBody = {
@@ -13,13 +20,16 @@ export type BotApiReply = { status: number; text: string; body: BotApiBody };
 
 export type MessagePlacement = { replyTo: number | null; threadId: number | null };
 
+type Attempts = { signal: () => AbortSignal | null; maxRateLimitWaitMs: number };
+
 const rateLimitRetries = 3;
+const rateLimitWaitMs = 30_000;
 
 export class BotApiError extends Error {
   constructor(
     readonly method: string,
     readonly errorCode: number,
-    description: string,
+    readonly description: string,
   ) {
     super(`${method}: ${description}`);
   }
@@ -51,22 +61,23 @@ function placement(chatId: number, { replyTo, threadId }: MessagePlacement): Jso
 export class BotApi {
   readonly #baseUrl: string;
   readonly #fileBaseUrl: string;
+  #bot: Promise<TelegramUser> | null = null;
 
   constructor(
     token: string,
     apiUrl: string,
     private readonly metrics: Metrics,
+    private readonly maxRateLimitWaitMs = rateLimitWaitMs,
   ) {
     this.#baseUrl = `${apiUrl}/bot${token}`;
     this.#fileBaseUrl = `${apiUrl}/file/bot${token}`;
   }
 
-  forward(
-    method: string,
-    payload: JsonObject | FormData,
-    signal: AbortSignal = AbortSignal.timeout(120_000),
-  ): Promise<BotApiReply> {
-    return this.#request("telegram", method, payload, signal);
+  forward(method: string, payload: JsonObject | FormData): Promise<BotApiReply> {
+    return this.#request("telegram", method, payload, {
+      signal: () => null,
+      maxRateLimitWaitMs: this.maxRateLimitWaitMs,
+    });
   }
 
   async call<T>(method: string, payload: JsonObject): Promise<T> {
@@ -77,8 +88,9 @@ export class BotApi {
     group: "telegram" | "ingest",
     method: string,
     payload: JsonObject | FormData,
-    signal: AbortSignal,
+    attempts: Attempts,
   ): Promise<BotApiReply> {
+    let waitedMs = 0;
     for (let attempt = 0; ; attempt++) {
       const reply = await this.metrics.time(group, method, async () => {
         const response = await fetch(`${this.#baseUrl}/${method}`, {
@@ -89,20 +101,37 @@ export class BotApi {
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify(payload),
               }),
-          signal,
+          signal: attempts.signal(),
         });
         const text = await response.text();
         return { status: response.status, text, body: parsedBody(text, response.status) };
       });
       const retryAfter = reply.body.parameters?.retry_after;
-      if (reply.status !== 429 || retryAfter === undefined || attempt === rateLimitRetries)
+      if (
+        reply.status !== 429 ||
+        retryAfter === undefined ||
+        attempt === rateLimitRetries ||
+        waitedMs + retryAfter * 1_000 > attempts.maxRateLimitWaitMs
+      )
         return reply;
+      waitedMs += retryAfter * 1_000;
       await Bun.sleep(retryAfter * 1_000);
     }
   }
 
   getMe(): Promise<TelegramUser> {
-    return this.call("getMe", {});
+    this.#bot ??= this.call<TelegramUser>("getMe", {}).catch((error: unknown) => {
+      this.#bot = null;
+      throw error;
+    });
+    return this.#bot;
+  }
+
+  async getChat(chatId: JsonValue): Promise<TelegramChat> {
+    const { id, type, title, username } = await this.call<TelegramChat>("getChat", {
+      chat_id: chatId,
+    });
+    return { id, type, ...(title && { title }), ...(username && { username }) };
   }
 
   async getUpdates(
@@ -116,7 +145,11 @@ export class BotApi {
         "ingest",
         "getUpdates",
         { offset, timeout: timeoutSeconds, allowed_updates: allowedUpdates },
-        AbortSignal.any([signal, AbortSignal.timeout((timeoutSeconds + 30) * 1_000)]),
+        {
+          signal: () =>
+            AbortSignal.any([signal, AbortSignal.timeout((timeoutSeconds + 30) * 1_000)]),
+          maxRateLimitWaitMs: Number.POSITIVE_INFINITY,
+        },
       ),
     );
   }

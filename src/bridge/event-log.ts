@@ -14,6 +14,15 @@ type Cursor = "router" | "archive" | "telegram";
 const retentionMs = 7 * 24 * 60 * 60 * 1_000;
 const retentionEvents = 100_000;
 
+const loggedMessage = `coalesce(
+  iif(kind = 'sent', payload, NULL),
+  payload -> '$.message',
+  payload -> '$.edited_message',
+  payload -> '$.channel_post',
+  payload -> '$.edited_channel_post'
+)`;
+const loggedMessageKey = `(${loggedMessage} ->> '$.chat.id', ${loggedMessage} ->> '$.message_id')`;
+
 export class EventLog {
   readonly database: Database;
   readonly #listeners = new Set<() => void>();
@@ -35,6 +44,7 @@ export class EventLog {
         name TEXT PRIMARY KEY CHECK (name IN ('router', 'archive', 'telegram')),
         value INTEGER NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS events_message ON events ${loggedMessageKey};
     `);
   }
 
@@ -83,6 +93,17 @@ export class EventLog {
             ...(row.kind === "sent" ? { origin: row.origin } : {}),
           }) as LoggedEvent,
       );
+  }
+
+  message(chatId: number, messageId: number): TelegramMessage | null {
+    const row = this.database
+      .query<{ message: string }, [number, number]>(`
+        SELECT ${loggedMessage} AS message FROM events
+        WHERE ${loggedMessageKey} = (?, ?)
+        ORDER BY seq DESC LIMIT 1
+      `)
+      .get(chatId, messageId);
+    return row === null ? null : JSON.parse(row.message);
   }
 
   countAfter(seq: number, limit: number): number {

@@ -13,7 +13,8 @@ export const bridgeOnlyTelegramMethods = [
 export type BridgeNotice =
   | { notice: "router_offline"; since: string }
   | { notice: "router_online" }
-  | { notice: "status_expired"; statusId: string; chatId: number; messageId: number | null };
+  | { notice: "status_expired"; statusId: string; chatId: number; messageId: number | null }
+  | { notice: "deleted"; chatId: number; messageIds: number[] };
 
 export const originHeader = "x-loylex-origin";
 

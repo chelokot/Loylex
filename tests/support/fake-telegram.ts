@@ -6,12 +6,14 @@ export type RecordedCall = {
   files: Record<string, { name: string; size: number }>;
 };
 
-type Responder = (call: RecordedCall) => { status: number; body: unknown };
+type Reply = { status: number; body: unknown };
+
+type Responder = (call: RecordedCall) => Reply | Promise<Reply>;
 
 export const fakeBotToken = "123:fake-token";
 export const fakeBot = { id: 123, is_bot: true, first_name: "Loylex", username: "loylex_bot" };
 
-function ok(result: unknown): { status: number; body: unknown } {
+function ok(result: unknown): Reply {
   return { status: 200, body: { ok: true, result } };
 }
 
@@ -105,9 +107,9 @@ export class FakeTelegram {
         { status: 429 },
       );
     }
-    const { status, body } = (this.#responders.get(call.method) ?? ((call) => this.#default(call)))(
-      call,
-    );
+    const { status, body } = await (
+      this.#responders.get(call.method) ?? ((call) => this.#default(call))
+    )(call);
     return Response.json(body, { status });
   }
 
