@@ -1,7 +1,8 @@
 # Deploy on merge: one-time setup
 
 A push to `main` builds the images (`.github/workflows/images.yml`), then the `deploy` job joins the
-tailnet as `tag:loylex-ci` and calls `POST http://$LOYLEX_DEPLOY_HOST:8791/v1/deploy {"sha"}`.
+tailnet as `tag:loylex-ci` and calls `POST http://$LOYLEX_DEPLOY_HOST:8791/v1/deploy {"sha"}` with
+`Authorization: Bearer` and the repository secret `LOYLEX_DEPLOY_TOKEN` (401 without it).
 The supervisor deploys only the current head of `main`, read from the public GitHub API; any other
 sha gets 409, the deployed sha is a 200 noop. Changed paths since the deployed commit pick the work:
 
@@ -104,3 +105,13 @@ Run `deploy/scripts/install-host.sh` as root from a checkout of a `main` commit 
 `ghcr.io/chelokot/loylex-{bridge,agent}:sha-<40>` already exist. It pins those digests, records the
 commit in `~/.local/state/loylex-supervisor/state.json`, binds the deploy listener to the host's
 tailnet IPv4 and opens 8791/tcp only on `tailscale0` (zone `loylex-tailnet`, which also allows SSH).
+It also creates `/home/loylex/.config/loylex/deploy-token` (mode 0600) when it is missing; the
+supervisor does not start without it. Store it as the deploy secret right after the installer:
+
+```sh
+sudo cat /home/loylex/.config/loylex/deploy-token | gh secret set LOYLEX_DEPLOY_TOKEN -R chelokot/Loylex
+```
+
+The squid proxy (`deploy/host/squid.conf`, installed only by this installer) refuses every
+destination on the host itself, the tailnet and private or link-local networks, so a container
+cannot use it to reach the supervisor's listeners or the operator's machines.

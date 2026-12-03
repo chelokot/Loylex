@@ -64,9 +64,10 @@ jobs:
       - name: Deploy the head of main
         env:
           DEPLOY_HOST: ${{ vars.LOYLEX_DEPLOY_HOST }}
+          DEPLOY_TOKEN: ${{ secrets.LOYLEX_DEPLOY_TOKEN }}
           SHA: ${{ github.sha }}
         run: >-
           curl --fail-with-body --silent --show-error --max-time 3300
-          -X POST -H 'content-type: application/json'
+          -X POST -H 'content-type: application/json' -H "authorization: Bearer $DEPLOY_TOKEN"
           --data "{\"sha\":\"$SHA\"}"
           "http://$DEPLOY_HOST:8791/v1/deploy"

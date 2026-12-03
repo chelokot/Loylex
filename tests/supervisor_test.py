@@ -73,7 +73,7 @@ class SupervisorTestCase(HostFixture, unittest.TestCase):
         self.github.head = NEW
         self.github.requests.clear()
         self.supervisor = SUPERVISOR.Supervisor()
-        self.deployer = self.serve(SupervisorServer(("127.0.0.1", 0), DeployHandler, self.supervisor))
+        self.deployer = self.serve(SupervisorServer(("127.0.0.1", 0), DeployHandler, self.supervisor, "deploy-secret"))
 
     def serve(self, server: SupervisorServer) -> str:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -89,9 +89,9 @@ class SupervisorTestCase(HostFixture, unittest.TestCase):
         self.host.state["images"] = {f"{BRIDGE}:sha-{NEW}": digest("b"), f"{AGENT}:sha-{NEW}": digest("c")}
         self.host.save()
 
-    def deploy(self, sha: str) -> tuple[int, dict[str, Any]]:
+    def deploy(self, sha: str, authorization: str = "Bearer deploy-secret") -> tuple[int, dict[str, Any]]:
         status, body = request(self.deployer, "/v1/deploy", "POST", json.dumps({"sha": sha}).encode(),
-                               {"content-type": "application/json"}, 1024 * 1024)
+                               {"content-type": "application/json", "authorization": authorization}, 1024 * 1024)
         return status, json.loads(body)
 
     def saved_state(self) -> dict[str, str]:
@@ -102,6 +102,13 @@ class SupervisorTestCase(HostFixture, unittest.TestCase):
 
 
 class DeployTest(SupervisorTestCase):
+    def test_a_deploy_without_the_deploy_token_is_refused_before_anything_runs(self) -> None:
+        for authorization in ("", "Bearer wrong", "Bearer deploy-secret-and-more"):
+            with self.subTest(authorization=authorization):
+                self.assertEqual(self.deploy(NEW, authorization), (401, {"error": "unauthorized"}))
+        self.assertEqual(self.github.requests, [])
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
+
     def test_only_the_head_of_main_is_deployed(self) -> None:
         status, body = self.deploy("3" * 40)
         self.assertEqual(status, 409)
