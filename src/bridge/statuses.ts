@@ -113,12 +113,13 @@ export class Statuses {
 
   finish(id: number, finish: StatusFinish): Promise<{ messageId: number | null } | null> {
     return this.#enqueue(id, async () => {
-      const row = this.#take(id);
+      const row = this.#row(id);
       if (row === null) return null;
-      if (finish.keep) return { messageId: await this.#publishFinal(row, finish.markdown) };
-      if (!isPrivate(row) && row.message_id !== null)
-        await this.telegram.deleteMessage(row.chat_id, row.message_id);
-      return { messageId: null };
+      const messageId = finish.keep
+        ? await this.#publishFinal(row, finish.markdown)
+        : await this.#remove(row);
+      this.#take(id);
+      return { messageId };
     });
   }
 
@@ -209,6 +210,12 @@ export class Statuses {
 
   #publishFinal(row: StatusRow, markdown: string): Promise<number> {
     return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown, true);
+  }
+
+  async #remove(row: StatusRow): Promise<null> {
+    if (!isPrivate(row) && row.message_id !== null)
+      await this.telegram.deleteMessage(row.chat_id, row.message_id);
+    return null;
   }
 
   #expire(): void {
