@@ -46,8 +46,16 @@ test("players have separate progress, foreign clicks fail, attempts cannot reset
     from: { id: user, first_name: "Test", is_bot: false },
     text,
   });
-  await game.command(message(1, "/mines"));
-  const seed = (connection.query("SELECT seed FROM mines_players").get() as { seed: string }).seed;
+  await game.command(message(3, "/mines"));
+  expect(connection.query("SELECT seed FROM mines_players WHERE user = 3").get()).toEqual({
+    seed: expect.stringMatching(/^[a-f0-9]{12}$/),
+  });
+  const seed = "000000000000";
+  expect(reveal(minefield(seed), [], 14).length).toBeLessThan(30);
+  connection
+    .query("INSERT INTO mines_players(chat, seed, user, name) VALUES (-1, ?, 3, 'Host')")
+    .run(seed);
+  await game.command(message(1, `/mines ${seed}`));
   await game.command(message(2, `/mines ${seed}`));
   const click = (user: number, owner: number, cell: number, messageId: number) =>
     game.callback({
@@ -60,12 +68,12 @@ test("players have separate progress, foreign clicks fail, attempts cannot reset
         message: { ...message(user, ""), message_id: messageId },
       },
     });
-  await click(2, 1, 14, 100);
+  await click(2, 1, 14, 101);
   expect(game.player(-1, seed, 1)?.started).toBeNull();
-  await click(1, 1, 14, 100);
+  await click(1, 1, 14, 101);
   expect(game.player(-1, seed, 1)?.started).not.toBeNull();
   expect(game.player(-1, seed, 2)?.started).toBeNull();
-  await click(1, 1, [...minefield(seed)][0] ?? 0, 100);
+  await click(1, 1, [...minefield(seed)][0] ?? 0, 101);
   expect(game.player(-1, seed, 1)?.lost).toBe(1);
   await game.command(message(1, `/mines ${seed}`));
   expect(game.player(-1, seed, 1)?.lost).toBe(1);
