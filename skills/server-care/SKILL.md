@@ -1,6 +1,6 @@
 ---
 name: server-care
-description: Inspect, maintain, or report on Loylex's persistent Linux workspace, resources, packages, processes, and scheduled services.
+description: Inspect, maintain, or report on Loylex's persistent Linux workspace, resources, packages, processes, and scheduled services, and reach the host through approved commands or pull requests.
 ---
 
 # Care for your computer
@@ -19,28 +19,21 @@ For long-running work, use a supervised process with explicit logs, restart beha
 limits, and an uninstall path. Do not bind public ports without the user's request and an
 authentication plan.
 
-The host exposes only the authenticated Loylex supervisor through `loylex system`:
+You cannot reach the host directly. Two paths change it:
 
-- `loylex system status` shows agent/bridge service state and the latest operation.
-- `loylex system restart agent|bridge|all [DELAY_SECONDS]` validates the workspace before
-  restarting the agent and restarts only the named Loylex services.
-- `loylex system deploy agent [DELAY_SECONDS]` validates agent changes, pulls the
-  published `main` image, pins its exact digest, restarts the selected services, and verifies
-  health. Before deploying the agent, push changes and verify that the
-  Images workflow succeeded for the intended commit. A push alone does not update `:main`.
+- Code and configuration: a pull request to `main`. A merge deploys it; `deploy/` is a protected
+  path, so it needs the operator's merge approval. Read [../github-approval/SKILL.md](../github-approval/SKILL.md).
+- A one-off host command (inspect PM3 or Podman state, read a log, restart a unit):
+  `loylex approve '{"kind":"command","command":"podman ps","cwd":null,"timeoutSeconds":60}'`.
+  The operator sees the exact command and approves it; the supervisor runs it once with
+  `bash -lc` as the `loylex` user and returns the exit code and the last 64 KiB of output.
+  Ask for the smallest read-only command that answers the question, and never for one that
+  weakens the stack.
 
-Bridge deployment requires a full commit SHA and the operator's Telegram approval.
-Read [../github-approval/SKILL.md](../github-approval/SKILL.md) to submit it. The host builds
-the reviewed source. Agent credentials cannot approve it; deploy bridge/all are rejected.
-Restarting an installed bridge remains available.
+`loylex metrics` shows the bridge's request, Bot API, dreamdb and event-lag latencies.
 
-Agent startup checks the complete workspace `AGENTS.md` against the image's pinned copy
-before registering with the bridge. An instruction edit therefore also requires its new
-image to finish publishing before deployment; an older image cannot start against it.
-If another task pushes meanwhile, check the latest published commit and its instruction
-content before deploying. Do not bypass the integrity check to recover a failed rollout.
-
-The delay exists so the Telegram task that schedules an operation can finish first. Check
-`loylex system status` after the restart. The supervisor cannot execute arbitrary commands,
-manage unrelated units, access secrets, or reboot the VPS. Never try to broaden it from inside
-the container.
+Agent startup compares the workspace `AGENTS.md` and `instructions/critical-architecture.md`
+with the copies pinned in the image and refuses to start on a mismatch. After an instruction
+change merges, bring `/workspace/Loylex` to `main` so the new slot can start, and never leave
+instruction edits uncommitted there. Do not bypass the integrity check to recover a failed
+rollout.

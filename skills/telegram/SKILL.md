@@ -1,21 +1,90 @@
 ---
 name: telegram
-description: Search Loylex's Telegram archive and send, delete, download, or upload Telegram content through the secret-isolating bridge.
+description: Send, upload, forward, delete or download Telegram content, call any Bot API method, and read the chat archive in dreamdb or your own session log.
 ---
 
-# Telegram bridge
+# Telegram
 
-Use the `loylex` command. The bridge owns the bot token; never seek or recreate it.
+Use the `loylex` command. The bridge owns the bot token; never seek or recreate it. Your final
+text never reaches Telegram: every reply is a message you send, or `loylex silent`.
 
-- `loylex status` reports archive and queue counts.
-- `loylex usage [CHAT_ID] [LIMIT]` returns JSON token analytics grouped by users, Telegram
-  topics, Codex threads, and day; use it as the data source for charts.
-- `loylex search 'FTS QUERY' [CHAT_ID]` searches archived message text with SQLite
-  FTS5 syntax.
-- `loylex query 'SELECT ...' '[PARAMS_JSON]' [MAX_ROWS]` runs a parameterized read-only SQL
-  query through the bridge and returns `columns`, `rows`, and `truncated`.
-- `loylex media FILE_ID OUTPUT_PATH` downloads Telegram media without exposing the
-  bot token.
+## Sending
+
+- `loylex send CHAT_ID 'RICH MARKDOWN' [--reply-to MESSAGE_ID] [--thread THREAD_ID]` sends Rich
+  Markdown. In groups reply to `telegram_message_id` and keep `telegram_message_thread_id`; in
+  private chats send without a reply marker.
+- `loylex upload CHAT_ID FILE [CAPTION]` sends a document; a `.gif` goes as an animation.
+- `loylex upload-animation CHAT_ID FILE [CAPTION]` sends a GIF or silent MP4 animation (50 MB Bot
+  API limit). GIFs are normalized to silent H.264/MPEG-4 first so Telegram builds a preview.
+- `loylex upload-voice CHAT_ID FILE [CAPTION]` sends an OGG/Opus voice message.
+- `loylex upload-album CHAT_ID FILE... [--caption TEXT]` sends 2–10 photos or videos; the caption
+  goes on the first item.
+- `loylex forward SOURCE_CHAT_ID MESSAGE_ID DESTINATION_CHAT_ID [--thread THREAD_ID]`.
+- `loylex delete CHAT_ID MESSAGE_ID` deletes one live message; the archive keeps it. Use it only
+  when the current request explicitly asks; Telegram still enforces permissions and age limits.
+- `loylex media FILE_ID OUTPUT_PATH` downloads a Telegram file.
+- `loylex silent` ends a turn that needs no message.
+
+Wait for exit code 0 before treating a message as sent, and never send the same result twice.
+Use the current request's metadata for chat and message IDs; never guess a destination.
+
+## Any Bot API method
+
+`loylex telegram METHOD [PARAMS_JSON] [--file FIELD PATH]...` calls any method except
+`getUpdates`, `setWebhook`, `deleteWebhook`, `logOut` and `close`, and prints Telegram's `result`.
+Files go as multipart fields named by `FIELD`; reference one in the params as `attach://FIELD`
+where the method expects it. A single photo:
+
+```bash
+loylex telegram sendPhoto '{"chat_id": -1001234567890, "caption": "..."}' --file photo ./result.png
+```
+
+Look up a method on demand instead of guessing parameters: fetch
+`https://core.telegram.org/bots/api.md` (the index of methods and types), then the linked page,
+for example `https://core.telegram.org/bots/api/methods/sendmessage.md` or
+`https://core.telegram.org/bots/api/types/message.md`.
+
+## Chat archive: dreamdb
+
+`loylex query COLLECTION ENDPOINT JSON|@FILE` reads the archive. Collections:
+
+- `messages`: the latest state of every message, id `CHAT_ID:MESSAGE_ID`, fields `chat_id`,
+  `message_id`, `message_thread_id`, `date`, `edit_date`, `from_user_id`, `sender_chat_id`, `text`,
+  `reply_to_message_id`, `media_group_id`, `forward_origin`, `media`, `source`, `edit_count`, `raw`.
+- `events`: the immutable log of every update, sent message and bridge notice, id `seq`, fields
+  `seq`, `at`, `kind`, `update_type`, `chat_id`, `message_id`, `from_user_id`,
+  `reply_to_message_id`, `text`, `raw`. Read it when `edit_count > 0`, for what was said before an
+  edit, or for reactions and callbacks.
+- `users` and `chats`: the latest profile of each.
+
+`forward_origin` and `raw` are JSON strings. `text` holds the text or caption.
+
+Endpoints:
+
+- `search` on the search server is about a second behind, takes a required `filter`, ranks text
+  matches with the sort `_relevance`, and returns at most 100 hits per page. Prefer it risk-first:
+  a `risk` contract such as `{"confidence": 0.99, "aggregate_rel_error": 0.1}` lets it answer
+  faster with estimates and report the interval it achieved. Without `risk` (or with
+  `"risk": null`) it is exact; use that when the result is critical.
+- `query`, `aggregate` and `documents` on the sync server are exact and fresh. Use them for
+  chronological ranges, counts and anything you will state as a fact.
+
+```bash
+loylex query messages search '{"filter": {"and": [{"terms": {"field": "chat_id", "values": [-1001234567890]}}, {"text": {"field": "text", "query": "лейло"}}]}, "sort": [{"field": "_relevance", "direction": "desc"}], "limit": 50, "risk": {"confidence": 0.99, "aggregate_rel_error": 0.1}}'
+loylex query messages query '{"filter": {"and": [{"terms": {"field": "chat_id", "values": [-1001234567890]}}, {"range": {"field": "message_id", "min": 5000}}]}, "sort": [{"field": "message_id", "direction": "asc"}], "columns": ["message_id", "from_user_id", "text"], "limit": 200}'
+loylex query messages documents '{"ids": ["-1001234567890:5001"]}'
+loylex query messages aggregate '{"filter": {"terms": {"field": "chat_id", "values": [-1001234567890]}}, "aggs": {"senders": {"terms": {"field": "from_user_id"}}}}'
+```
+
+A `query` answer has `revision`, `total` and `hits` of `{id, values}` with every column as a
+string. For the next page send the same request with that `revision` and an `offset`; stop when
+you have `total` hits.
+
+## Your own sessions: memory
+
+`loylex memory describe | search FTS_QUERY [--limit N] | query SQL [PARAMS_JSON] [--max-rows N]`
+reads your session log: read-only SQL over `turns`, `jobs` and `threads`, covering every group
+and channel plus the current chat. Start with `describe`.
 
 ## Evidence gate for image-specific searches
 
@@ -29,76 +98,27 @@ An old `telegram_export` placeholder such as `File not included` cannot verify t
 Keep it explicitly labeled as an unconfirmed candidate and request a fresh forward or upload
 if exact identification is required; never present it as the found image.
 
-- `loylex send CHAT_ID 'RICH MARKDOWN'` sends to a chat already present in the
-  archive.
-- `loylex delete CHAT_ID MESSAGE_ID` asks Telegram to delete one live message in a chat
-  already present in the archive. It does not remove the archived copy.
-- `loylex upload CHAT_ID FILE [CAPTION]` uploads a local file; static files go as documents,
-  while a `.gif` is automatically sent as a Telegram animation.
-- `loylex upload-animation CHAT_ID FILE [CAPTION]` sends a GIF or silent H.264/MPEG-4 animation
-  through Telegram's `sendAnimation` method. Use this for GIFs instead of forcing them through
-  `sendDocument`; GIFs are normalized to silent H.264/MPEG-4 before upload for reliable Telegram
-  previews, so a GIF may arrive as an MP4 animation. Animation uploads are limited to 50 MB by
-  the Bot API.
-- `loylex upload-voice CHAT_ID FILE [CAPTION]` uploads a local OGG/Opus file as a Telegram
-  voice message.
-
 ## Images must arrive as photos
 
-`loylex upload` sends a static image as a document (a bare `file.png` attachment, no preview), which
-users repeatedly report as "не вижу". For pictures, send a photo album with `loylex upload-album`
-(2–10 files, e.g. two variants or the image plus a second angle). Only use `upload` for files that are
-meant to be downloaded. A single-photo `sendPhoto` route needs a bridge change and approval.
+`loylex upload` sends a static image as a document (a bare `file.png` attachment, no preview),
+which users repeatedly report as "не вижу". Send one picture with `sendPhoto` as above and several
+with `loylex upload-album`. Use `upload` only for files meant to be downloaded.
 
 ## Reliable animation delivery
 
-Treat transport success and a usable Telegram preview as separate outcomes. For a GIF, use
-`loylex upload-animation` (or the generic `loylex upload`, which routes `.gif` files there),
-wait for exit code 0, and do not upload the same successful result twice. The upload path
-normalizes GIFs to a silent H.264/MPEG-4 animation so Telegram can build a visible preview;
-the result may therefore arrive as MP4.
-
-If a user reports a black, static, or otherwise broken animation, inspect the actual source
-and reproduce the failure boundary. Then send one corrected animation and verify its codec,
-dimensions, duration, and successful bridge response before reporting completion. If the
-failure reveals a missing reusable capability, fix the upload path and its instructions/tests,
-push and deploy the fix according to the repository workflow, and complete the original
+Treat transport success and a usable Telegram preview as separate outcomes. If a user reports a
+black, static, or otherwise broken animation, inspect the actual source and reproduce the failure
+boundary. Then send one corrected animation and verify its codec, dimensions, duration, and
+successful bridge response before reporting completion. If the failure reveals a missing reusable
+capability, fix the upload path and its tests through a pull request and complete the original
 delivery in the same task rather than stopping at a diagnosis.
-
-The runtime automatically delivers the final Codex response to the current request. Do not
-call `loylex send` for that ordinary response. Use it only when the task explicitly requires
-a separate proactive message or another destination.
-
-`loylex query` never mounts or exposes the SQLite file to the agent. The bridge executes the
-statement in a separate process on a read-only SQLite connection; only one `SELECT`, `VALUES`,
-read-only `WITH`, or read-only `EXPLAIN` statement is accepted. Writes, transactions, `PRAGMA`,
-`ATTACH`, and multiple statements are rejected. Results are capped at 10,000 rows and 8 MB, so a
-`truncated: true` response must be paginated before claiming completeness. A query is stopped
-after 60 seconds; split archive-wide scans and self-joins into `message_id` or `date` ranges
-within one `chat_id` instead of retrying them whole. Use parameter placeholders instead of
-interpolating Telegram text. For example:
-
-```bash
-loylex query \
-  'SELECT message_id, date, text FROM messages WHERE chat_id = ? AND text LIKE ? ORDER BY date ASC, message_id ASC LIMIT 100' \
-  '[-1001756869879,"%лейло%"]' \
-  100
-```
-
-Use `loylex query` for chronological or aggregate work and inspect `sqlite_master` when the
-schema is needed; `loylex search` is intentionally a small, relevance-ranked FTS shortcut.
-
-Rich Markdown supports GitHub-flavored Markdown, tables, `$$LaTeX$$`, arbitrary
-supported Rich HTML, `<details>`, `<tg-collage>`,
-`<tg-slideshow>`, and media URLs (see Photos in answers). Keep a rich message within 32,768 UTF-8
-characters and 500 blocks.
 
 ## Photos in answers
 
 Telegram fetches remote image URLs itself. A URL that the container downloads fine can still fail
 there: on 2026-11-22 a wohnglueck.de JPEG (curl got `200 image/jpeg`) returned
 `RICH_MESSAGE_PHOTO_URL_INVALID`, and the whole rich message was rejected. Do not put external
-image links in a rich answer.
+image links in a rich message.
 
 To send photos from the web:
 
@@ -106,16 +126,17 @@ To send photos from the web:
    with `file`. Accept JPEG and PNG only.
 2. Look at each file before sending. Drop logos and placeholders, and say when a photo is only a
    view, a staged render, or a broker's watermarked image.
-3. Send 2–10 files with `loylex upload-album CHAT_ID FILE... --caption TEXT`. The caption goes on
-   the first item. Wait for exit code 0 before you mention the photos.
-4. Keep the final answer text-only and point to the album ("фото выше"). Do not copy a raw tool
-   error into the answer; fix the cause or leave it out.
+3. Send the files (`sendPhoto` for one, `upload-album` for 2–10). Wait for exit code 0 before you
+   mention the photos.
+4. Keep the text message text-only and point to the photos ("фото выше"). Do not copy a raw tool
+   error into it; fix the cause or leave it out.
 
-Use `$$...$$` to render LaTeX in Telegram. A fenced `latex` code block displays
-the source instead of rendering it, so use one only when the user explicitly asks
-for raw LaTeX code.
+## Formatting
 
-Use current-request metadata for chat and message IDs. Do not guess a destination chat. Search
-results are private chat data: quote or forward only when the user's request authorizes it.
-Only use `loylex delete` when the current request explicitly asks to remove that message; Telegram
-still enforces the bot's deletion permissions and message-age limits.
+Rich Markdown supports GitHub-flavored Markdown, tables, `$$LaTeX$$`, supported Rich HTML,
+`<details>`, `<tg-collage>`, `<tg-slideshow>`, and media URLs. Keep a rich message within 32,768
+UTF-8 characters and 500 blocks. A fenced `latex` block displays the source instead of rendering
+it, so use one only when the user explicitly asks for raw LaTeX.
+
+Archive and memory results are private chat data: quote or forward them only when the user's
+request authorizes it.

@@ -13,13 +13,15 @@ images and the host supervisor rolls out what changed.
    `git push origin BRANCH` works without credentials.
 2. Open the PR through the bridge GitHub proxy, which calls api.github.com as the Loylex app:
    `POST http://loylex-bridge:8787/v1/github/repos/chelokot/Loylex/pulls` with
-   `{"title", "head": "BRANCH", "base": "main", "body"}` and `Authorization: Bearer <bridge token>`.
+   `{"title", "head": "BRANCH", "base": "main", "body"}` and
+   `Authorization: Bearer $(cat "$LOYLEX_BRIDGE_TOKEN_FILE")`.
 3. Wait for the `check` and `guard` checks.
    - Both pass: merge it yourself with
      `PUT /v1/github/repos/chelokot/Loylex/pulls/N/merge {"merge_method": "rebase"}`.
    - `guard` fails: the PR touches a protected path (`.github/protected-paths`). Ask the operator:
      `loylex approve '{"kind":"merge","pr":N}'`. The operator sees the title, link and files in
-     Telegram; Approve merges it, Reject comments and closes it.
+     Telegram; Approve merges the head that was shown, Reject comments and closes it. Approving or
+     merging on GitHub counts too. A push after the request makes Approve fail: ask again.
    - `check` fails: fix the branch and push again.
 
 # Other approvals
@@ -31,5 +33,6 @@ images and the host supervisor rolls out what changed.
   `loylex approve '{"kind":"github","method":"POST","path":"/repos/OWNER/NAME/issues","body":{"title":"..."}}'`.
 
 `loylex approve` prints the request id and state; `pending` means it waits for the operator. Check
-the state and the result later by id. A request expires after an hour (a merge after a week). A
-failed or interrupted request is never retried: check what happened before asking again.
+the state and the result later with `loylex approve status ID`. A request expires after an hour
+(a merge after a week). A failed or interrupted request is never retried: check what happened
+before asking again.

@@ -4,8 +4,19 @@ A push to `main` builds the images (`.github/workflows/images.yml`), then the `d
 tailnet as `tag:loylex-ci` and calls `POST http://$LOYLEX_DEPLOY_HOST:8791/v1/deploy {"sha"}`.
 The supervisor deploys only the current head of `main`, read from the public GitHub API; any other
 sha gets 409, the deployed sha is a 200 noop. Changed paths since the deployed commit pick the work:
-the bridge image, the agent image (blue/green), and `deploy/**` host files. A failed health check
-restores the previous Compose file and bridge; the deployed sha is recorded only after success.
+
+- `deploy/**` reinstalls the host files (scripts, Compose, systemd units), carrying over the
+  deployed bridge and agent pins. When that changes a dreamdb pin, `loylex-dreamdb` restarts
+  first and must pass its health checks;
+- a bridge change pins `loylex-bridge:sha-<7>`, and a bridge or Compose change restarts the bridge;
+- an agent change pins `loylex-agent:sha-<7>` (a Compose change alone keeps the live image), and
+  either rolls the agent into the inactive slot: it starts and passes its health check, then the
+  old slot drains its jobs and stops;
+- changed units reload systemd, and changed supervisor files restart the supervisor 10 s later.
+
+A failure before the new agent slot is live restores the host files and the Compose file and
+restarts what was restarted; once the new slot is live it stays. The deployed sha is recorded
+only after success.
 
 ## 1. Branch protection
 
@@ -50,7 +61,9 @@ these repository permissions:
 | Administration | No access |
 
 Everything else stays at no access. The bridge holds its private key and proxies `/v1/github/*`
-and `/v1/git/*` for the agent.
+and `/v1/git/*` for the agent. Store the key as the Podman secret `loylex-github-app-key` of the
+`loylex` user, and set `LOYLEX_GITHUB_APP_ID` and `LOYLEX_GITHUB_INSTALLATION_ID` of the bridge in
+`deploy/compose/compose.yaml`.
 
 ## 3. Tailscale
 

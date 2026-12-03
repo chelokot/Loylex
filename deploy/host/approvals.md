@@ -11,27 +11,30 @@ bridge as `loylex-bridge-supervisor-ca`. Every route needs `Authorization: Beare
 
 | Route | Result |
 | --- | --- |
-| `POST /v1/approvals/submit {chatId, replyId, threadId, operation}` | `ApprovalStatus`, after the Telegram notice is sent |
+| `POST /v1/approvals/submit {chatId, replyId, threadId, operation}` | `ApprovalStatus`, after the Telegram notice is sent; for `t3-status` and `t3-connection`, the T3 state at once |
 | `GET /v1/approvals/<id>` | `ApprovalStatus` |
 | `POST /v1/approvals/callback <Telegram callback query>` | `{accepted, state}` |
 | `POST /v1/bridge/rollback-agent` | `{ok: true, slot}`: the previous agent slot is live again |
 | `GET /v1/bridge/status` | `{deployedSha, activeSlot, components}` |
 
-`operation` is `ApprovalRequest` from `src/shared/protocol.ts`.
+`operation` is `ApprovalRequest` from `src/shared/protocol.ts`. The bridge builds this body from
+the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, filling a missing
+`cwd` or `body` with `null`.
 
 ## Kinds
 
 | Kind | Telegram notice | Approve | Lifetime |
 | --- | --- | --- | --- |
 | `merge {pr}` | Title, link, author, head, files with +/- in `<details>` | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
-| `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd, timeout | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
+| `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd (`~` when `null`), timeout (1 to 3600 s) | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
-| `t3` | Unchanged | Unchanged | 1 hour |
+| `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
 Reject closes the request. For `merge` it also comments "Rejected by the operator in Telegram" and
 closes the PR. Every 30 seconds the supervisor polls pending merges: merged on GitHub becomes
 `done`, closed becomes `rejected`, an operator approval on GitHub becomes `approved` (waiting for
-the merge). Expired requests become `rejected`.
+the merge). Expired requests become `rejected`. A merge is pinned to the head shown in Telegram: a
+push after the request makes Approve fail.
 
 ## Rules
 
