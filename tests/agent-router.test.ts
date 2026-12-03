@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import type { LegacyExport } from "../src/shared/protocol.ts";
 import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
@@ -110,6 +111,40 @@ test("a Telegram error while answering a command does not stall the event stream
   harness.bridge.message(group, alice, "loylex still there?");
   await until(() => harness.runs.length === 1);
   expect(harness.bridge.hellos).toHaveLength(1);
+});
+
+test("a state error while routing a request fails the event, and the request runs once it comes back", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  await harness.start();
+  const state = new Database(harness.config.stateDatabasePath);
+  state.exec(
+    "CREATE TRIGGER fail_enqueue BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'database is locked'); END",
+  );
+  harness.bridge.message(group, alice, "loylex are you there?");
+  await until(() => harness.bridge.hellos.length === 2);
+  state.exec("DROP TRIGGER fail_enqueue");
+  state.close();
+  await until(() => harness.runs.length === 1);
+});
+
+test("a purchase is charged once when its decision is replayed after the event failed to commit", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  await harness.start();
+  const chat: TelegramChat = { id: alice.id, type: "private" };
+  harness.bridge.message(chat, alice, "/test_bump 1000");
+  await until(() => harness.bridge.cursor === 2);
+  const state = new Database(harness.config.stateDatabasePath);
+  state.exec(
+    "CREATE TRIGGER fail_commit BEFORE UPDATE ON router_state BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
+  );
+  harness.bridge.message(chat, alice, "/bucks buy 100");
+  await until(() => harness.bridge.hellos.length === 3);
+  state.exec("DROP TRIGGER fail_commit");
+  await until(() => harness.bridge.cursor === harness.bridge.events.length);
+  expect(
+    state.query("SELECT balance FROM leylobucks_accounts WHERE user_id = ?").get(alice.id),
+  ).toEqual({ balance: 900 });
+  state.close();
 });
 
 test("v1 state is imported once on first start", async () => {

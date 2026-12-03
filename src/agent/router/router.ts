@@ -7,7 +7,7 @@ import { LeylobucksCommands } from "../economy/leylobucks-commands.ts";
 import { LeylobucksMode } from "../economy/leylobucks-mode.ts";
 import { MinesGame } from "../economy/mines.ts";
 import type { StateDatabase } from "../state/database.ts";
-import type { BotIdentity, Telegram } from "../telegram.ts";
+import { type BotIdentity, type Telegram, TelegramApiError } from "../telegram.ts";
 import {
   editedInstructionPrompt,
   editedMessageForUpdate,
@@ -102,18 +102,19 @@ export class Router {
     const update = event.payload;
     const cached = update.message ?? update.edited_message;
     if (cached) this.state.cacheMessage(cached, event.seq);
-    if (event.seq % messageRetentionCheckEvery === 0) this.state.pruneMessages(Date.now());
-    await this.#update(update, event.seq).catch((error: unknown) =>
+    if (event.seq % messageRetentionCheckEvery === 0) this.state.prune(Date.now());
+    await this.#update(update, event.seq).catch((error: unknown) => {
+      if (!(error instanceof TelegramApiError)) throw error;
       console.error(
         JSON.stringify({
           level: "error",
           component: "router",
           event: "update_failed",
           seq: event.seq,
-          message: error instanceof Error ? error.message : String(error),
+          message: error.message,
         }),
-      ),
-    );
+      );
+    });
     this.state.commitEvent(event.seq, () => {});
   }
 
@@ -162,7 +163,7 @@ export class Router {
     const answer = parseQuizCallbackData(callback.data);
     const message = callback.message;
     if (answer === null || message === undefined || callback.from.is_bot) return;
-    const markdown = this.#economy.quizAnswer(callback.from.id, answer);
+    const markdown = this.#economy.quizAnswer(callback.from.id, answer, update.update_id);
     if (markdown === null) return;
     if ((await this.telegram.editRich(message.chat.id, message.message_id, markdown)) === null) {
       await this.reply(message, markdown);
@@ -205,35 +206,42 @@ export class Router {
       ownerId,
     );
     if (resumeThreadId === null) return;
-    const steered = this.state.queueEditSteer(
-      message.chat.id,
-      message.message_id,
-      userId,
-      editedSteerPrompt(editedText),
-    );
-    if (steered.length > 0) {
-      log("edited_instruction_steered", { messageId: message.message_id, jobIds: steered });
-      return;
+    const outcome = this.state.applyOnce(updateId, () => {
+      const steered = this.state.queueEditSteer(
+        message.chat.id,
+        message.message_id,
+        userId,
+        editedSteerPrompt(editedText),
+      );
+      const unchanged = { steered, cancelled: [], queued: false };
+      if (steered.length > 0) return unchanged;
+      const economyEnabled = this.isLeylobucksEnabled(userId);
+      if (economyEnabled && this.state.leylobucksStatus(userId).balance < 0) return unchanged;
+      const cancelled = this.state.cancelJobsForMessage(message.chat.id, message.message_id);
+      if (cancelled.length === 0) return unchanged;
+      const admission = this.state.enqueue(
+        {
+          updateId,
+          eventSeq: seq,
+          message,
+          prompt: editedInstructionPrompt(editedText),
+          resumeThreadId,
+          contextMode: "delta",
+          botExchanges: 0,
+        },
+        economyEnabled,
+      );
+      return { steered, cancelled, queued: admission.kind === "queued" };
+    });
+    if (outcome.steered.length > 0) {
+      log("edited_instruction_steered", { messageId: message.message_id, jobIds: outcome.steered });
     }
-    const economyEnabled = this.isLeylobucksEnabled(userId);
-    if (economyEnabled && this.state.leylobucksStatus(userId).balance < 0) return;
-    const cancelled = this.state.cancelJobsForMessage(message.chat.id, message.message_id);
-    if (cancelled.length === 0) return;
-    const admission = this.state.enqueue(
-      {
-        updateId,
-        eventSeq: seq,
-        message,
-        prompt: editedInstructionPrompt(editedText),
-        resumeThreadId,
-        contextMode: "delta",
-        botExchanges: 0,
-      },
-      economyEnabled,
-    );
-    if (admission.kind !== "queued") return;
+    if (!outcome.queued) return;
     this.onEnqueued();
     void this.#activity.acknowledgeWork(message);
-    log("edited_instruction_queued", { messageId: message.message_id, cancelled });
+    log("edited_instruction_queued", {
+      messageId: message.message_id,
+      cancelled: outcome.cancelled,
+    });
   }
 }

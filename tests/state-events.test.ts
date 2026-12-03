@@ -66,7 +66,7 @@ test("the message cache keeps the first seq on edits and prunes after 14 days", 
   });
   database.cacheMessage(message(100_000, "свежее"), 21);
   const day = 24 * 60 * 60 * 1000;
-  database.pruneMessages((1_700_000_001 + 1) * 1000 + 14 * day);
+  database.prune((1_700_000_001 + 1) * 1000 + 14 * day);
   expect(cachedText(database, 1)).toBeNull();
   expect(cachedText(database, 100_000)).not.toBeNull();
   database.close();

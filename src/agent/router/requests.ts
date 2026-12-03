@@ -52,7 +52,7 @@ export class RequestRouter {
       return;
     }
     const userId = message.from?.id ?? null;
-    if (await this.#command(message, userId)) return;
+    if (await this.#command(updateId, message, userId)) return;
     const resumeMessageId = resumeTaskMessageId(message, this.bot.username);
     if (resumeMessageId !== null) {
       const resumeThreadId = this.state.resumableThread(message.chat.id, resumeMessageId);
@@ -170,27 +170,40 @@ export class RequestRouter {
     return true;
   }
 
-  async #command(message: TelegramMessage, userId: number | null): Promise<boolean> {
+  async #command(
+    updateId: number,
+    message: TelegramMessage,
+    userId: number | null,
+  ): Promise<boolean> {
     const { bot, state } = this;
     if (await this.router.mines.command(message, bot.username)) return true;
     this.activity.acknowledgeNameMistake(message);
     const reply = (markdown: string) => this.router.reply(message, markdown);
-    if (await handleProgressCommand(state, message, bot.username, userId, reply)) return true;
-    if (await this.router.economy.handle(message, userId)) return true;
+    if (await handleProgressCommand(state, updateId, message, bot.username, userId, reply)) {
+      return true;
+    }
+    if (await this.router.economy.handle(message, userId, updateId)) return true;
     const cancelledMessageId = cancelTaskMessageId(message, bot.username);
     if (cancelledMessageId !== null) {
       await reply(
-        stopResultMessage(state.cancelJobsForMessage(message.chat.id, cancelledMessageId).length),
+        stopResultMessage(
+          state.applyOnce(updateId, () =>
+            state.cancelJobsForMessage(message.chat.id, cancelledMessageId),
+          ).length,
+        ),
       );
       return true;
     }
     if (await handleSteerCommand(state, message, userId, bot, reply)) return true;
     if (isStopCommand(message, bot.id, bot.username)) {
-      const cancelled = message.reply_to_message
-        ? state.cancelJobsForMessage(message.chat.id, message.reply_to_message.message_id)
-        : userId === null
-          ? []
-          : state.cancelLatestJobForUser(message.chat.id, userId);
+      const replyTo = message.reply_to_message;
+      const cancelled = state.applyOnce(updateId, () =>
+        replyTo
+          ? state.cancelJobsForMessage(message.chat.id, replyTo.message_id)
+          : userId === null
+            ? []
+            : state.cancelLatestJobForUser(message.chat.id, userId),
+      );
       await reply(stopResultMessage(cancelled.length));
       return true;
     }
