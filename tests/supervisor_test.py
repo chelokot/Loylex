@@ -42,7 +42,7 @@ class DeployTest(SupervisorTestCase):
         for paths, expected in (
             ({"README.md", "docs/v2.md"}, []),
             ({"src/shared/protocol.ts"}, ["bridge", "agent"]),
-            ({"bun.lock"}, ["bridge", "agent"]),
+            ({"bun.lock"}, ["agent"]),
             ({"containers/bridge.Containerfile"}, ["bridge"]),
             ({"containers/agent-entrypoint.sh", "skills/telegram/SKILL.md"}, ["agent"]),
             ({"deploy/systemd/loylex-backup.timer"}, ["host"]),

@@ -119,7 +119,7 @@ Every change is a pull request to `main`, and every merge deploys:
 
 1. The agent pushes a branch through the bridge's git proxy and opens a PR as the GitHub App.
 2. `check` (typecheck, lint, tests) and `guard` run. `guard` fails when the PR touches a protected
-   path: `.github/`, `src/bridge/`, `src/shared/`, `containers/bridge.Containerfile`, `deploy/`,
+   path: `.github/`, `src/bridge/`, `src/shared/`, `containers/bridge.Containerfile*`, `deploy/`,
    and the instructions `AGENTS.md`, `CLAUDE.md` and `instructions/`.
 3. An unprotected PR is merged by the agent. A protected one needs
    `loylex approve '{"kind":"merge","pr":N}'`: the operator sees title, link and files in

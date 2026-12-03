@@ -10,7 +10,7 @@ import loylex_github as github
 
 
 COMPONENT_PATHS = {
-    "bridge": ("src/bridge/**", "src/shared/**", "containers/bridge.Containerfile", "package.json", "bun.lock"),
+    "bridge": ("src/bridge/**", "src/shared/**", "containers/bridge.Containerfile*"),
     "agent": (
         "src/agent/**", "src/shared/**", "containers/agent*", "containers/loylex-cli", "containers/*.sh",
         "AGENTS.md", "CLAUDE.md", "instructions/**", "skills/**", "memory-seed/**", "package.json", "bun.lock",

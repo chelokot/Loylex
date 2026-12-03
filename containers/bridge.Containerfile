@@ -2,8 +2,8 @@ FROM docker.io/oven/bun:1.4.0-debian
 
 WORKDIR /app
 
-COPY --chown=bun:bun package.json bun.lock tsconfig.json ./
-COPY --chown=bun:bun src ./src
+COPY --chown=bun:bun src/bridge ./src/bridge
+COPY --chown=bun:bun src/shared ./src/shared
 
 USER bun
 
