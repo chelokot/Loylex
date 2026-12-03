@@ -58,7 +58,8 @@ gh api -X PUT repos/chelokot/Loylex/branches/main/protection --input - <<'EOF'
   "required_pull_request_reviews": {
     "dismiss_stale_reviews": false,
     "require_code_owner_reviews": false,
-    "required_approving_review_count": 0
+    "required_approving_review_count": 0,
+    "require_last_push_approval": false
   },
   "restrictions": null,
   "required_linear_history": true,
