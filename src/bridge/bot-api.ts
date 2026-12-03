@@ -14,6 +14,7 @@ export type BotApiReply = { status: number; text: string; body: BotApiBody };
 export type MessagePlacement = { replyTo: number | null; threadId: number | null };
 
 const rateLimitRetries = 3;
+const rateLimitWaitMs = 30_000;
 
 export class BotApiError extends Error {
   constructor(
@@ -56,17 +57,14 @@ export class BotApi {
     token: string,
     apiUrl: string,
     private readonly metrics: Metrics,
+    private readonly maxRateLimitWaitMs = rateLimitWaitMs,
   ) {
     this.#baseUrl = `${apiUrl}/bot${token}`;
     this.#fileBaseUrl = `${apiUrl}/file/bot${token}`;
   }
 
-  forward(
-    method: string,
-    payload: JsonObject | FormData,
-    signal: AbortSignal = AbortSignal.timeout(120_000),
-  ): Promise<BotApiReply> {
-    return this.#request("telegram", method, payload, signal);
+  forward(method: string, payload: JsonObject | FormData): Promise<BotApiReply> {
+    return this.#request("telegram", method, payload, null);
   }
 
   async call<T>(method: string, payload: JsonObject): Promise<T> {
@@ -77,8 +75,9 @@ export class BotApi {
     group: "telegram" | "ingest",
     method: string,
     payload: JsonObject | FormData,
-    signal: AbortSignal,
+    signal: AbortSignal | null,
   ): Promise<BotApiReply> {
+    let waitedMs = 0;
     for (let attempt = 0; ; attempt++) {
       const reply = await this.metrics.time(group, method, async () => {
         const response = await fetch(`${this.#baseUrl}/${method}`, {
@@ -95,8 +94,14 @@ export class BotApi {
         return { status: response.status, text, body: parsedBody(text, response.status) };
       });
       const retryAfter = reply.body.parameters?.retry_after;
-      if (reply.status !== 429 || retryAfter === undefined || attempt === rateLimitRetries)
+      if (
+        reply.status !== 429 ||
+        retryAfter === undefined ||
+        attempt === rateLimitRetries ||
+        waitedMs + retryAfter * 1_000 > this.maxRateLimitWaitMs
+      )
         return reply;
+      waitedMs += retryAfter * 1_000;
       await Bun.sleep(retryAfter * 1_000);
     }
   }

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { BotApi } from "../src/bridge/bot-api.ts";
+import { Metrics } from "../src/bridge/metrics.ts";
 import { type BridgeEvent, originHeader } from "../src/shared/protocol.ts";
 import { eventually, type RouterClient, TestBridge } from "./support/bridge.ts";
+import { fakeBotToken } from "./support/fake-telegram.ts";
 
 let bridge: TestBridge;
 let router: RouterClient;
@@ -128,6 +131,41 @@ test("429 is retried after retry_after up to three times", async () => {
   expect(limited.status).toBe(429);
   expect(await limited.json()).toMatchObject({ parameters: { retry_after: 0 } });
   expect(bridge.telegram.callsOf("sendMessage")).toHaveLength(8);
+});
+
+test("a 429 whose waits would pass the cap returns to the caller at once with retry_after", async () => {
+  bridge.telegram.rateLimit("sendMessage", 1, 31);
+  const started = performance.now();
+  const limited = await post("sendMessage", { chat_id: -100, text: "later" });
+  expect(limited.status).toBe(429);
+  expect(await limited.json()).toMatchObject({ parameters: { retry_after: 31 } });
+  expect(performance.now() - started).toBeLessThan(5_000);
+
+  const telegram = new BotApi(fakeBotToken, bridge.telegram.url, new Metrics(), 1_500);
+  bridge.telegram.rateLimit("sendMessage", 3, 1);
+  const reply = await telegram.forward("sendMessage", { chat_id: -100, text: "capped" });
+  expect(reply.status).toBe(429);
+  expect(bridge.telegram.callsOf("sendMessage")).toHaveLength(3);
+});
+
+test("a Telegram answer that arrives after the caller gave up is still logged", async () => {
+  bridge.telegram.respond("sendMessage", async (call) => {
+    await Bun.sleep(300);
+    return {
+      status: 200,
+      body: { ok: true, result: bridge.telegram.message(-100, String(call.params.text)) },
+    };
+  });
+  const abandoned = bridge.fetch("/v1/telegram/sendMessage", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: -100, text: "slow" }),
+    signal: AbortSignal.timeout(50),
+  });
+  await expect(abandoned).rejects.toThrow();
+  expect(
+    await router.waitFor((event) => event.kind === "sent" && event.payload.text === "slow"),
+  ).toBeDefined();
 });
 
 test("multipart calls forward params and named files, and every returned message is archived", async () => {
