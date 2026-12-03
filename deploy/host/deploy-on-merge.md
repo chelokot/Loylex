@@ -30,6 +30,20 @@ follow the paths changed since it, so a retry of the same sha repeats them.
 `check` and `guard` must come from GitHub Actions (app id 15368), with linear history and no
 required approvals. Admins are not enforced, so the operator can merge a PR that fails `guard`.
 
+Since 2026-12-02 GitHub blocks `pull_request_target` in public repositories unless an Actions
+policy allows it, so `guard` needs one, scoped to its own file:
+
+```sh
+gh api -X POST repos/chelokot/Loylex/actions/policies --input - <<'EOF'
+{
+  "name": "Allow pull_request_target for guard",
+  "enforcement": "active",
+  "conditions": {"workflow_path": {"include": [".github/workflows/guard.yml"], "exclude": []}},
+  "rules": [{"type": "restrict_action_events", "parameters": {"allowed_events": ["pull_request_target"]}}]
+}
+EOF
+```
+
 ```sh
 gh api -X PUT repos/chelokot/Loylex/branches/main/protection --input - <<'EOF'
 {
