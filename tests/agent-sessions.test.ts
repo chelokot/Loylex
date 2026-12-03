@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
-import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
+import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, finalAssistantText, until } from "./support/agent-harness.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
 
@@ -106,6 +106,41 @@ for (const [name, interrupt] of [
     ).toBe(true);
   });
 }
+
+test("a /steer in reply to the bot reaches only the running turn, not a follow-up queued behind it", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const steered: string[][] = [];
+  const finishes: Array<() => void> = [];
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      const received: string[] = [];
+      steered.push(received);
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          received.push(text);
+        },
+      });
+      finishes.push(() => resolve(session.cli("silent")));
+      if (steered.length === 1) void session.cli("send", String(group.id), "working on it");
+    });
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.bridge.sent.length === 1);
+  const working = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(group, alice, "and look at this", {
+    reply_to_message: working,
+    photo: [{ file_id: "photo-1", file_unique_id: "photo-1", width: 1, height: 1 }],
+  });
+  harness.bridge.message(group, alice, "/steer use tabs", { reply_to_message: working });
+  await until(() => steered[0]?.length === 1);
+  finishes[0]?.();
+  await until(() => harness.runs.length === 2);
+  await Bun.sleep(700);
+  expect(steered[1]).toEqual([]);
+  finishes[1]?.();
+  await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
+});
 
 test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
   harness = new AgentHarness(new FakeBridge());
