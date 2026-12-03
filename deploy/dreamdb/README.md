@@ -55,23 +55,26 @@ A collection cannot be created empty, so the collections are built from the v1 a
    Without a legacy archive, or for a collection whose source came out empty (`events` when the
    legacy `updates` table is empty), create it from a one-line `posts.jsonl` seed document,
    then remove it with `dreamdb collection --catalog /var/lib/dreamdb/catalog --name <c> delete --id <seed id>`.
-3. Write `/var/lib/dreamdb/auth.json` as `{"master_key": {"sha256": "<hex digest of the master key>"}}`
-   and start `dreamdb-sync` and `dreamdb-search`. `install-host.sh` registers the pm3 project
-   `loylex-dreamdb` but leaves it disabled, because the servers crash-loop without the catalog
-   and `auth.json`; enable it once, as `loylex`:
+3. In the same container, create the bridge's write key and the agents' read key. Each command
+   prints JSON; save its `key` on the host as `/home/loylex/.config/loylex/dreamdb-write-key` and
+   `/home/loylex/.config/loylex/dreamdb-read-key` (mode 0600). `install-host.sh` refuses to run
+   without them and creates the Podman secrets `loylex-dreamdb-write-key` and
+   `loylex-dreamdb-read-key` from them.
+
+   ```bash
+   collections="--collection events --collection messages --collection users --collection chats"
+   dreamdb key create --catalog /var/lib/dreamdb/catalog --name loylex-bridge --scope sync.write $collections
+   dreamdb key create --catalog /var/lib/dreamdb/catalog --name loylex-agent --scope sync.read --scope search $collections
+   ```
+4. Write `/var/lib/dreamdb/auth.json` as `{"master_key": {"sha256": "<hex digest of the master key>"}}`.
+5. Run `install-host.sh` ([deploy-on-merge.md](../host/deploy-on-merge.md#5-host)). It registers
+   the pm3 project `loylex-dreamdb` but leaves it disabled, because the servers crash-loop without
+   the catalog and `auth.json`; enable it once, as `loylex`:
 
    ```bash
    pm3 enable loylex-dreamdb --now
    ```
-4. With the master key, create the two keys once and store them as the podman secrets
-   `loylex-dreamdb-write-key` and `loylex-dreamdb-read-key`:
-
-   ```bash
-   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-bridge", "scopes": ["sync.write"], "collections": ["events", "messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
-   curl -H "Authorization: Bearer $MASTER" -d '{"name": "loylex-agent", "scopes": ["sync.read", "search"], "collections": ["events", "messages", "users", "chats"]}' http://loylex-dreamdb-sync:8738/api/keys
-   ```
-
-5. Start the v2 bridge and agents, then check that every legacy chat and every legacy update
+6. With the v2 bridge and agents running, check that every legacy chat and every legacy update
    arrived:
 
    ```bash

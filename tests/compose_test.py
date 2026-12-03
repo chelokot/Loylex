@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -53,6 +54,17 @@ class ComposeTest(unittest.TestCase):
             [line for line in result.splitlines() if not line.startswith("    image:")],
             [line for line in declared.splitlines() if not line.startswith("    image:")],
         )
+
+
+class InstallerSecretsTest(unittest.TestCase):
+    def test_installer_creates_every_secret_the_compose_file_mounts(self) -> None:
+        installer = (SCRIPTS / "install-host.sh").read_text()
+        external = set(re.findall(r"^  ([\w-]+):\n    external: true$", DECLARED.partition("\nsecrets:\n")[2], re.M))
+        mounted = set(re.findall(r"^      - (?:source: )?(loylex-[\w-]+)$", DECLARED, re.M))
+        from_operator_files = set(re.findall(r'^  "(loylex-[\w-]+)=', installer, re.M))
+        generated = set(re.findall(r"podman secret create (loylex-[\w-]+) ", installer))
+        self.assertEqual(mounted, external)
+        self.assertEqual(external, from_operator_files | generated)
 
 
 class PinCommandTest(unittest.TestCase):

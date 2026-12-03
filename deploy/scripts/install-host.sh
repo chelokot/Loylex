@@ -11,9 +11,23 @@ if [[ "$#" -ne 3 ]]; then
   exit 1
 fi
 
-telegram_token_file="$(realpath "$1")"
-bridge_token_file="$(realpath "$2")"
-openai_api_key_file="$(realpath "$3")"
+# Each Podman secret the Compose file mounts, with the operator file it is
+# created from. They are checked before anything on the host changes.
+operator_directory=/home/loylex/.config/loylex
+secret_files=(
+  "loylex-telegram-token=$(realpath -m "$1")"
+  "loylex-bridge-token=$(realpath -m "$2")"
+  "loylex-openai-api-key=$(realpath -m "$3")"
+  "loylex-github-app-key=$operator_directory/github-app-key.pem"
+  "loylex-dreamdb-write-key=$operator_directory/dreamdb-write-key"
+  "loylex-dreamdb-read-key=$operator_directory/dreamdb-read-key"
+)
+for secret_file in "${secret_files[@]}"; do
+  if [[ ! -s "${secret_file#*=}" ]]; then
+    echo "Missing ${secret_file#*=}: the operator provides it for the Podman secret ${secret_file%%=*}" >&2
+    exit 1
+  fi
+done
 deploy_root="$(realpath "$(dirname "$0")/..")"
 versions_file="$deploy_root/host/versions.env"
 tailnet_address="$(tailscale ip -4)"
@@ -395,15 +409,11 @@ if ! as_loylex podman secret inspect loylex-bridge-supervisor-ca >/dev/null 2>&1
   as_loylex podman secret create loylex-bridge-supervisor-ca - <"$bridge_certificate_file"
 fi
 
-if ! as_loylex podman secret inspect loylex-telegram-token >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-telegram-token - <"$telegram_token_file"
-fi
-if ! as_loylex podman secret inspect loylex-bridge-token >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-bridge-token - <"$bridge_token_file"
-fi
-if ! as_loylex podman secret inspect loylex-openai-api-key >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-openai-api-key - <"$openai_api_key_file"
-fi
+for secret_file in "${secret_files[@]}"; do
+  if ! as_loylex podman secret inspect "${secret_file%%=*}" >/dev/null 2>&1; then
+    as_loylex podman secret create "${secret_file%%=*}" - <"${secret_file#*=}"
+  fi
+done
 
 for volume in \
   loylex-gateway-data \

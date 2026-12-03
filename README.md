@@ -137,7 +137,10 @@ and [deploy/host/approvals.md](deploy/host/approvals.md).
 ## Host installation
 
 On Fedora 43/44 or the Rocky Linux host, create root-readable files with the Telegram token, a
-random bridge secret and the OpenAI API key, and from a `main` checkout whose images exist run:
+random bridge secret and the OpenAI API key. Put the GitHub App key and the two dreamdb keys in
+`/home/loylex/.config/loylex/` as `github-app-key.pem`, `dreamdb-write-key` and `dreamdb-read-key`
+([deploy-on-merge.md](deploy/host/deploy-on-merge.md), [dreamdb](deploy/dreamdb/README.md)).
+From a `main` checkout whose images exist run:
 
 ```bash
 sudo deploy/scripts/install-host.sh /root/loylex-telegram-token /root/loylex-bridge-token /root/loylex-openai-api-key
@@ -150,11 +153,10 @@ and `loylex-worker-blue|green` (one enabled), and starts backups and the supervi
 
 Then:
 
-1. Branch protection, the GitHub App (its key as the Podman secret `loylex-github-app-key`), the
-   tailnet grant and `LOYLEX_DEPLOY_HOST`: [deploy/host/deploy-on-merge.md](deploy/host/deploy-on-merge.md).
+1. Branch protection, the GitHub App, the tailnet grant and `LOYLEX_DEPLOY_HOST`:
+   [deploy/host/deploy-on-merge.md](deploy/host/deploy-on-merge.md).
 2. The operator token as the Podman secret `loylex-github-token` for approvals.
-3. dreamdb collections from the v1 archive, its keys, and the count comparison:
-   [deploy/dreamdb/README.md](deploy/dreamdb/README.md).
+3. Enabling dreamdb and the count comparison: [deploy/dreamdb/README.md](deploy/dreamdb/README.md).
 4. Provider logins in the agent home: Codex (`codex login --device-auth`), Claude Code
    (`claude auth login`) and Antigravity (`agy` or `GEMINI_API_KEY`).
 

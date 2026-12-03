@@ -61,8 +61,9 @@ these repository permissions:
 | Administration | No access |
 
 Everything else stays at no access. The bridge holds its private key and proxies `/v1/github/*`
-and `/v1/git/*` for the agent. Store the key as the Podman secret `loylex-github-app-key` of the
-`loylex` user, and set `LOYLEX_GITHUB_APP_ID` and `LOYLEX_GITHUB_INSTALLATION_ID` of the bridge in
+and `/v1/git/*` for the agent. Save its private key on the host as
+`/home/loylex/.config/loylex/github-app-key.pem` (mode 0600); `install-host.sh` creates the Podman
+secret `loylex-github-app-key` from it. Set `LOYLEX_GITHUB_APP_ID` and `LOYLEX_GITHUB_INSTALLATION_ID` of the bridge in
 `deploy/compose/compose.yaml`.
 
 ## 3. Tailscale
@@ -90,6 +91,11 @@ gh variable set LOYLEX_DEPLOY_HOST -R chelokot/Loylex --body 100.x.y.z
 ```
 
 ## 5. Host
+
+Put the operator files in `/home/loylex/.config/loylex/` first: `github-app-key.pem` (section 2)
+and `dreamdb-write-key` and `dreamdb-read-key` (the dreamdb bootstrap in
+[`deploy/dreamdb/README.md`](../dreamdb/README.md)). The installer refuses to start while one is
+missing and creates the Podman secret of each one that does not exist yet.
 
 Run `deploy/scripts/install-host.sh` as root from a checkout of a `main` commit whose images
 `ghcr.io/chelokot/loylex-{bridge,agent}:sha-<7>` already exist. It pins those digests, records the
