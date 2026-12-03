@@ -58,12 +58,13 @@ jobs:
     concurrency:
       group: deploy
       cancel-in-progress: false
-    permissions: {}
+    permissions:
+      id-token: write
     steps:
       - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:loylex-ci
       - name: Deploy the head of main
         env:

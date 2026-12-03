@@ -75,26 +75,19 @@ secret `loylex-github-app-key` from it. Its ids are set on the bridge in
 
 ## 3. Tailscale
 
-Create an OAuth client with the `auth_keys` write scope and tag `tag:loylex-ci`, and store it as the
-repository secrets `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET`. Add to the tailnet policy:
-
-```json
-{
-  "tagOwners": { "tag:loylex-ci": ["autogroup:admin"] },
-  "grants": [
-    { "src": ["tag:loylex-ci"], "dst": ["<host tailnet IPv4>"], "ip": ["tcp:8791"] }
-  ]
-}
-```
-
-`<host tailnet IPv4>` is `tailscale ip -4` on the Loylex host. No other grant may include `tag:loylex-ci`.
+The deploy job joins the tailnet through workload identity federation, without a stored secret:
+a trust credential (OpenID Connect, issuer GitHub) with the `auth_keys` write scope, tag
+`tag:loylex-ci` and subject `repo:chelokot@33162553/Loylex@1317220659:ref:refs/heads/main`, so only
+runs on main can use it. Its client id and audience are the repository secrets
+`TS_OAUTH_CLIENT_ID` and `TS_AUDIENCE`. The tailnet policy (`chelokot/tailnet`) owns
+`tag:loylex-ci` and grants it only `tcp:8791` on the Loylex host; no other grant may include it.
 
 ## 4. Repository variable
 
 Set it to the output of `tailscale ip -4` on the host:
 
 ```sh
-gh variable set LOYLEX_DEPLOY_HOST -R chelokot/Loylex --body 100.x.y.z
+gh variable set LOYLEX_DEPLOY_HOST -R chelokot/Loylex --body 100.77.232.19
 ```
 
 ## 5. Host
