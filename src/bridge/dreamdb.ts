@@ -23,6 +23,8 @@ type TermsResponse = {
   aggregations: { counts: { buckets: Array<{ key: number; doc_count: number }> } };
 };
 
+const maxBuckets = 65_536;
+
 export class Dreamdb implements ArchiveStore {
   constructor(
     private readonly config: DreamdbConfig,
@@ -51,16 +53,21 @@ export class Dreamdb implements ArchiveStore {
   async countsBy(
     collection: ArchiveCollection,
     field: string,
+    keys: number[],
   ): Promise<{ exact: boolean; counts: Map<number, number> }> {
-    const response = await this.#post<TermsResponse>(`${collection}/aggregate`, {
-      aggs: { counts: { terms: { field, size: 1_000_000 } } },
-    });
-    return {
-      exact: response.exact,
-      counts: new Map(
-        response.aggregations.counts.buckets.map((bucket) => [bucket.key, bucket.doc_count]),
-      ),
-    };
+    const counts = new Map<number, number>();
+    let exact = true;
+    for (let start = 0; start < keys.length; start += maxBuckets) {
+      const chunk = keys.slice(start, start + maxBuckets);
+      const response = await this.#post<TermsResponse>(`${collection}/aggregate`, {
+        filter: { terms: { field, values: chunk } },
+        aggs: { counts: { terms: { field, size: chunk.length } } },
+      });
+      exact &&= response.exact;
+      for (const bucket of response.aggregations.counts.buckets)
+        counts.set(bucket.key, bucket.doc_count);
+    }
+    return { exact, counts };
   }
 
   async countWithout(

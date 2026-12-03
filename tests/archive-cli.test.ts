@@ -60,19 +60,21 @@ function legacyArchive(
   legacy.exec(`CREATE TABLE IF NOT EXISTS updates (
     update_id INTEGER PRIMARY KEY, event_type TEXT NOT NULL,
     received_at INTEGER NOT NULL, raw_json TEXT NOT NULL)`);
-  for (const { message, source } of messages)
-    legacy
-      .query("INSERT INTO messages VALUES (?, ?, ?, ?, ?)")
-      .run(message.chat.id, message.message_id, message.date, JSON.stringify(message), source);
-  for (const update of updates)
-    legacy.query("INSERT INTO updates VALUES (?, ?, ?, ?)").run(
-      update.update_id,
-      Object.keys(update)
-        .filter((key) => key !== "update_id")
-        .join(),
-      update.update_id * 1_000,
-      JSON.stringify(update),
-    );
+  legacy.transaction(() => {
+    for (const { message, source } of messages)
+      legacy
+        .query("INSERT INTO messages VALUES (?, ?, ?, ?, ?)")
+        .run(message.chat.id, message.message_id, message.date, JSON.stringify(message), source);
+    for (const update of updates)
+      legacy.query("INSERT INTO updates VALUES (?, ?, ?, ?)").run(
+        update.update_id,
+        Object.keys(update)
+          .filter((key) => key !== "update_id")
+          .join(),
+        update.update_id * 1_000,
+        JSON.stringify(update),
+      );
+  })();
   legacy.close();
   return path;
 }
@@ -224,6 +226,28 @@ test("the legacy archive becomes dreamdb sources whose per-chat counts are compa
     events: { legacy: 4, dreamdb: 3 },
   });
 });
+
+test("compare counts every chat when there are more chats than one aggregation returns", async () => {
+  const chats = 65_537;
+  const legacy = legacyArchive(
+    Array.from({ length: chats }, (_, index) => ({
+      message: { message_id: 1, date: 1, chat: { id: index + 1, type: "private" }, text: "hi" },
+      source: "bot_api",
+    })),
+  );
+  const sources = join(directory, "sources");
+  await run("migrate-archive.ts", "sources", sources, "--legacy", legacy);
+  dreamdb.withCollections().create("messages", join(sources, "messages"));
+
+  const compared = await run("migrate-archive.ts", "compare", "--legacy", legacy);
+  expect(compared.lines.at(-1)).toEqual({
+    exact: true,
+    chats,
+    incomplete: 0,
+    events: { legacy: 0, dreamdb: 0 },
+  });
+  expect(compared.code).toBe(0);
+}, 60_000);
 
 test("a Telegram export import never overwrites messages already archived live", async () => {
   dreamdb.withCollections();

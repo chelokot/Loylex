@@ -20,7 +20,7 @@ type Filter =
   | { exists: { field: string } }
   | { terms: { field: string; values: unknown[] } }
   | { range: { field: string; min?: number; max?: number } }
-  | { text: { field: string; query: string } };
+  | { text: { field: string; query: string; match?: string } };
 
 type SortKey = { field: string; direction: "asc" | "desc" };
 
@@ -87,19 +87,34 @@ function isFilter(node: unknown): node is Filter {
   return atom === "exists" || atom === "range";
 }
 
+const termSets = new WeakMap<object, Set<unknown>>();
+
 function matches(document: Document, filter: Filter): boolean {
   if ("and" in filter) return filter.and.every((node) => matches(document, node));
   if ("or" in filter) return filter.or.some((node) => matches(document, node));
   if ("not" in filter) return !matches(document, filter.not);
   if ("exists" in filter) return document[filter.exists.field] !== undefined;
-  if ("terms" in filter) return filter.terms.values.includes(document[filter.terms.field]);
-  if ("text" in filter)
-    return String(document[filter.text.field] ?? "")
-      .toLowerCase()
-      .includes(filter.text.query.toLowerCase());
+  if ("terms" in filter) {
+    const values = termSets.get(filter.terms) ?? new Set(filter.terms.values);
+    termSets.set(filter.terms, values);
+    return values.has(document[filter.terms.field]);
+  }
+  if ("text" in filter) {
+    const text = String(document[filter.text.field] ?? "").toLowerCase();
+    const query = filter.text.query.toLowerCase();
+    const operands = filter.text.match ? [query] : (query.match(/"[^"]*"|[^\s"]+/g) ?? []);
+    return operands.every((operand) => text.includes(operand.replaceAll('"', "")));
+  }
   const { field, min = -Infinity, max = Infinity } = filter.range;
   const value = document[field];
   return typeof value === "number" && value >= min && value <= max;
+}
+
+function hasText(filter: Filter): boolean {
+  if ("and" in filter) return filter.and.some(hasText);
+  if ("or" in filter) return filter.or.some(hasText);
+  if ("not" in filter) return hasText(filter.not);
+  return "text" in filter;
 }
 
 function refusal(code: string, message: string, status = 400): Response {
@@ -158,7 +173,13 @@ const mappingDirectory = join(import.meta.dir, "../../deploy/dreamdb");
 export const fakeDreamdbWriteKey = "fake-dreamdb-write-key";
 export const fakeDreamdbReadKey = "fake-dreamdb-read-key";
 
-function mismatch(spec: FieldSpec, value: unknown, path: string, element: boolean): string | null {
+function mismatch(
+  spec: FieldSpec,
+  value: unknown,
+  path: string,
+  element: boolean,
+  unmapped: Set<string>,
+): string | null {
   if (value === null) return null;
   switch (spec.type) {
     case "string":
@@ -174,23 +195,29 @@ function mismatch(spec: FieldSpec, value: unknown, path: string, element: boolea
     case "array":
       if (!Array.isArray(value)) return `${path} must be an array`;
       for (const [index, item] of value.entries()) {
-        const problem = spec.items && mismatch(spec.items, item, `${path}[${index}]`, true);
+        const problem =
+          spec.items && mismatch(spec.items, item, `${path}[${index}]`, true, unmapped);
         if (problem) return problem;
       }
       return null;
     case "object":
       if (!element) return `${path} is an object outside an array, which upsert rejects`;
       return typeof value === "object" && !Array.isArray(value)
-        ? fieldsMismatch(spec.fields ?? {}, value as Document, `${path}.`)
+        ? fieldsMismatch(spec.fields ?? {}, value as Document, `${path}.`, unmapped)
         : `${path} must be an object`;
   }
 }
 
-function fieldsMismatch(fields: Record<string, FieldSpec>, value: Document, prefix: string) {
+function fieldsMismatch(
+  fields: Record<string, FieldSpec>,
+  value: Document,
+  prefix: string,
+  unmapped: Set<string>,
+) {
   for (const [name, item] of Object.entries(value)) {
     const spec = fields[name];
-    if (spec === undefined) return `${prefix}${name} is not in the mapping`;
-    const problem = mismatch(spec, item, `${prefix}${name}`, false);
+    if (spec === undefined) unmapped.add(`${prefix}${name}`);
+    const problem = spec && mismatch(spec, item, `${prefix}${name}`, false, unmapped);
     if (problem) return problem;
   }
   return null;
@@ -209,6 +236,8 @@ export class FakeDreamdb {
   readonly upserts: Array<{ collection: string; ids: string[]; ifAbsent: boolean }> = [];
   readonly requests: Array<{ path: string; body: unknown }> = [];
   readonly failuresAfterWrite = new Map<string, number>();
+  readonly rejections = new Map<string, number>();
+  readonly #unmapped = new Set<string>();
   failures = 0;
   latencyMs = 0;
 
@@ -234,6 +263,8 @@ export class FakeDreamdb {
 
   stop(): void {
     this.#server.stop(true);
+    if (this.#unmapped.size > 0)
+      throw new Error(`dreamdb would drop unmapped fields ${[...this.#unmapped].join()}`);
   }
 
   documents(collection: string): Map<string, Document> {
@@ -249,7 +280,7 @@ export class FakeDreamdb {
     for (const line of readFileSync(join(source, "posts.jsonl"), "utf8").split("\n")) {
       if (line === "") continue;
       const { [mapping.id]: id, ...values } = JSON.parse(line) as Document;
-      const problem = fieldsMismatch(mapping.fields, values, "");
+      const problem = fieldsMismatch(mapping.fields, values, "", this.#unmapped);
       if (typeof id !== "string" || documents.has(id) || problem)
         throw new Error(`${collection} source row ${line} is invalid: ${problem}`);
       documents.set(id, merged(undefined, { [mapping.id]: id, ...values }));
@@ -270,8 +301,10 @@ export class FakeDreamdb {
     );
     const [, collection, operation] = match ?? [];
     const key = operation === "sync/upsert" ? fakeDreamdbWriteKey : fakeDreamdbReadKey;
-    if (request.headers.get("authorization") !== `Bearer ${key}`)
-      return Response.json({ error: { code: "ACTION_FORBIDDEN" } }, { status: 403 });
+    const presented = request.headers.get("authorization");
+    if (![fakeDreamdbWriteKey, fakeDreamdbReadKey].some((known) => presented === `Bearer ${known}`))
+      return refusal("INVALID_KEY", "unknown key", 401);
+    if (presented !== `Bearer ${key}`) return refusal("ACTION_FORBIDDEN", "wrong scope", 403);
     await Bun.sleep(this.latencyMs);
     if (this.failures > 0) {
       this.failures -= 1;
@@ -301,6 +334,8 @@ export class FakeDreamdb {
       ids: upserted.map((document) => String(document[mapping.id])),
       ifAbsent: body.if_absent === true,
     });
+    const rejecting = this.rejections.get(collection) ?? 0;
+    if (rejecting > 0) this.rejections.set(collection, rejecting - 1);
     const seen = new Set<unknown>();
     const results = upserted.map((document): UpsertResult => {
       const id = document[mapping.id];
@@ -309,8 +344,10 @@ export class FakeDreamdb {
       if (seen.has(id)) return { id, outcome: "rejected", reason: "repeated" };
       seen.add(id);
       const { [mapping.id]: _, ...values } = document;
-      const problem = fieldsMismatch(mapping.fields, values, "");
-      if (problem) return { id, outcome: "rejected", reason: "field", error: problem };
+      const problem =
+        fieldsMismatch(mapping.fields, values, "", this.#unmapped) ??
+        (rejecting > 0 ? "rejected by the test" : null);
+      if (problem) return { id, outcome: "rejected", reason: "document", error: problem };
       const existing = documents.get(id);
       if (existing && body.if_absent === true) return { id, outcome: "rejected", reason: "exists" };
       documents.set(id, merged(existing, document));
@@ -328,6 +365,9 @@ export class FakeDreamdb {
     const { offset = 0, limit = 48 } = body;
     if (!Number.isSafeInteger(limit) || limit > 100)
       return refusal("INVALID_REQUEST", "a request holds at most 100 posts");
+    const ranked = body.sort?.some(({ field }) => field === "_relevance");
+    if (ranked && !(body.filter && hasText(body.filter)))
+      return refusal("INVALID_REQUEST", "`_relevance` ranks text filters, and the filter has none");
     const hits = matching(documents, body);
     return Response.json({
       revision: this.upserts.length,
@@ -373,15 +413,24 @@ export class FakeDreamdb {
 
   #aggregate(documents: Map<string, Document>, body: Record<string, unknown>): Response {
     const request = body as Pick<Page, "filter"> & {
-      aggs: Record<string, { terms: { field: string } }>;
+      aggs: Record<string, { terms: { field: string; size?: number } }>;
     };
+    const aggs = Object.entries(request.aggs);
+    const invalid = aggs.find(([, { terms }]) => !((terms.size ?? 10) <= 65_536));
+    if (invalid)
+      return refusal("INVALID_BUCKET_COUNT", `${invalid[0]} asks for over 65536 buckets`);
     const matched = matching(documents, request);
     const aggregations = Object.fromEntries(
-      Object.entries(request.aggs).map(([name, { terms }]) => {
+      aggs.map(([name, { terms }]) => {
         const counts = new Map<unknown, number>();
-        for (const document of matched)
-          counts.set(document[terms.field], (counts.get(document[terms.field]) ?? 0) + 1);
-        return [name, { buckets: [...counts].map(([key, count]) => ({ key, doc_count: count })) }];
+        for (const value of matched.map((document) => document[terms.field]))
+          if (value !== undefined) counts.set(value, (counts.get(value) ?? 0) + 1);
+        const buckets = [...counts]
+          .map(([key, count]) => ({ key, doc_count: count }))
+          .sort((left, right) => right.doc_count - left.doc_count);
+        const kept = buckets.slice(0, terms.size ?? 10);
+        const other = buckets.slice(kept.length).reduce((sum, { doc_count }) => sum + doc_count, 0);
+        return [name, { buckets: kept, sum_other_doc_count: other }];
       }),
     );
     return Response.json({

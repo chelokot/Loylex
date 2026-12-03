@@ -84,7 +84,16 @@ async function writeSources(legacy: Database, directory: string): Promise<void> 
 
 async function compare(legacy: Database): Promise<boolean> {
   const dreamdb = new Dreamdb(loadDreamdbConfig("DREAMDB_READ_KEY_FILE"), new Metrics());
-  const archived = await dreamdb.countsBy("messages", "chat_id");
+  const legacyChats = legacy
+    .query<{ chat_id: number; count: number }, []>(
+      "SELECT chat_id, count(*) AS count FROM messages GROUP BY chat_id ORDER BY chat_id",
+    )
+    .all();
+  const archived = await dreamdb.countsBy(
+    "messages",
+    "chat_id",
+    legacyChats.map(({ chat_id }) => chat_id),
+  );
   const archivedEvents = await dreamdb.countWithout("events", "seq");
   const events = {
     legacy:
@@ -92,16 +101,11 @@ async function compare(legacy: Database): Promise<boolean> {
       0,
     dreamdb: archivedEvents.count,
   };
-  const chats = legacy
-    .query<{ chat_id: number; count: number }, []>(
-      "SELECT chat_id, count(*) AS count FROM messages GROUP BY chat_id ORDER BY chat_id",
-    )
-    .all()
-    .map(({ chat_id, count }) => ({
-      chatId: chat_id,
-      legacy: count,
-      dreamdb: archived.counts.get(chat_id) ?? 0,
-    }));
+  const chats = legacyChats.map(({ chat_id, count }) => ({
+    chatId: chat_id,
+    legacy: count,
+    dreamdb: archived.counts.get(chat_id) ?? 0,
+  }));
   for (const chat of chats) console.log(JSON.stringify(chat));
   const incomplete = chats.filter((chat) => chat.dreamdb < chat.legacy).length;
   const exact = archived.exact && archivedEvents.exact;

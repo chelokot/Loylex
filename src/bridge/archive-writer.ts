@@ -11,8 +11,10 @@ const windowEvents = 500;
 const firstRetryMs = 500;
 const lastRetryMs = 60_000;
 
-function report(level: "warn" | "error", event: string, details: Record<string, unknown>): void {
-  console.error(JSON.stringify({ level, component: "archive", event, ...details }));
+function reportWriteFailure(details: Record<string, unknown>): void {
+  console.error(
+    JSON.stringify({ level: "error", component: "archive", event: "write_failed", ...details }),
+  );
 }
 
 export class ArchiveWriter {
@@ -103,13 +105,16 @@ export class ArchiveWriter {
           events: events.map(loggedEventDocument),
           ...archiveViews(events.flatMap(eventMessages), (id) => this.#editCount(id)),
         };
-        for (const rejection of await writeArchive(this.store, batch, false))
-          report("warn", "document_rejected", rejection);
+        const rejected = await writeArchive(this.store, batch, false);
+        if (rejected.length > 0)
+          throw new Error(
+            `dreamdb rejected ${rejected.length} documents, first ${JSON.stringify(rejected[0])}`,
+          );
         this.#commit(batch.messages, last.seq);
         backlog = events.length === windowEvents;
         retryMs = firstRetryMs;
       } catch (error) {
-        report("error", "write_failed", {
+        reportWriteFailure({
           afterSeq: this.log.cursor("archive"),
           retryMs,
           message: error instanceof Error ? error.message : String(error),

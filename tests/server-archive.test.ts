@@ -94,6 +94,20 @@ test("dreamdb failures are retried without advancing the archive cursor or block
   );
 });
 
+test("a document dreamdb rejects fails the flush, so the cursor waits and the batch is retried", async () => {
+  bridge = await new TestBridge({ timings: { archiveWindowMs: 100 } }).start();
+  bridge.dreamdb.rejections.set("messages", 2);
+  const message = bridge.telegram.message(-100, "rejected twice");
+  bridge.telegram.push({ message });
+  await eventually(() => expect(bridge.dreamdb.rejections.get("messages")).toBe(0), 5_000);
+  expect(archiveCursor()).toBe(0);
+
+  await eventually(() => expect(archiveCursor()).toBe(1), 5_000);
+  expect(bridge.dreamdb.documents("messages").get(`-100:${message.message_id}`)).toMatchObject({
+    text: "rejected twice",
+  });
+});
+
 test("a callback on an inaccessible message does not erase the archived message", async () => {
   bridge = await new TestBridge().start();
   const original = bridge.telegram.message(-100, "with buttons");
