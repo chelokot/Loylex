@@ -7,16 +7,15 @@ import { BridgeClient } from "../src/agent/bridge.ts";
 import { type SessionSocket, startSessionSocket } from "../src/agent/session/socket.ts";
 import { StateDatabase } from "../src/agent/state/database.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
-
-type DreamdbRequest = { server: string; path: string; authorization: string | null; body: unknown };
+import { FakeDreamdb, fakeDreamdbReadKey } from "./support/fake-dreamdb.ts";
 
 let bridge: FakeBridge;
 let socket: SessionSocket;
 let directory: string;
 let recorded: Array<{ jobId: number; messageId: number; text: string }>;
 let silenced: number[];
-let dreamdbRequests: DreamdbRequest[];
-let dreamdbServers: Array<ReturnType<typeof Bun.serve>>;
+let dreamdbSync: FakeDreamdb;
+let dreamdbSearch: FakeDreamdb;
 
 const ffmpegEncodesH264 =
   Bun.which("ffmpeg") !== null &&
@@ -27,39 +26,17 @@ const ffmpegEncodesH264 =
     },
   ).exitCode === 0;
 
-function fakeDreamdb(server: string): ReturnType<typeof Bun.serve> {
-  return Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const path = new URL(request.url).pathname;
-      const body: unknown = await request.json();
-      dreamdbRequests.push({
-        server,
-        path,
-        authorization: request.headers.get("authorization"),
-        body,
-      });
-      if (path.endsWith("/aggregate")) {
-        return Response.json(
-          { error: { operation: "AGGREGATE", code: "UNKNOWN_FIELD" } },
-          { status: 400 },
-        );
-      }
-      return Response.json({ server, revision: 3, hits: [] });
-    },
-  });
-}
-
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "loylex-cli-"));
-  await writeFile(join(directory, "read.key"), "read-key\n");
-  dreamdbRequests = [];
-  dreamdbServers = [fakeDreamdb("sync"), fakeDreamdb("search")];
+  await writeFile(join(directory, "read.key"), `${fakeDreamdbReadKey}\n`);
+  dreamdbSync = new FakeDreamdb().withCollections();
+  dreamdbSearch = new FakeDreamdb().withCollections();
+  dreamdbSearch.documents("messages").set("-100:1", { id: "-100:1", chat_id: -100, text: "hi" });
 });
 
 afterAll(async () => {
-  for (const server of dreamdbServers) server.stop(true);
+  dreamdbSync.stop();
+  dreamdbSearch.stop();
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -72,7 +49,8 @@ beforeEach(() => {
   bridge = new FakeBridge();
   recorded = [];
   silenced = [];
-  dreamdbRequests.length = 0;
+  dreamdbSync.requests.length = 0;
+  dreamdbSearch.requests.length = 0;
   socket = startSessionSocket({
     path: join(directory, "router.sock"),
     stateDatabasePath: "",
@@ -97,8 +75,8 @@ async function loylex(
       LOYLEX_ROUTER_SOCKET: join(directory, "router.sock"),
       LOYLEX_SESSION_TOKEN: "session-7",
       LOYLEX_STATE_PATH: join(directory, "state.sqlite"),
-      DREAMDB_SYNC_URL: `http://127.0.0.1:${dreamdbServers[0]?.port}`,
-      DREAMDB_SEARCH_URL: `http://127.0.0.1:${dreamdbServers[1]?.port}`,
+      DREAMDB_SYNC_URL: dreamdbSync.url,
+      DREAMDB_SEARCH_URL: dreamdbSearch.url,
       DREAMDB_READ_KEY_FILE: join(directory, "read.key"),
     },
     stdout: "pipe",
@@ -302,33 +280,43 @@ test("silent, approve and metrics go through the socket", async () => {
 });
 
 test("query routes search to the search server and reads to the sync server", async () => {
-  const search = await succeeds("query", "messages", "search", '{"query":"hi","risk":null}');
+  const filter = { text: { field: "text", query: "hi" } };
+  const risk = { confidence: 0.99, aggregate_rel_error: 0.1 };
+  const search = await succeeds("query", "messages", "search", JSON.stringify({ filter, risk }));
   const query = await succeeds("query", "users", "query", '{"limit":2}');
-  const refused = await loylex("query", "chats", "aggregate", "{}");
-  expect(JSON.parse(search)).toEqual({ server: "search", revision: 3, hits: [] });
-  expect(JSON.parse(query)).toEqual({ server: "sync", revision: 3, hits: [] });
-  expect(refused.exitCode).toBe(1);
-  expect(JSON.parse(refused.stderr).error.code).toBe("UNKNOWN_FIELD");
-  expect(dreamdbRequests).toEqual([
-    {
-      server: "search",
-      path: "/api/collections/messages/search",
-      authorization: "Bearer read-key",
-      body: { query: "hi", risk: null },
-    },
-    {
-      server: "sync",
-      path: "/api/collections/users/query",
-      authorization: "Bearer read-key",
-      body: { limit: 2 },
-    },
-    {
-      server: "sync",
-      path: "/api/collections/chats/aggregate",
-      authorization: "Bearer read-key",
-      body: {},
-    },
+  expect(JSON.parse(search)).toEqual({
+    revision: 0,
+    total: 1,
+    offset: 0,
+    hits: [{ id: "-100:1" }],
+  });
+  expect(JSON.parse(query)).toEqual({ revision: 0, total: 0, hits: [] });
+  expect(dreamdbSearch.requests).toEqual([
+    { path: "/api/collections/messages/search", body: { filter, risk } },
   ]);
+  expect(dreamdbSync.requests).toEqual([
+    { path: "/api/collections/users/query", body: { limit: 2 } },
+  ]);
+});
+
+test("query passes dreamdb refusals of misshaped requests through", async () => {
+  const exists = '{"exists":{"field":"text"}}';
+  for (const [collection, endpoint, body, message] of [
+    ["messages", "search", '{"risk":{"confidence":0.99}}', "missing field filter"],
+    [
+      "messages",
+      "search",
+      `{"filter":${exists},"risk":{"confidence":1}}`,
+      "invalid risk confidence",
+    ],
+    ["users", "query", '{"limit":2,"risk":null}', "unknown field risk"],
+    ["chats", "aggregate", `{"filter":${exists}}`, "missing field aggs"],
+    ["chats", "documents", '{"ids":["1"],"risk":{}}', "unknown field risk"],
+  ] as const) {
+    const refused = await loylex("query", collection, endpoint, body);
+    expect(refused.exitCode).toBe(1);
+    expect(JSON.parse(refused.stderr).error.message).toBe(message);
+  }
 });
 
 test("query refuses every endpoint except search, query, aggregate and documents", async () => {
@@ -339,7 +327,7 @@ test("query refuses every endpoint except search, query, aggregate and documents
       "Usage: loylex query COLLECTION search|query|aggregate|documents",
     );
   }
-  expect(dreamdbRequests).toEqual([]);
+  expect([...dreamdbSync.requests, ...dreamdbSearch.requests]).toEqual([]);
 });
 
 test("trigger, bucks-mode and usage edit the agent state database", async () => {

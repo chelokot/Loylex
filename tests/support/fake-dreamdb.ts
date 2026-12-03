@@ -15,23 +15,88 @@ type UpsertResult = { id: unknown; outcome: string; reason?: string; error?: str
 
 type Filter =
   | { and: Filter[] }
+  | { or: Filter[] }
   | { not: Filter }
   | { exists: { field: string } }
   | { terms: { field: string; values: unknown[] } }
-  | { range: { field: string; min?: number; max?: number } };
+  | { range: { field: string; min?: number; max?: number } }
+  | { text: { field: string; query: string } };
 
-type Query = {
-  filter?: Filter;
-  sort?: [{ field: string; direction: "asc" | "desc" }];
-  columns?: string[];
-  limit: number;
+type SortKey = { field: string; direction: "asc" | "desc" };
+
+type Page = { filter?: Filter; sort?: SortKey[]; offset?: number; limit: number };
+
+type Query = Page & { columns?: string[] };
+
+type ReadEndpoint = "search" | "query" | "aggregate" | "documents";
+
+const readBodies: Record<
+  ReadEndpoint,
+  { required: string[]; optional: string[]; unimplemented: string[] }
+> = {
+  search: {
+    required: ["filter"],
+    optional: ["sort", "offset", "limit", "revision", "risk"],
+    unimplemented: [
+      "embedding",
+      "kind",
+      "vector",
+      "similarity",
+      "recall",
+      "aggs",
+      "columns",
+      "ranking",
+      "after",
+      "cursor",
+      "include_documents",
+      "lookups",
+    ],
+  },
+  query: {
+    required: ["limit"],
+    optional: ["revision", "filter", "sort", "offset", "columns"],
+    unimplemented: ["keep_alive_ms", "format"],
+  },
+  aggregate: { required: ["aggs"], optional: ["revision", "filter"], unimplemented: [] },
+  documents: { required: ["ids"], optional: ["revision"], unimplemented: [] },
 };
+
+const riskFields: Record<string, (value: unknown) => boolean> = {
+  confidence: (value) => typeof value === "number" && value > 0 && value < 1,
+  aggregate_rel_error: (value) => typeof value === "number" && value >= 0 && value <= 1,
+  retrieval_recall: (value) => typeof value === "number" && value > 0 && value <= 1,
+  budget_cpu_ms: (value) => value === null || (typeof value === "number" && value > 0),
+  include_sketch: (value) => typeof value === "boolean",
+};
+
+function isReadEndpoint(operation: string): operation is ReadEndpoint {
+  return operation in readBodies;
+}
+
+function isFilter(node: unknown): node is Filter {
+  if (typeof node !== "object" || node === null) return false;
+  const [atom, value, ...rest] = Object.entries(node).flat();
+  if (rest.length > 0) return false;
+  if (atom === "and" || atom === "or") return Array.isArray(value) && value.every(isFilter);
+  if (atom === "not") return isFilter(value);
+  if (typeof value !== "object" || value === null) return false;
+  const operand = value as Record<string, unknown>;
+  if (typeof operand.field !== "string") return false;
+  if (atom === "terms") return Array.isArray(operand.values);
+  if (atom === "text") return typeof operand.query === "string";
+  return atom === "exists" || atom === "range";
+}
 
 function matches(document: Document, filter: Filter): boolean {
   if ("and" in filter) return filter.and.every((node) => matches(document, node));
+  if ("or" in filter) return filter.or.some((node) => matches(document, node));
   if ("not" in filter) return !matches(document, filter.not);
   if ("exists" in filter) return document[filter.exists.field] !== undefined;
   if ("terms" in filter) return filter.terms.values.includes(document[filter.terms.field]);
+  if ("text" in filter)
+    return String(document[filter.text.field] ?? "")
+      .toLowerCase()
+      .includes(filter.text.query.toLowerCase());
   const { field, min = -Infinity, max = Infinity } = filter.range;
   const value = document[field];
   return typeof value === "number" && value >= min && value <= max;
@@ -39,6 +104,53 @@ function matches(document: Document, filter: Filter): boolean {
 
 function refusal(code: string, message: string, status = 400): Response {
   return Response.json({ error: { code, message } }, { status });
+}
+
+function readRefusal(
+  endpoint: ReadEndpoint,
+  body: Record<string, unknown>,
+  revision: number,
+): Response | null {
+  const { required, optional, unimplemented } = readBodies[endpoint];
+  const names = Object.keys(body);
+  const unknown = names.filter(
+    (name) => ![...required, ...optional, ...unimplemented].includes(name),
+  );
+  if (unknown.length > 0) return refusal("INVALID_BODY", `unknown field ${unknown.join()}`);
+  const missing = required.filter((name) => body[name] === undefined || body[name] === null);
+  if (missing.length > 0) return refusal("INVALID_BODY", `missing field ${missing.join()}`);
+  const unfaked = names.filter((name) => unimplemented.includes(name));
+  if (unfaked.length > 0) return refusal("NOT_IMPLEMENTED_BY_FAKE", unfaked.join(), 501);
+  if (body.filter !== undefined && !isFilter(body.filter))
+    return refusal("NOT_IMPLEMENTED_BY_FAKE", `filter ${JSON.stringify(body.filter)}`, 501);
+  if (body.revision !== undefined && body.revision !== revision)
+    return refusal("REVISION_NOT_HELD", String(body.revision), endpoint === "search" ? 410 : 503);
+  const { risk } = body;
+  if (risk === undefined || risk === null) return null;
+  if (typeof risk !== "object" || Array.isArray(risk))
+    return refusal("INVALID_BODY", "risk must be a contract object or null");
+  const invalid = Object.entries(risk).filter(
+    ([name, value]) => !(name in riskFields) || !riskFields[name]?.(value),
+  );
+  return invalid.length > 0
+    ? refusal("INVALID_REQUEST", `invalid risk ${invalid.map(([name]) => name).join()}`)
+    : null;
+}
+
+function matching(
+  documents: Map<string, Document>,
+  { filter, sort = [] }: Pick<Page, "filter" | "sort">,
+): Document[] {
+  const hits = [...documents.values()].filter(
+    (document) => filter === undefined || matches(document, filter),
+  );
+  for (const key of sort.filter(({ field }) => !field.startsWith("_")).reverse())
+    hits.sort(
+      (left, right) =>
+        ((left[key.field] as number) - (right[key.field] as number)) *
+        (key.direction === "asc" ? 1 : -1),
+    );
+  return hits;
 }
 
 const mappingDirectory = join(import.meta.dir, "../../deploy/dreamdb");
@@ -95,6 +207,7 @@ export class FakeDreamdb {
   readonly #mappings = new Map<string, Mapping>();
   readonly #server: ReturnType<typeof Bun.serve>;
   readonly upserts: Array<{ collection: string; ids: string[]; ifAbsent: boolean }> = [];
+  readonly requests: Array<{ path: string; body: unknown }> = [];
   readonly failuresAfterWrite = new Map<string, number>();
   failures = 0;
   latencyMs = 0;
@@ -151,8 +264,9 @@ export class FakeDreamdb {
   }
 
   async #handle(request: Request): Promise<Response> {
-    const match = new URL(request.url).pathname.match(
-      /^\/api\/collections\/(\w+)\/(sync\/upsert|aggregate|query|documents)$/,
+    const { pathname } = new URL(request.url);
+    const match = pathname.match(
+      /^\/api\/collections\/(\w+)\/(sync\/upsert|search|aggregate|query|documents)$/,
     );
     const [, collection, operation] = match ?? [];
     const key = operation === "sync/upsert" ? fakeDreamdbWriteKey : fakeDreamdbReadKey;
@@ -168,6 +282,12 @@ export class FakeDreamdb {
     if (collection === undefined || mapping === undefined || documents === undefined)
       return Response.json({ error: { code: "COLLECTION_NOT_FOUND" } }, { status: 404 });
     const body = (await request.json()) as Record<string, unknown>;
+    this.requests.push({ path: pathname, body });
+    if (operation !== undefined && isReadEndpoint(operation)) {
+      const refused = readRefusal(operation, body, this.upserts.length);
+      if (refused) return refused;
+    }
+    if (operation === "search") return this.#search(mapping, documents, body as Page);
     if (operation === "aggregate") return this.#aggregate(documents, body);
     if (operation === "query") return this.#query(mapping, documents, body);
     if (operation === "documents") return this.#documents(documents, body);
@@ -204,31 +324,33 @@ export class FakeDreamdb {
     return Response.json({ revision: this.upserts.length, results });
   }
 
+  #search(mapping: Mapping, documents: Map<string, Document>, body: Page): Response {
+    const { offset = 0, limit = 48 } = body;
+    if (!Number.isSafeInteger(limit) || limit > 100)
+      return refusal("INVALID_REQUEST", "a request holds at most 100 posts");
+    const hits = matching(documents, body);
+    return Response.json({
+      revision: this.upserts.length,
+      total: hits.length,
+      offset,
+      hits: hits.slice(offset, offset + limit).map((document) => ({ id: document[mapping.id] })),
+    });
+  }
+
   #query(mapping: Mapping, documents: Map<string, Document>, body: Record<string, unknown>) {
-    const unknown = Object.keys(body).filter(
-      (name) => !["filter", "sort", "columns", "limit"].includes(name),
-    );
-    if (unknown.length > 0 || !Number.isSafeInteger(body.limit))
-      return refusal("INVALID_BODY", unknown.join() || "limit is required");
-    const { filter, sort, columns = [], limit } = body as Query;
+    if (!Number.isSafeInteger(body.limit)) return refusal("INVALID_BODY", "limit is an integer");
+    const query = body as Query;
+    const { sort = [], columns = [], offset = 0, limit } = query;
+    if (sort.length > 1) return refusal("TOO_MANY_SORT_KEYS", "a query takes one sort key");
     const unmapped = columns.filter((column) =>
       [undefined, "array"].includes(mapping.fields[column]?.type),
     );
     if (unmapped.length > 0) return refusal("UNKNOWN_FIELD", unmapped.join());
-    const hits = [...documents.values()].filter(
-      (document) => filter === undefined || matches(document, filter),
-    );
-    const [key] = sort ?? [];
-    if (key !== undefined)
-      hits.sort(
-        (left, right) =>
-          ((left[key.field] as number) - (right[key.field] as number)) *
-          (key.direction === "asc" ? 1 : -1),
-      );
+    const hits = matching(documents, query);
     return Response.json({
       revision: this.upserts.length,
       total: hits.length,
-      hits: hits.slice(0, limit).map((document) => ({
+      hits: hits.slice(offset, offset + limit).map((document) => ({
         id: document[mapping.id],
         values: Object.fromEntries(
           columns
@@ -240,9 +362,8 @@ export class FakeDreamdb {
   }
 
   #documents(documents: Map<string, Document>, body: Record<string, unknown>): Response {
-    const { ids, ...rest } = body as { ids: string[] };
-    if (Object.keys(rest).length > 0 || !Array.isArray(ids))
-      return refusal("INVALID_BODY", "expected ids");
+    const { ids } = body as { ids: string[] };
+    if (!Array.isArray(ids)) return refusal("INVALID_BODY", "ids is a list");
     return Response.json({
       revision: this.upserts.length,
       documents: ids.flatMap((id) => documents.get(id) ?? []),
@@ -251,15 +372,12 @@ export class FakeDreamdb {
   }
 
   #aggregate(documents: Map<string, Document>, body: Record<string, unknown>): Response {
-    const { filter, aggs } = body as {
-      filter?: Filter;
+    const request = body as Pick<Page, "filter"> & {
       aggs: Record<string, { terms: { field: string } }>;
     };
-    const matched = [...documents.values()].filter(
-      (document) => filter === undefined || matches(document, filter),
-    );
+    const matched = matching(documents, request);
     const aggregations = Object.fromEntries(
-      Object.entries(aggs).map(([name, { terms }]) => {
+      Object.entries(request.aggs).map(([name, { terms }]) => {
         const counts = new Map<unknown, number>();
         for (const document of matched)
           counts.set(document[terms.field], (counts.get(document[terms.field]) ?? 0) + 1);
