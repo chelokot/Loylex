@@ -284,7 +284,7 @@ export async function executeJobWithFallback(
     }
 
     if (pendingFallback) {
-      options.onThreadId?.(job.resumeThreadId);
+      options.onThreadId?.(null);
       await options.onFallback?.({ ...pendingFallback, to: candidate });
       pendingFallback = null;
       if (await options.isCancelled()) {
@@ -339,7 +339,7 @@ export async function executeJobWithFallback(
         continue;
       }
       if (failures.length === 0) throw error;
-      options.onThreadId?.(job.resumeThreadId);
+      options.onThreadId?.(null);
       const message = error instanceof Error ? error.message : String(error);
       failures.push({ provider: candidate, message });
       throw new Error(formatFailures(failures));

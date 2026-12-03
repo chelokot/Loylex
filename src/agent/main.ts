@@ -3,10 +3,10 @@ import { runAntigravity } from "./antigravity.ts";
 import { startAgent } from "./app.ts";
 import { runClaudeCode } from "./claude-code.ts";
 import { runCodexAppServer } from "./codex-app-server.ts";
-import { loadAgentConfig } from "./config.ts";
+import { agentGeneration, loadAgentConfig } from "./config.ts";
 import { assertTrustedInstructions } from "./instruction-integrity.ts";
 
-const generation = Date.now();
+const generation = agentGeneration();
 const config = loadAgentConfig();
 const workerReadyPath = process.env.LOYLEX_WORKER_READY_PATH ?? "/tmp/loylex-worker-ready";
 const trustedInstructionsRoot = process.env.LOYLEX_TRUSTED_INSTRUCTIONS_PATH ?? "/opt/loylex/seed";

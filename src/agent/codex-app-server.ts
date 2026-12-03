@@ -319,7 +319,6 @@ async function runCodexAppServerAttempt(
     });
     threadId = (thread.thread as { id: string }).id;
     if (!threadId) throw new Error("Codex did not provide a thread ID");
-    await emit("status", "Начинаю работу");
     const input = (text: string) => [{ type: "text", text, text_elements: [] }];
     const started = await request("turn/start", {
       threadId,
@@ -327,6 +326,7 @@ async function runCodexAppServerAttempt(
       effort: config.reasoningEffort,
     });
     turnId = (started.turn as Turn).id;
+    await emit("status", "Начинаю работу");
     if (!completed)
       onReady({
         threadId,

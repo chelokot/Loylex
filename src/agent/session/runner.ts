@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { unavailableAssessment } from "../../shared/assessment.ts";
 import type { AgentEvent, AgentJob, TelegramMessage } from "../../shared/types.ts";
 import { type AgentTokenUsage, addAgentTokenUsage } from "../../shared/usage.ts";
@@ -25,7 +25,6 @@ import { SteerDelivery } from "./steer-delivery.ts";
 
 export const missingReplyNotice =
   "Не получилось ответить: сессия завершилась, не отправив сообщение. Повторите запрос или ответьте на это сообщение, чтобы продолжить.";
-const heartbeatIntervalMs = 20_000;
 
 export type JobRunnerOptions = {
   config: AgentConfig;
@@ -33,11 +32,11 @@ export type JobRunnerOptions = {
   bridge: BridgeClient;
   telegram: Telegram;
   runners: Record<AgentProvider, ProviderRunner>;
-  generation: number;
   isLeylobucksEnabled(userId: number | null): boolean;
 };
 
 export class JobRunner {
+  readonly #leaseOwner = randomInt(1, 2 ** 48);
   readonly #sessions = new Map<string, number>();
   readonly #active = new Set<Promise<void>>();
   readonly #cooldown = new ProviderLimitCooldown();
@@ -85,13 +84,13 @@ export class JobRunner {
   }
 
   async run(): Promise<void> {
-    const { config, state, generation, isLeylobucksEnabled } = this.options;
+    const { config, state, isLeylobucksEnabled } = this.options;
     while (this.#claiming) {
       if (this.#active.size >= config.maxConcurrentJobs) {
         await Promise.race(this.#active);
         continue;
       }
-      const job = state.claimNext(generation, config.contextMessages, isLeylobucksEnabled);
+      const job = state.claimNext(this.#leaseOwner, config.contextMessages, isLeylobucksEnabled);
       if (job) {
         const task: Promise<void> = this.#process(job).finally(() => this.#active.delete(task));
         this.#active.add(task);
@@ -106,13 +105,13 @@ export class JobRunner {
   }
 
   async #process(job: AgentJob): Promise<void> {
-    const { config, state, bridge, telegram, runners, generation } = this.options;
+    const { config, state, bridge, telegram, runners } = this.options;
     const token = randomUUID();
     this.#sessions.set(token, job.id);
     const cancellation = new AbortController();
     let staged: Awaited<ReturnType<typeof stageAttachments>> | null = null;
     let usage: AgentTokenUsage | null = null;
-    let threadId = job.resumeThreadId;
+    let threadId: string | null = null;
     let provider: AgentProvider | null = null;
     const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
       state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
@@ -181,7 +180,7 @@ export class JobRunner {
         usage = usage ? addAgentTokenUsage(usage, evaluation) : evaluation;
       });
       if (!state.jobReplied(job.id)) await this.#notify(job, missingReplyNotice);
-      state.complete(job.id, generation, threadId, usage);
+      state.complete(job.id, this.#leaseOwner, threadId, usage);
       await status.finish(footer);
     } catch (error) {
       if (cancellation.signal.aborted || state.isJobCancelled(job.id)) return;
@@ -189,7 +188,7 @@ export class JobRunner {
       console.error(JSON.stringify({ level: "error", jobId: job.id, message }));
       record("failure", message, null);
       await this.#notify(job, failureMessage(message));
-      state.fail(job.id, generation, message, usage, threadId);
+      state.fail(job.id, this.#leaseOwner, message, usage, threadId);
       await status.finish(null);
     } finally {
       this.#sessions.delete(token);
@@ -238,20 +237,26 @@ export class JobRunner {
   }
 
   async #monitor(jobId: number, status: LiveStatus, cancellation: AbortController): Promise<void> {
-    const { state, generation } = this.options;
-    let nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+    const { config, state } = this.options;
+    let nextHeartbeatAt = Date.now() + config.heartbeatIntervalMs;
+    let renewing = false;
     while (!cancellation.signal.aborted) {
       if (state.isJobCancelled(jobId)) {
         cancellation.abort();
         return;
       }
       if (Date.now() >= nextHeartbeatAt) {
-        if (!state.heartbeat(jobId, generation)) {
+        if (!state.heartbeat(jobId, this.#leaseOwner)) {
           cancellation.abort();
           return;
         }
-        await status.renew();
-        nextHeartbeatAt = Date.now() + heartbeatIntervalMs;
+        if (!renewing) {
+          renewing = true;
+          void status.renew().finally(() => {
+            renewing = false;
+          });
+        }
+        nextHeartbeatAt += config.heartbeatIntervalMs;
       }
       await Promise.race([
         Bun.sleep(500),

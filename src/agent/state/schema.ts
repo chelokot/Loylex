@@ -27,6 +27,13 @@ export abstract class StateSchema extends StateConnection {
       );
       INSERT OR IGNORE INTO router_state (id, handled_seq) VALUES (1, 0);
 
+      CREATE TABLE IF NOT EXISTS update_effects (
+        update_id INTEGER PRIMARY KEY,
+        result_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS update_effects_created_idx ON update_effects(created_at);
+
       CREATE TABLE IF NOT EXISTS trigger_names (name TEXT PRIMARY KEY);
 
       CREATE TABLE IF NOT EXISTS messages (

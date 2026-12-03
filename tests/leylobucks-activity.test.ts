@@ -64,7 +64,7 @@ describe("idle Loylebucks", () => {
     expect(first.mode.isEnabled(7)).toBe(false);
     const restarted = setup(first.path);
     expect(restarted.mode.isEnabled(7)).toBe(false);
-    expect(await restarted.commands.handle(message("/bucks"), 7)).toBe(true);
+    expect(await restarted.commands.handle(message("/bucks"), 7, 1)).toBe(true);
     expect(restarted.responses).toHaveLength(1);
     expect(restarted.mode.isEnabled(7)).toBe(true);
   });
@@ -72,8 +72,8 @@ describe("idle Loylebucks", () => {
   test("ordinary messages and commands addressed to another bot do not wake", async () => {
     const { activity, mode, commands } = setup();
     idle(activity);
-    expect(await commands.handle(message("Привет"), 7)).toBe(false);
-    expect(await commands.handle(message("/quiz@other_bot"), 7)).toBe(false);
+    expect(await commands.handle(message("Привет"), 7, 1)).toBe(false);
+    expect(await commands.handle(message("/quiz@other_bot"), 7, 2)).toBe(false);
     expect(mode.isEnabled(7)).toBe(false);
   });
 
@@ -81,15 +81,15 @@ describe("idle Loylebucks", () => {
     const { database, activity, mode, commands } = setup();
     database.testBumpLeylobucks(7, 1030);
     idle(activity);
-    await commands.handle(message("/quiz"), 7);
+    await commands.handle(message("/quiz"), 7, 1);
     expect(mode.isEnabled(7)).toBe(true);
     expect(database.leylobucksStatus(7).quiz?.questionIndex).toBe(0);
     idle(activity);
-    expect(commands.quizAnswer(7, "A")).not.toBeNull();
+    expect(commands.quizAnswer(7, "A", 2)).not.toBeNull();
     expect(mode.isEnabled(7)).toBe(true);
     expect(database.leylobucksStatus(7).quiz?.questionIndex).toBe(1);
     idle(activity);
-    await commands.handle(message("/bucks buy 100"), 7);
+    await commands.handle(message("/bucks buy 100"), 7, 3);
     expect(mode.isEnabled(7)).toBe(true);
     expect(database.leylobucksStatus(7).balance).toBe(930);
   });
@@ -100,13 +100,13 @@ describe("idle Loylebucks", () => {
     first.mode.isEnabled(7);
     first.mode.setEnabled(7, false);
     const { database, mode, commands, activity } = setup(first.path);
-    await commands.handle(message("/bucks"), 7);
-    await commands.handle(message("/quiz"), 7);
-    expect(commands.quizAnswer(7, "A")).toBeNull();
+    await commands.handle(message("/bucks"), 7, 1);
+    await commands.handle(message("/quiz"), 7, 2);
+    expect(commands.quizAnswer(7, "A", 3)).toBeNull();
     expect(mode.isEnabled(7)).toBe(false);
     expect(database.leylobucksStatus(7).quiz).toBeNull();
     idle(activity);
-    expect(await commands.handle(message("/bucks on"), 7)).toBe(true);
+    expect(await commands.handle(message("/bucks on"), 7, 4)).toBe(true);
     expect(mode.isEnabled(7)).toBe(true);
   });
 

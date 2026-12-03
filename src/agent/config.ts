@@ -28,6 +28,7 @@ export type AgentConfig = {
   contextMessages: number;
   pollIntervalMs: number;
   maxConcurrentJobs: number;
+  heartbeatIntervalMs: number;
 };
 
 function secret(): string {
@@ -45,6 +46,14 @@ function provider(): AgentProvider {
     throw new Error("LOYLEX_AGENT_PROVIDER must be claude, codex, or antigravity");
   }
   return value;
+}
+
+export function agentGeneration(): number {
+  const generation = Number(process.env.LOYLEX_AGENT_GENERATION);
+  if (!Number.isSafeInteger(generation) || generation <= 0) {
+    throw new Error("LOYLEX_AGENT_GENERATION must be the positive integer assigned by the deploy");
+  }
+  return generation;
 }
 
 export function routerSocketPath(): string {
@@ -85,5 +94,6 @@ export function loadAgentConfig(): AgentConfig {
     contextMessages: Number.parseInt(process.env.LOYLEX_CONTEXT_MESSAGES ?? "80", 10),
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
     maxConcurrentJobs: Number.parseInt(process.env.LOYLEX_MAX_CONCURRENT_JOBS ?? "50", 10),
+    heartbeatIntervalMs: 20_000,
   };
 }

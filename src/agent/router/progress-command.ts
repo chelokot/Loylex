@@ -10,6 +10,7 @@ export function isProgressCommand(message: TelegramMessage, botUsername?: string
 
 export async function handleProgressCommand(
   database: StateDatabase,
+  updateId: number,
   message: TelegramMessage,
   botUsername: string | undefined,
   userId: number | null,
@@ -17,7 +18,7 @@ export async function handleProgressCommand(
 ): Promise<boolean> {
   if (!isProgressCommand(message, botUsername)) return false;
   if (userId !== null) {
-    const enabled = database.toggleProgress(userId);
+    const enabled = database.applyOnce(updateId, () => database.toggleProgress(userId));
     await send(
       enabled
         ? "Ход работы включён для твоих запросов."

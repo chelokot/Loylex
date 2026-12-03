@@ -49,7 +49,10 @@ export abstract class StateJobProgress extends StateJobClaims {
       .transaction(() => {
         const jobs = ownReply
           ? this.ownSteerTargets(chatId, ownReply.topicId, replyId, userId)
-          : this.activeJobsForMessage(chatId, replyId);
+          : [
+              ...this.activeJobsForMessage(chatId, replyId, ["running"]),
+              ...this.activeJobsForMessage(chatId, replyId, ["pending"]),
+            ].slice(0, 1);
         for (const job of jobs) {
           this.connection
             .query(

@@ -1,7 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventStream } from "../src/agent/events.ts";
+import { StateDatabase } from "../src/agent/state/database.ts";
+import type { BridgeEvent } from "../src/shared/protocol.ts";
 import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
+import { claim, message, queued, request } from "./fixtures/state.ts";
 import { AgentHarness, until } from "./support/agent-harness.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
 
@@ -25,6 +31,77 @@ test("a reconnect resumes after the last ack without handling acknowledged event
   await Bun.sleep(200);
   expect(harness.runs).toHaveLength(2);
   expect(harness.bridge.hellos.every((hello) => hello.after === null)).toBe(true);
+});
+
+function stream(generation: number, handle: (event: BridgeEvent) => Promise<void>): EventStream {
+  return new EventStream({
+    bridgeUrl: harness.bridge.url,
+    token: harness.bridge.token,
+    generation,
+    handle,
+  });
+}
+
+test("after a handler fails, its connection handles nothing more and the events come back in order", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.bridge.message(group, alice, "one");
+  harness.bridge.message(group, alice, "two");
+  const handled: number[] = [];
+  const failure = Promise.withResolvers<void>();
+  let failing = true;
+  const router = stream(1, async (event) => {
+    handled.push(event.seq);
+    if (event.seq !== 1 || !failing) return;
+    failing = false;
+    await failure.promise;
+    throw new Error("state database is locked");
+  });
+  const running = router.run();
+  await until(() => handled.length === 1);
+  await Bun.sleep(50);
+  failure.resolve();
+  await until(() => harness.bridge.cursor === 2);
+  router.stop();
+  expect(await running).toBe("stopped");
+  expect(handled).toEqual([1, 1, 2]);
+});
+
+test("a superseded connection handles none of the events it had queued", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  for (const text of ["one", "two", "three"]) harness.bridge.message(group, alice, text);
+  const oldHandled: number[] = [];
+  const newHandled: number[] = [];
+  const firstEvent = Promise.withResolvers<void>();
+  const old = stream(1, async (event) => {
+    oldHandled.push(event.seq);
+    if (event.seq === 1) await firstEvent.promise;
+  });
+  const oldRunning = old.run();
+  await until(() => oldHandled.length === 1);
+  await Bun.sleep(50);
+  const newer = stream(2, async (event) => {
+    newHandled.push(event.seq);
+  });
+  const newRunning = newer.run();
+  await until(() => newHandled.length === 3);
+  firstEvent.resolve();
+  expect(await oldRunning).toBe("superseded");
+  expect(oldHandled).toEqual([1]);
+  newer.stop();
+  await newRunning;
+});
+
+test("a restarted slot keeps its generation and still recovers the jobs its crashed process left running", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.home = await mkdtemp(join(tmpdir(), "loylex-agent-"));
+  const crashed = new StateDatabase(join(harness.home, "loylex.sqlite"));
+  const jobId = queued(request(crashed, message(1, "loylex left running"), "left running"));
+  claim(crashed, 5_000);
+  crashed.connection.query("UPDATE jobs SET lease_expires_at = 0 WHERE id = ?").run(jobId);
+  crashed.close();
+  await harness.start({}, 5_000);
+  await until(() => harness.runs.length === 1);
+  expect(harness.runs[0]?.prompt).toContain("left running");
 });
 
 test("a superseded router finishes its job, then idles until it is stopped", async () => {

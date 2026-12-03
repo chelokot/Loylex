@@ -4,6 +4,14 @@ import { displayNameForUser, media } from "./records.ts";
 import { StateSchema } from "./schema.ts";
 import { messageRetentionMs } from "./types.ts";
 
+type StoredResult =
+  | boolean
+  | number
+  | string
+  | null
+  | readonly StoredResult[]
+  | { readonly [key: string]: StoredResult };
+
 export abstract class StateMessages extends StateSchema {
   handledSeq(): number {
     const state = this.connection
@@ -21,6 +29,24 @@ export abstract class StateMessages extends StateSchema {
           .query("UPDATE router_state SET handled_seq = max(handled_seq, ?) WHERE id = 1")
           .run(seq);
         return decision;
+      })
+      .immediate();
+  }
+
+  applyOnce<T extends StoredResult>(updateId: number, apply: () => T): T {
+    return this.connection
+      .transaction((): T => {
+        const applied = this.connection
+          .query<{ result_json: string }, [number]>(
+            "SELECT result_json FROM update_effects WHERE update_id = ?",
+          )
+          .get(updateId);
+        if (applied) return JSON.parse(applied.result_json) as T;
+        const result = apply();
+        this.connection
+          .query("INSERT INTO update_effects (update_id, result_json, created_at) VALUES (?, ?, ?)")
+          .run(updateId, JSON.stringify(result), Date.now());
+        return result;
       })
       .immediate();
   }
@@ -56,10 +82,13 @@ export abstract class StateMessages extends StateSchema {
       );
   }
 
-  pruneMessages(now: number): void {
+  prune(now: number): void {
     this.connection
       .query("DELETE FROM messages WHERE date < ?")
       .run(Math.floor((now - messageRetentionMs) / 1000));
+    this.connection
+      .query("DELETE FROM update_effects WHERE created_at < ?")
+      .run(now - messageRetentionMs);
   }
 
   triggerNames(): string[] {

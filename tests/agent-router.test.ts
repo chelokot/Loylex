@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import type { LegacyExport } from "../src/shared/protocol.ts";
 import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
@@ -36,6 +37,35 @@ test("prompts are append-only: each turn carries only context the thread has not
     expect(second).not.toContain(seen);
   }
   expect(harness.runs[1]?.resumeThreadId).toBe("thread-1");
+});
+
+test("a resumed turn that fails before the provider sees it leaves its context to the next turn", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.script = (_run, session) =>
+    session.cli("send", String(group.id), `reply ${harness.runs.length}`);
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex summarize");
+  await until(() => harness.bridge.sent.length === 1);
+  const answer = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(group, bob, "background the thread missed");
+  harness.bridge.failStatusCreates = 1;
+  harness.bridge.message(group, alice, "follow-up that failed", { reply_to_message: answer });
+  await until(() => harness.bridge.sent.length === 2);
+  await Bun.sleep(100);
+  harness.bridge.message(group, alice, "follow-up that runs", { reply_to_message: answer });
+  await until(() => harness.bridge.sent.length === 3);
+  harness.bridge.message(group, alice, "last follow-up", {
+    reply_to_message: harness.bridge.sent[1] as TelegramMessage,
+  });
+  await until(() => harness.runs.length === 3);
+
+  const [, second, third] = harness.runs;
+  expect(second?.resumeThreadId).toBe("thread-1");
+  expect(second?.prompt).toContain("background the thread missed");
+  expect(second?.prompt).toContain("follow-up that failed");
+  expect(third?.resumeThreadId).toBe("thread-1");
+  expect(third?.prompt).not.toContain("background the thread missed");
+  expect(third?.prompt).not.toContain("follow-up that failed");
 });
 
 test("a reply routed before the session's send returns still continues the thread with only the delta", async () => {
@@ -110,6 +140,40 @@ test("a Telegram error while answering a command does not stall the event stream
   harness.bridge.message(group, alice, "loylex still there?");
   await until(() => harness.runs.length === 1);
   expect(harness.bridge.hellos).toHaveLength(1);
+});
+
+test("a state error while routing a request fails the event, and the request runs once it comes back", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  await harness.start();
+  const state = new Database(harness.config.stateDatabasePath);
+  state.exec(
+    "CREATE TRIGGER fail_enqueue BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'database is locked'); END",
+  );
+  harness.bridge.message(group, alice, "loylex are you there?");
+  await until(() => harness.bridge.hellos.length === 2);
+  state.exec("DROP TRIGGER fail_enqueue");
+  state.close();
+  await until(() => harness.runs.length === 1);
+});
+
+test("a purchase is charged once when its decision is replayed after the event failed to commit", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  await harness.start();
+  const chat: TelegramChat = { id: alice.id, type: "private" };
+  harness.bridge.message(chat, alice, "/test_bump 1000");
+  await until(() => harness.bridge.cursor === 2);
+  const state = new Database(harness.config.stateDatabasePath);
+  state.exec(
+    "CREATE TRIGGER fail_commit BEFORE UPDATE ON router_state BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
+  );
+  harness.bridge.message(chat, alice, "/bucks buy 100");
+  await until(() => harness.bridge.hellos.length === 3);
+  state.exec("DROP TRIGGER fail_commit");
+  await until(() => harness.bridge.cursor === harness.bridge.events.length);
+  expect(
+    state.query("SELECT balance FROM leylobucks_accounts WHERE user_id = ?").get(alice.id),
+  ).toEqual({ balance: 900 });
+  state.close();
 });
 
 test("v1 state is imported once on first start", async () => {

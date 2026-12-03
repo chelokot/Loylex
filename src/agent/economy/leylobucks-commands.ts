@@ -25,14 +25,20 @@ export class LeylobucksCommands {
     private readonly send: (message: TelegramMessage, markdown: string) => Promise<void>,
   ) {}
 
-  quizAnswer(userId: number, answer: string): string | null {
+  quizAnswer(userId: number, answer: string, updateId: number): string | null {
     this.mode.interact(userId);
     return this.mode.isEnabled(userId)
-      ? leylobucksQuizMessage(this.database.quizLeylobucks(userId, answer))
+      ? leylobucksQuizMessage(
+          this.database.applyOnce(updateId, () => this.database.quizLeylobucks(userId, answer)),
+        )
       : null;
   }
 
-  async handle(message: TelegramMessage, currentUserId: number | null): Promise<boolean> {
+  async handle(
+    message: TelegramMessage,
+    currentUserId: number | null,
+    updateId: number,
+  ): Promise<boolean> {
     const leylobucksCommand = parseLeylobucksCommand(message, this.botUsername);
     const quizCommand = parseQuizCommand(message, this.botUsername);
     if (currentUserId !== null && (leylobucksCommand || quizCommand)) {
@@ -41,12 +47,15 @@ export class LeylobucksCommands {
     const testBumpCommand = parseTestBumpCommand(message, this.botUsername);
     if (testBumpCommand && currentUserId !== null) {
       this.mode.interact(currentUserId);
+      const { amount } = testBumpCommand;
       await this.send(
         message,
-        testBumpCommand.amount === null
+        amount === null
           ? leylobucksTestBumpInvalidMessage()
           : leylobucksTestBumpMessage(
-              this.database.testBumpLeylobucks(currentUserId, testBumpCommand.amount),
+              this.database.applyOnce(updateId, () =>
+                this.database.testBumpLeylobucks(currentUserId, amount),
+              ),
             ),
       );
       return true;
@@ -64,7 +73,9 @@ export class LeylobucksCommands {
             ? leylobucksStatusMessage(this.database.leylobucksStatus(currentUserId))
             : leylobucksCommand.kind === "buy"
               ? leylobucksPurchaseMessage(
-                  this.database.purchaseLeylobucks(currentUserId, leylobucksCommand.cost),
+                  this.database.applyOnce(updateId, () =>
+                    this.database.purchaseLeylobucks(currentUserId, leylobucksCommand.cost),
+                  ),
                 )
               : leylobucksInvalidCommandMessage();
         await this.send(message, markdown);
@@ -77,7 +88,11 @@ export class LeylobucksCommands {
     if (economyEnabled && quizCommand && currentUserId !== null) {
       await this.send(
         message,
-        leylobucksQuizMessage(this.database.quizLeylobucks(currentUserId, quizCommand.answer)),
+        leylobucksQuizMessage(
+          this.database.applyOnce(updateId, () =>
+            this.database.quizLeylobucks(currentUserId, quizCommand.answer),
+          ),
+        ),
       );
       return true;
     }

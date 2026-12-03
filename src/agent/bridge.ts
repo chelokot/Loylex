@@ -47,8 +47,8 @@ export class BridgeClient {
     });
   }
 
-  private async json<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const response = await this.fetch(path, init);
+  private async json<T>(path: string, init: RequestInit = {}, timeoutMs = 65_000): Promise<T> {
+    const response = await this.fetch(path, init, timeoutMs);
     if (!response.ok) throw new Error(`Bridge ${response.status}: ${await response.text()}`);
     return (await response.json()) as T;
   }
@@ -73,11 +73,12 @@ export class BridgeClient {
     });
   }
 
-  async updateStatus(statusId: string, update: StatusUpdate): Promise<void> {
-    await this.json(`/v1/status/${encodeURIComponent(statusId)}`, {
-      method: "PATCH",
-      body: JSON.stringify(update),
-    });
+  async updateStatus(statusId: string, update: StatusUpdate, timeoutMs: number): Promise<void> {
+    await this.json(
+      `/v1/status/${encodeURIComponent(statusId)}`,
+      { method: "PATCH", body: JSON.stringify(update) },
+      timeoutMs,
+    );
   }
 
   async finishStatus(statusId: string, finish: StatusFinish): Promise<void> {

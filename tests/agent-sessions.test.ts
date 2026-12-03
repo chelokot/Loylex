@@ -1,6 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
-import type { TelegramChat, TelegramUser } from "../src/shared/types.ts";
+import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, finalAssistantText, until } from "./support/agent-harness.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
 
@@ -75,6 +76,30 @@ test("the live status is created with a lease, streamed and removed at the end",
   expect(status?.finished?.keep).toBe(true);
 });
 
+test("a hanging status renew neither holds back the job lease heartbeat nor piles up", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const renewHangs = Promise.withResolvers<void>();
+  harness.bridge.statusRenewGate = renewHangs.promise;
+  let finish: () => void = () => {};
+  harness.script = (_run, session) =>
+    new Promise((resolve) => {
+      finish = () => resolve(session.cli("silent"));
+    });
+  await harness.start({ heartbeatIntervalMs: 100 });
+  harness.bridge.message(group, alice, "loylex long work");
+  await until(() => harness.bridge.statusRenewals === 1);
+  const state = new Database(harness.config.stateDatabasePath, { readonly: true });
+  const lease = () => state.query("SELECT lease_expires_at FROM jobs").all();
+  const leaseWhileRenewHangs = lease();
+  await Bun.sleep(1_200);
+  expect(lease()).not.toEqual(leaseWhileRenewHangs);
+  expect(harness.bridge.statusRenewals).toBe(1);
+  state.close();
+  renewHangs.resolve();
+  finish();
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+});
+
 for (const [name, interrupt] of [
   ["an expired status", (statusId: string) => harness.bridge.expireStatus(statusId)],
   [
@@ -106,6 +131,41 @@ for (const [name, interrupt] of [
     ).toBe(true);
   });
 }
+
+test("a /steer in reply to the bot reaches only the running turn, not a follow-up queued behind it", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const steered: string[][] = [];
+  const finishes: Array<() => void> = [];
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      const received: string[] = [];
+      steered.push(received);
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          received.push(text);
+        },
+      });
+      finishes.push(() => resolve(session.cli("silent")));
+      if (steered.length === 1) void session.cli("send", String(group.id), "working on it");
+    });
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.bridge.sent.length === 1);
+  const working = harness.bridge.sent[0] as TelegramMessage;
+  harness.bridge.message(group, alice, "and look at this", {
+    reply_to_message: working,
+    photo: [{ file_id: "photo-1", file_unique_id: "photo-1", width: 1, height: 1 }],
+  });
+  harness.bridge.message(group, alice, "/steer use tabs", { reply_to_message: working });
+  await until(() => steered[0]?.length === 1);
+  finishes[0]?.();
+  await until(() => harness.runs.length === 2);
+  await Bun.sleep(700);
+  expect(steered[1]).toEqual([]);
+  finishes[1]?.();
+  await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
+});
 
 test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
   harness = new AgentHarness(new FakeBridge());
