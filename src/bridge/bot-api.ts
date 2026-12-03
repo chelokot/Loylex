@@ -1,4 +1,11 @@
-import type { JsonObject, TelegramMessage, TelegramUpdate, TelegramUser } from "../shared/types.ts";
+import type {
+  JsonObject,
+  JsonValue,
+  TelegramChat,
+  TelegramMessage,
+  TelegramUpdate,
+  TelegramUser,
+} from "../shared/types.ts";
 import type { Metrics } from "./metrics.ts";
 
 type BotApiBody = {
@@ -52,6 +59,7 @@ function placement(chatId: number, { replyTo, threadId }: MessagePlacement): Jso
 export class BotApi {
   readonly #baseUrl: string;
   readonly #fileBaseUrl: string;
+  #bot: Promise<TelegramUser> | null = null;
 
   constructor(
     token: string,
@@ -107,7 +115,18 @@ export class BotApi {
   }
 
   getMe(): Promise<TelegramUser> {
-    return this.call("getMe", {});
+    this.#bot ??= this.call<TelegramUser>("getMe", {}).catch((error: unknown) => {
+      this.#bot = null;
+      throw error;
+    });
+    return this.#bot;
+  }
+
+  async getChat(chatId: JsonValue): Promise<TelegramChat> {
+    const { id, type, title, username } = await this.call<TelegramChat>("getChat", {
+      chat_id: chatId,
+    });
+    return { id, type, ...(title && { title }), ...(username && { username }) };
   }
 
   async getUpdates(

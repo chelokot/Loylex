@@ -3,7 +3,7 @@ import { BotApi } from "../src/bridge/bot-api.ts";
 import { Metrics } from "../src/bridge/metrics.ts";
 import { type BridgeEvent, originHeader } from "../src/shared/protocol.ts";
 import { eventually, type RouterClient, TestBridge } from "./support/bridge.ts";
-import { fakeBotToken } from "./support/fake-telegram.ts";
+import { fakeBot, fakeBotToken } from "./support/fake-telegram.ts";
 
 let bridge: TestBridge;
 let router: RouterClient;
@@ -118,6 +118,109 @@ test("deletions through the passthrough are logged with the numeric chat id", as
       { notice: "deleted", chatId: -100, messageIds: [5] },
       { notice: "deleted", chatId: -100, messageIds: [6, 7] },
     ]),
+  );
+});
+
+test("copies and forwards are logged as the messages Telegram created, sourced from the log", async () => {
+  const ok = (result: unknown) => () => ({ status: 200, body: { ok: true, result } });
+  bridge.telegram.respond(
+    "getChat",
+    ok({ id: -200, type: "supergroup", title: "Target", description: "not a Chat field" }),
+  );
+  bridge.telegram.respond("copyMessage", ok({ message_id: 2001 }));
+  bridge.telegram.respond("forwardMessages", ok([{ message_id: 2002 }, { message_id: 2003 }]));
+  bridge.telegram.respond("copyMessages", ok([{ message_id: 2004 }]));
+  const sizes = [{ file_id: "photo-file", file_unique_id: "photo-unique", width: 1, height: 1 }];
+  const { text: _, ...photo } = bridge.telegram.message(-100, "", {
+    photo: sizes,
+    caption: "old caption",
+    caption_entities: [{ type: "bold", offset: 0, length: 3 }],
+  });
+  const text = bridge.telegram.message(-100, "hello");
+  bridge.telegram.push({ message: photo });
+  bridge.telegram.push({ message: text });
+  bridge.telegram.push({
+    edited_message: { ...text, text: "hello, edited", edit_date: text.date },
+  });
+  await router.waitFor(
+    (event) => event.kind === "update" && event.payload.edited_message !== undefined,
+  );
+  const target = { id: -200, type: "supergroup" as const, title: "Target" };
+  const keyboard = { inline_keyboard: [[{ text: "open", url: "https://example.com" }]] };
+
+  await post(
+    "copyMessage",
+    {
+      chat_id: -200,
+      from_chat_id: -100,
+      message_id: photo.message_id,
+      caption: "new caption",
+      reply_markup: keyboard,
+    },
+    { [originHeader]: "job:9" },
+  );
+  await post("forwardMessages", {
+    chat_id: -200,
+    message_thread_id: 9,
+    from_chat_id: -100,
+    message_ids: [text.message_id, 999],
+  });
+  await post("copyMessages", {
+    chat_id: -200,
+    from_chat_id: -100,
+    message_ids: [photo.message_id, text.message_id],
+  });
+
+  await eventually(() => expect(router.events.filter(sent)).toHaveLength(4));
+  const [copy, forward, unknown, unpaired] = router.events.flatMap((event) =>
+    event.kind === "sent" ? [event] : [],
+  );
+  expect(copy).toMatchObject({ origin: "job:9" });
+  expect(copy?.payload).toEqual({
+    message_id: 2001,
+    date: expect.any(Number),
+    chat: target,
+    from: fakeBot,
+    photo: sizes,
+    caption: "new caption",
+    reply_markup: keyboard,
+    copy_of: { chat_id: -100, message_ids: [photo.message_id] },
+  });
+  expect(forward?.payload).toEqual({
+    message_id: 2002,
+    message_thread_id: 9,
+    date: expect.any(Number),
+    chat: target,
+    from: fakeBot,
+    text: "hello, edited",
+    forward_origin: {
+      type: "user",
+      date: text.date,
+      sender_user: { id: 7, is_bot: false, first_name: "User" },
+    },
+    copy_of: { chat_id: -100, message_ids: [text.message_id] },
+  });
+  expect(unknown?.payload).toEqual({
+    message_id: 2003,
+    message_thread_id: 9,
+    date: expect.any(Number),
+    chat: target,
+    from: fakeBot,
+    copy_of: { chat_id: -100, message_ids: [999] },
+  });
+  expect(unpaired?.payload).toEqual({
+    message_id: 2004,
+    date: expect.any(Number),
+    chat: target,
+    from: fakeBot,
+    copy_of: { chat_id: -100, message_ids: [photo.message_id, text.message_id] },
+  });
+  await eventually(() =>
+    expect(bridge.dreamdb.documents("messages").get("-200:2002")).toMatchObject({
+      source: "sent",
+      text: "hello, edited",
+      from_user_id: fakeBot.id,
+    }),
   );
 });
 

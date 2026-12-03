@@ -1,3 +1,4 @@
+import { copiedMessage, type Delivery, forwardedMessage } from "../shared/message-copies.ts";
 import { bridgeOnlyTelegramMethods, originHeader } from "../shared/protocol.ts";
 import {
   isJsonObject,
@@ -6,7 +7,7 @@ import {
   telegramApiMaxFileCount,
   telegramApiMaxTotalFileBytes,
 } from "../shared/telegram-api.ts";
-import type { JsonObject, JsonValue, TelegramChat, TelegramMessage } from "../shared/types.ts";
+import type { JsonObject, JsonValue, TelegramMessage } from "../shared/types.ts";
 import type { BotApi } from "./bot-api.ts";
 import type { EventBody, EventLog } from "./event-log.ts";
 
@@ -84,7 +85,7 @@ function messageIds(value: JsonValue | undefined): number[] {
 
 async function chatId(value: JsonValue | undefined, telegram: BotApi): Promise<number> {
   if (typeof value !== "string") return Number(value);
-  return (await telegram.call<TelegramChat>("getChat", { chat_id: value })).id;
+  return (await telegram.getChat(value)).id;
 }
 
 async function deletion(
@@ -101,17 +102,64 @@ async function deletion(
   ];
 }
 
+async function copies(
+  params: JsonObject,
+  sourceMessageIds: JsonValue | undefined,
+  rebuilt: (delivery: Delivery, source: TelegramMessage | null) => TelegramMessage,
+  origin: string | null,
+  telegram: BotApi,
+  log: EventLog,
+): Promise<Recorder> {
+  const [bot, chat, fromChatId] = await Promise.all([
+    telegram.getMe(),
+    telegram.getChat(params.chat_id ?? null),
+    chatId(params.from_chat_id, telegram),
+  ]);
+  const sourceIds = messageIds(sourceMessageIds);
+  const sources = sourceIds.map((id) => ({ id, message: log.message(fromChatId, id) }));
+  const messageThreadId =
+    params.message_thread_id === undefined ? null : Number(params.message_thread_id);
+  return (result) => {
+    const sent = [result].flat() as Array<{ message_id: number }>;
+    const paired = sent.length === sources.length;
+    return sent.map(({ message_id }, index) => {
+      const source = paired ? sources[index] : undefined;
+      const copyOf = {
+        chat_id: fromChatId,
+        message_ids: source === undefined ? sourceIds : [source.id],
+      };
+      return {
+        kind: "sent",
+        payload: rebuilt(
+          { messageId: message_id, chat, messageThreadId, bot, copyOf },
+          source === undefined ? null : source.message,
+        ),
+        origin,
+      };
+    });
+  };
+}
+
 function recorder(
   method: string,
   params: JsonObject,
   origin: string | null,
   telegram: BotApi,
+  log: EventLog,
 ): Promise<Recorder> | Recorder {
+  const copy = (delivery: Delivery, source: TelegramMessage | null) =>
+    copiedMessage(delivery, source, params);
   switch (method.toLowerCase()) {
     case "deletemessage":
       return deletion(params, params.message_id, telegram);
     case "deletemessages":
       return deletion(params, params.message_ids, telegram);
+    case "copymessage":
+      return copies(params, params.message_id, copy, origin, telegram, log);
+    case "copymessages":
+      return copies(params, params.message_ids, copy, origin, telegram, log);
+    case "forwardmessages":
+      return copies(params, params.message_ids, forwardedMessage, origin, telegram, log);
     default:
       return (result) =>
         sentMessages(result).map((message) => ({ kind: "sent", payload: message, origin }));
@@ -130,7 +178,13 @@ export async function telegramPassthrough(
     ? await multipartCall(request)
     : await jsonCall(request);
   if (typeof call === "string") return refusal(400, call);
-  const record = await recorder(method, call.params, request.headers.get(originHeader), telegram);
+  const record = await recorder(
+    method,
+    call.params,
+    request.headers.get(originHeader),
+    telegram,
+    log,
+  );
   const reply = await telegram.forward(method, call.body);
   if (reply.body.ok) log.append(record(reply.body.result));
   return new Response(reply.text, {
