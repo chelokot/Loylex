@@ -13,7 +13,11 @@ text never reaches Telegram: every reply is a message you send, or `loylex silen
 - `loylex send CHAT_ID 'RICH MARKDOWN' [--reply-to MESSAGE_ID] [--thread THREAD_ID]` sends Rich
   Markdown. In groups reply to `telegram_message_id` and keep `telegram_message_thread_id`; in
   private chats send without a reply marker.
-- `loylex upload CHAT_ID FILE [CAPTION]` sends a document; a `.gif` goes as an animation.
+- `loylex upload CHAT_ID FILE [CAPTION]` picks the type from the file: a JPEG or PNG up to 10 MB
+  goes as a photo (`sendPhoto`), a `.gif` as an animation, a video as a video (`sendVideo`), and
+  anything else as a document. To send an image as an uncompressed file, or one that `sendPhoto`
+  refuses (width plus height above 10000, or a side ratio above 20), use
+  `loylex telegram sendDocument '{"chat_id": ...}' --file document PATH`.
 - `loylex upload-animation CHAT_ID FILE [CAPTION]` sends a GIF or silent MP4 animation (50 MB Bot
   API limit). GIFs are normalized to silent H.264/MPEG-4 first so Telegram builds a preview.
 - `loylex upload-voice CHAT_ID FILE [CAPTION]` sends an OGG/Opus voice message.
@@ -98,12 +102,6 @@ An old `telegram_export` placeholder such as `File not included` cannot verify t
 Keep it explicitly labeled as an unconfirmed candidate and request a fresh forward or upload
 if exact identification is required; never present it as the found image.
 
-## Images must arrive as photos
-
-`loylex upload` sends a static image as a document (a bare `file.png` attachment, no preview),
-which users repeatedly report as "не вижу". Send one picture with `sendPhoto` as above and several
-with `loylex upload-album`. Use `upload` only for files meant to be downloaded.
-
 ## Reliable animation delivery
 
 Treat transport success and a usable Telegram preview as separate outcomes. If a user reports a
@@ -126,7 +124,7 @@ To send photos from the web:
    with `file`. Accept JPEG and PNG only.
 2. Look at each file before sending. Drop logos and placeholders, and say when a photo is only a
    view, a staged render, or a broker's watermarked image.
-3. Send the files (`sendPhoto` for one, `upload-album` for 2–10). Wait for exit code 0 before you
+3. Send the files (`upload` for one, `upload-album` for 2–10). Wait for exit code 0 before you
    mention the photos.
 4. Keep the text message text-only and point to the photos ("фото выше"). Do not copy a raw tool
    error into it; fix the cause or leave it out.

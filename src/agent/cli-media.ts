@@ -15,10 +15,11 @@ import { retryTransient } from "./retry.ts";
 
 const captionLimit = 1_024;
 const deliveryUsage = "[--reply-to MESSAGE_ID] [--thread THREAD_ID]";
+const photoBytesLimit = 10_000_000;
+const photoExtensions = new Set(["jpeg", "jpg", "png"]);
 const videoExtensions = new Set([
   "3gp",
   "avi",
-  "gif",
   "m4v",
   "mkv",
   "mov",
@@ -30,20 +31,34 @@ const videoExtensions = new Set([
 ]);
 
 type SingleUpload = { method: string; field: string };
+type MediaKind = "photo" | "animation" | "video" | "document";
 
-const document: SingleUpload = { method: "sendDocument", field: "document" };
-const animation: SingleUpload = { method: "sendAnimation", field: "animation" };
+const uploads: Record<MediaKind, SingleUpload> = {
+  photo: { method: "sendPhoto", field: "photo" },
+  animation: { method: "sendAnimation", field: "animation" },
+  video: { method: "sendVideo", field: "video" },
+  document: { method: "sendDocument", field: "document" },
+};
 const voice: SingleUpload = { method: "sendVoice", field: "voice" };
 
+function mediaKind(path: string): MediaKind {
+  const extension = extname(path).slice(1).toLowerCase();
+  const file = Bun.file(path);
+  if (extension === "gif") return "animation";
+  if (photoExtensions.has(extension)) return file.size <= photoBytesLimit ? "photo" : "document";
+  if (videoExtensions.has(extension) || file.type.toLowerCase().startsWith("video/"))
+    return "video";
+  return "document";
+}
+
 const singleUploads = new Map<string, (path: string) => SingleUpload>([
-  ["upload", (path) => (extname(path).toLowerCase() === ".gif" ? animation : document)],
-  ["upload-animation", () => animation],
+  ["upload", (path) => uploads[mediaKind(path)]],
+  ["upload-animation", () => uploads.animation],
   ["upload-voice", () => voice],
 ]);
 
 function mediaGroupType(path: string): "photo" | "video" {
-  if (Bun.file(path).type.toLowerCase().startsWith("video/")) return "video";
-  return videoExtensions.has(extname(path).slice(1).toLowerCase()) ? "video" : "photo";
+  return ["animation", "video"].includes(mediaKind(path)) ? "video" : "photo";
 }
 
 function captionParams(caption: string | undefined): JsonObject {

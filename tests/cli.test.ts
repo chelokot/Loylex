@@ -188,9 +188,20 @@ test("uploads use the v1 Bot API methods and fields", async () => {
   const voice = await file("voice.ogg", "ogg");
   const first = await file("first.jpg", "jpg");
   const second = await file("second.mp4", "mp4");
+  const third = await file("third.gif", "gif");
   await succeeds("upload", "-100", report, "the", "report", "--reply-to", "9");
   await succeeds("upload-voice", "-100", voice, "--thread", "3");
-  await succeeds("upload-album", "-100", first, second, "--caption", "album", "--reply-to", "9");
+  await succeeds(
+    "upload-album",
+    "-100",
+    first,
+    second,
+    third,
+    "--caption",
+    "album",
+    "--reply-to",
+    "9",
+  );
   expect(bridge.calls).toEqual([
     {
       method: "sendDocument",
@@ -209,10 +220,11 @@ test("uploads use the v1 Bot API methods and fields", async () => {
         media: [
           { type: "photo", media: "attach://file0", caption: "album" },
           { type: "video", media: "attach://file1" },
+          { type: "video", media: "attach://file2" },
         ],
         reply_parameters: { message_id: 9, allow_sending_without_reply: true },
       },
-      files: ["file0", "file1"],
+      files: ["file0", "file1", "file2"],
     },
   ]);
   expect(bridge.uploads.map((upload) => upload.name)).toEqual([
@@ -220,6 +232,27 @@ test("uploads use the v1 Bot API methods and fields", async () => {
     "voice.ogg",
     "first.jpg",
     "second.mp4",
+    "third.gif",
+  ]);
+});
+
+test("upload picks the Bot API method from the file type", async () => {
+  const files = [
+    await file("photo.JPG", "jpg"),
+    await file("drawing.png", "png"),
+    await file("poster.png", "p".repeat(10_000_001)),
+    await file("clip.mov", "mov"),
+    await file("vector.svg", "<svg/>"),
+    await file("archive.zip", "zip"),
+  ];
+  for (const path of files) await succeeds("upload", "-100", path);
+  expect(bridge.calls.map((call) => [call.method, call.files])).toEqual([
+    ["sendPhoto", ["photo"]],
+    ["sendPhoto", ["photo"]],
+    ["sendDocument", ["document"]],
+    ["sendVideo", ["video"]],
+    ["sendDocument", ["document"]],
+    ["sendDocument", ["document"]],
   ]);
 });
 

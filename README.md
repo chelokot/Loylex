@@ -95,7 +95,7 @@ and forwards it to the bridge.
 | --- | --- |
 | `telegram METHOD [PARAMS_JSON] [--file FIELD PATH]...` | Any Bot API method except the five the bridge keeps |
 | `send CHAT_ID MARKDOWN [--reply-to ID] [--thread ID]` | A Rich Markdown message |
-| `upload`, `upload-animation`, `upload-voice CHAT_ID FILE [CAPTION]` | A document (GIFs go as animations), an animation, a voice message |
+| `upload`, `upload-animation`, `upload-voice CHAT_ID FILE [CAPTION]` | A photo, animation, video or document by file type; an animation; a voice message |
 | `upload-album CHAT_ID FILE... [--caption TEXT]` | 2–10 photos or videos |
 | `forward SOURCE_CHAT MESSAGE_ID DEST_CHAT [--thread ID]` | Forward one message |
 | `delete CHAT_ID MESSAGE_ID` | Delete one live message; the archive keeps it |
