@@ -224,6 +224,19 @@ test("copies and forwards are logged as the messages Telegram created, sourced f
   );
 });
 
+test("a copy to a chat Telegram does not know fails with Telegram's own error", async () => {
+  const notFound = { ok: false, error_code: 400, description: "Bad Request: chat not found" };
+  bridge.telegram.respond("getChat", () => ({ status: 400, body: notFound }));
+  const response = await post("copyMessage", {
+    chat_id: "@missing",
+    from_chat_id: -100,
+    message_id: 1,
+  });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual(notFound);
+  expect(bridge.telegram.callsOf("copyMessage")).toHaveLength(0);
+});
+
 test("429 is retried after retry_after up to three times", async () => {
   bridge.telegram.rateLimit("sendMessage", 3, 0);
   expect((await post("sendMessage", { chat_id: -100, text: "eventually" })).status).toBe(200);

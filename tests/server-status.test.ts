@@ -135,10 +135,24 @@ test("a finish that Telegram fails stays retryable and is still swept by the lea
   bridge = await new TestBridge().start();
   let telegramDown = true;
   const outage = { status: 500, body: { ok: false, error_code: 500, description: "Internal" } };
-  for (const method of ["editMessageText", "deleteMessage"])
-    bridge.telegram.respond(method, (call) =>
-      telegramDown ? outage : { status: 200, body: { ok: true, result: call.params } },
-    );
+  bridge.telegram.respond("deleteMessage", () =>
+    telegramDown ? outage : { status: 200, body: { ok: true, result: true } },
+  );
+  bridge.telegram.respond("editMessageText", (call) =>
+    telegramDown
+      ? outage
+      : {
+          status: 200,
+          body: {
+            ok: true,
+            result: {
+              ...bridge.telegram.message(-100, markdownOf(call)),
+              message_id: Number(call.params.message_id),
+              edit_date: Math.floor(Date.now() / 1_000),
+            },
+          },
+        },
+  );
   const { statusId: kept } = await createStatus(-100);
   const { statusId: dropped } = await createStatus(-100);
   const { statusId: abandoned } = await createStatus(-100, 1);

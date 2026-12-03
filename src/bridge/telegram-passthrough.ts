@@ -8,7 +8,7 @@ import {
   telegramApiMaxTotalFileBytes,
 } from "../shared/telegram-api.ts";
 import type { JsonObject, JsonValue, TelegramMessage } from "../shared/types.ts";
-import type { BotApi } from "./bot-api.ts";
+import { type BotApi, BotApiError } from "./bot-api.ts";
 import type { EventBody, EventLog } from "./event-log.ts";
 
 type TelegramCall = { params: JsonObject; body: JsonObject | FormData };
@@ -178,13 +178,13 @@ export async function telegramPassthrough(
     ? await multipartCall(request)
     : await jsonCall(request);
   if (typeof call === "string") return refusal(400, call);
-  const record = await recorder(
-    method,
-    call.params,
-    request.headers.get(originHeader),
-    telegram,
-    log,
-  );
+  let record: Recorder;
+  try {
+    record = await recorder(method, call.params, request.headers.get(originHeader), telegram, log);
+  } catch (error) {
+    if (!(error instanceof BotApiError)) throw error;
+    return refusal(error.errorCode, error.description);
+  }
   const reply = await telegram.forward(method, call.body);
   if (reply.body.ok) log.append(record(reply.body.result));
   return new Response(reply.text, {

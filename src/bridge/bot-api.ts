@@ -20,6 +20,8 @@ export type BotApiReply = { status: number; text: string; body: BotApiBody };
 
 export type MessagePlacement = { replyTo: number | null; threadId: number | null };
 
+type Attempts = { signal: () => AbortSignal | null; maxRateLimitWaitMs: number };
+
 const rateLimitRetries = 3;
 const rateLimitWaitMs = 30_000;
 
@@ -27,7 +29,7 @@ export class BotApiError extends Error {
   constructor(
     readonly method: string,
     readonly errorCode: number,
-    description: string,
+    readonly description: string,
   ) {
     super(`${method}: ${description}`);
   }
@@ -72,7 +74,10 @@ export class BotApi {
   }
 
   forward(method: string, payload: JsonObject | FormData): Promise<BotApiReply> {
-    return this.#request("telegram", method, payload, null);
+    return this.#request("telegram", method, payload, {
+      signal: () => null,
+      maxRateLimitWaitMs: this.maxRateLimitWaitMs,
+    });
   }
 
   async call<T>(method: string, payload: JsonObject): Promise<T> {
@@ -83,7 +88,7 @@ export class BotApi {
     group: "telegram" | "ingest",
     method: string,
     payload: JsonObject | FormData,
-    signal: AbortSignal | null,
+    attempts: Attempts,
   ): Promise<BotApiReply> {
     let waitedMs = 0;
     for (let attempt = 0; ; attempt++) {
@@ -96,7 +101,7 @@ export class BotApi {
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify(payload),
               }),
-          signal,
+          signal: attempts.signal(),
         });
         const text = await response.text();
         return { status: response.status, text, body: parsedBody(text, response.status) };
@@ -106,7 +111,7 @@ export class BotApi {
         reply.status !== 429 ||
         retryAfter === undefined ||
         attempt === rateLimitRetries ||
-        waitedMs + retryAfter * 1_000 > this.maxRateLimitWaitMs
+        waitedMs + retryAfter * 1_000 > attempts.maxRateLimitWaitMs
       )
         return reply;
       waitedMs += retryAfter * 1_000;
@@ -140,7 +145,11 @@ export class BotApi {
         "ingest",
         "getUpdates",
         { offset, timeout: timeoutSeconds, allowed_updates: allowedUpdates },
-        AbortSignal.any([signal, AbortSignal.timeout((timeoutSeconds + 30) * 1_000)]),
+        {
+          signal: () =>
+            AbortSignal.any([signal, AbortSignal.timeout((timeoutSeconds + 30) * 1_000)]),
+          maxRateLimitWaitMs: Number.POSITIVE_INFINITY,
+        },
       ),
     );
   }
