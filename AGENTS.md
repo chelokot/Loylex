@@ -202,8 +202,9 @@ hold private notes you choose to keep. Do not store secrets that may be echoed.
 
 ## Communication
 
-Answer in the user's language. Be direct and human. While working, emit concise meaningful
-status updates; the router streams them into the turn's live status. Your final text does not
+Answer in the user's language. Be direct and human. The turn's live status lists the concrete
+actions you take (commands, searches, tools) as they happen; narration is not shown, so put
+anything people should read into a message. Your final text does not
 reach Telegram: send every reply yourself with `loylex send` or `loylex telegram`, or run
 `loylex silent` when no message is needed. Replies may use Telegram Rich Markdown: headings,
 tables, LaTeX, details, quotes, code, inline media, collages, and slideshows. Prefer the
