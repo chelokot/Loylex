@@ -6,10 +6,15 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+function literalMarkdown(value: string): string {
+  return escapeHtml(value).replaceAll(/[!#$()*+\-.=>[\\\]_`{|}~]/g, "\\$&");
+}
+
 const maxCommandActivityCharacters = 160;
 const maxToolActivityCharacters = 160;
 const maxWorkTitleCharacters = 80;
 const workTitle = "Ход работы";
+const noActivityYet = "&#160;";
 
 function compactActivityText(value: string, limit = 600): string {
   const compact = value.replaceAll(/\s+/g, " ").trim();
@@ -52,7 +57,7 @@ type ActivityEntry = {
   text: string;
 };
 
-function activityEntries(status: string, includeStatus = false): ActivityEntry[] {
+function activityEntries(status: string): ActivityEntry[] {
   const entries: ActivityEntry[] = [];
   const add = (entry: ActivityEntry): void => {
     const previous = entries.at(-1);
@@ -81,11 +86,7 @@ function activityEntries(status: string, includeStatus = false): ActivityEntry[]
       if (visible) {
         add({ kind: "tool", text: visible });
       }
-    } else if (
-      kind === "reasoning" ||
-      kind === "commentary" ||
-      (includeStatus && kind === "status")
-    ) {
+    } else if (kind === "reasoning" || kind === "commentary") {
       const visible = compactActivityText(text);
       if (visible) {
         add({ kind: "narrative", text: visible });
@@ -103,7 +104,7 @@ function activityText(entry: ActivityEntry): string {
 }
 
 function inlineCode(value: string): string {
-  return `\`${escapeHtml(value).replaceAll("`", "\\`")}\``;
+  return `<code>${literalMarkdown(value)}</code>`;
 }
 
 function unquoteActivityText(value: string): string {
@@ -117,27 +118,26 @@ function formattedActivityLine(entry: ActivityEntry): string {
   if (entry.kind === "tool") {
     const match = entry.text.match(/^(Searched for|Used) '([\s\S]*)'$/);
     if (match) {
-      return `- **${escapeHtml(match[1] ?? "Used")}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
+      return `- **${match[1] ?? "Used"}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
     }
   }
   return `- ${escapeHtml(entry.text)}`;
 }
 
 export function workDocument(status: string, live = false): string {
-  const activity = visibleActivityEntries(status, live);
+  const activity = visibleActivityEntries(status);
   const latest = activity.at(-1);
-  if (!latest) {
-    return live ? workTitle : "";
+  if (!latest && !live) {
+    return "";
   }
-  const title = live
-    ? compactActivityText(activityText(latest), maxWorkTitleCharacters)
-    : workTitle;
-  const history = activity.map(formattedActivityLine).join("\n");
-  return `<details><summary>${escapeHtml(title)}</summary>\n\n${history}\n\n</details>`;
+  const title =
+    live && latest ? compactActivityText(activityText(latest), maxWorkTitleCharacters) : workTitle;
+  const history = activity.map(formattedActivityLine).join("\n") || noActivityYet;
+  return `<details><summary>${literalMarkdown(title)}</summary>\n\n${history}\n\n</details>`;
 }
 
-function visibleActivityEntries(status: string, includeStatus = false): ActivityEntry[] {
-  return activityEntries(status, includeStatus).slice(-8);
+function visibleActivityEntries(status: string): ActivityEntry[] {
+  return activityEntries(status).slice(-8);
 }
 
 export function activityLines(status: string): string[] {

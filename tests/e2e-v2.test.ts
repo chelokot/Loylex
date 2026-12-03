@@ -4,9 +4,16 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { stopResultMessage } from "../src/agent/economy/economy-presentation.ts";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
-import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
+import type {
+  AgentEvent,
+  TelegramChat,
+  TelegramMessage,
+  TelegramUser,
+} from "../src/shared/types.ts";
 import { until } from "./support/agent-harness.ts";
 import { eventually } from "./support/bridge.ts";
+import type { RecordedCall } from "./support/fake-telegram.ts";
+import { richDetails, workAction } from "./support/rich-markdown.ts";
 import { archived, archivedMessage, richTexts, type Stack, startStack } from "./support/stack.ts";
 
 const group: TelegramChat = { id: -100900, type: "supergroup", title: "Group" };
@@ -113,6 +120,67 @@ test("an edit of the trigger steers the turn and a /stop reply to its group stat
   await eventually(() => expect(richTexts(stack, group.id)).toContain(stopResultMessage(1)));
   expect(stack.runs).toHaveLength(1);
   expect(richTexts(stack, group.id).some((text) => text.includes(missingReplyNotice))).toBe(false);
+});
+
+test("a group status lists only concrete actions, literally and in one shape, from its first render to its final one", async () => {
+  stack = await startStack();
+  const steps = [
+    ["sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40", "Команда завершена"],
+    [
+      "cd ~; C=-1001756869879; date -u -d @1709060091 && echo '[$C]'",
+      "Команда завершилась с ошибкой",
+    ],
+    ["cat > ~/laylo_reply.md <<'EOF' Лейло *27* #tag /start", "Команда завершена с кодом 0"],
+  ] as const;
+  const commands = steps.map(([command]) => command);
+  const events: AgentEvent[] = steps.flatMap(([command, outcome]) => [
+    { kind: "command", text: command },
+    { kind: "status", text: outcome },
+  ]);
+  stack.script = async (run, session) => {
+    for (const event of events) {
+      await Bun.sleep(150);
+      await run.onEvent({ ...event, threadId: session.threadId });
+    }
+    await Bun.sleep(150);
+    await session.cli("silent");
+  };
+  await stack.start();
+  const request = trigger("loylex когда впервые сказали лейло?");
+
+  const [created] = await eventually(() => {
+    const calls = stack.bridge.telegram
+      .callsOf("sendRichMessage")
+      .filter((call) => call.params.chat_id === group.id);
+    expect(calls).toHaveLength(1);
+    return calls;
+  });
+  const renders = () => [
+    created as RecordedCall,
+    ...stack.bridge.telegram
+      .callsOf("editMessageText")
+      .filter((call) => call.params.chat_id === group.id),
+  ];
+  const states = () =>
+    renders().map((call) => {
+      const rich = call.params.rich_message as { markdown: string; skip_entity_detection: boolean };
+      return richDetails(rich.markdown, rich.skip_entity_detection);
+    });
+  const history = commands.map((command) => workAction("Run", command));
+  await eventually(
+    () => expect(states().at(-1)).toEqual({ summary: "Ход работы", blocks: history }),
+    10_000,
+  );
+
+  expect(created?.params.reply_parameters).toMatchObject({ message_id: request.message_id });
+  expect(states()).toEqual([
+    { summary: "Ход работы", blocks: [" "] },
+    ...commands.map((command, index) => ({
+      summary: `Run '${command}'`,
+      blocks: history.slice(0, index + 1),
+    })),
+    { summary: "Ход работы", blocks: history },
+  ]);
 });
 
 test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {

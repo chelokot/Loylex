@@ -14,10 +14,74 @@ import {
   stopResultMessage,
   workDocument,
 } from "../src/agent/router/presentation.ts";
+import { eventStatusLine } from "../src/agent/session/event-status.ts";
+import { richDetails, workAction } from "./support/rich-markdown.ts";
 
 function normalizeWorkSummary(value: string): string {
   return value.replace(/<summary>.*<\/summary>/, "<summary>WORK</summary>");
 }
+
+const rendered = (markdown: string) => richDetails(markdown, true);
+
+const hostileFragments = [
+  ..."<>&`*_~=|$#@!()[]{}+-.\\/:;?'\"%^,",
+  " ",
+  "\n",
+  "\t",
+  "a",
+  "7",
+  "ж",
+  "Ё",
+  "😀",
+  "&amp;",
+  "&lt;",
+  "&#64;",
+  "</details>",
+  "</summary>",
+  "<code>",
+  "</code>",
+  "@1709060091",
+  "#tag",
+  "/start",
+  "https://t.me/x",
+  "www.example.com",
+  "**bold**",
+  "__under__",
+  "||spoiler||",
+  "$x^2$",
+  "[link](https://t.me)",
+];
+
+function hostileCommands(count: number): string[] {
+  let seed = 2794;
+  const random = (limit: number) => {
+    seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.floor((seed / 2_147_483_648) * limit);
+  };
+  return Array.from({ length: count }, () =>
+    Array.from(
+      Array.from(
+        { length: 1 + random(12) },
+        () => hostileFragments[random(hostileFragments.length)],
+      ).join(""),
+    )
+      .slice(0, 70)
+      .join(""),
+  );
+}
+
+const visibleCommand = (command: string) => command.replaceAll(/\s+/g, " ").trim();
+
+const job2794 = [
+  "status: Начинаю работу",
+  "command: cat /home/loylex/.claude/projects/-workspace-Loylex/memory/telegram-archive-query-gotchas.md; sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40",
+  "status: Команда завершена",
+  `command: cd ~; C=-1001756869879; date -u -d @1709060091 loylex query messages query '{"filter": {"terms": {"field": "chat_id", "values": ['$C']}}}'`,
+  "status: Команда завершилась с ошибкой",
+  "status: Команда завершена с кодом 1",
+  "command: cat > ~/laylo_reply.md <<'EOF' Лейло, моё самое раннее «лейло»",
+  "status: Лимит Claude — переключаюсь на Codex",
+];
 
 describe("activityLines", () => {
   test("turns shell events into concise user-facing activity", () => {
@@ -101,6 +165,55 @@ describe("workDocument", () => {
   });
 });
 
+describe("live work status", () => {
+  const prefixes = job2794.map((_, index) => job2794.slice(0, index + 1).join("\n\n"));
+
+  test("provider service lines never appear, live or final", () => {
+    for (const log of prefixes)
+      for (const markdown of [workDocument(log, true), workDocument(log)])
+        for (const service of ["Начинаю работу", "Команда заверш", "Лимит"])
+          expect(markdown).not.toContain(service);
+  });
+
+  test("the first render already is the details block that later renders only fill in", () => {
+    const first = workDocument("", true);
+    expect(rendered(first)).toEqual({ summary: "Ход работы", blocks: [" "] });
+    expect(workDocument("status: Начинаю работу", true)).toBe(first);
+    for (const log of prefixes.slice(1))
+      expect(() => rendered(workDocument(log, true))).not.toThrow();
+  });
+
+  test("shell redirections stay literal in the command and in the summary", () => {
+    const command = "cat > ~/laylo_reply.md <<'EOF' a && b";
+    const markdown = workDocument(`command: ${command}`, true);
+
+    expect(rendered(markdown)).toEqual({
+      summary: `Run '${command}'`,
+      blocks: [workAction("Run", command)],
+    });
+    expect(rendered(workDocument(`command: ${command}`)).blocks).toEqual([
+      workAction("Run", command),
+    ]);
+  });
+
+  test("arbitrary commands render literally in live and final states", () => {
+    const commands = hostileCommands(400);
+    for (const [index, command] of commands.entries()) {
+      const recent = commands.slice(Math.max(0, index - 7), index + 1);
+      const log = recent.map((text) => eventStatusLine({ kind: "command", text })).join("\n\n");
+      const expected = recent.map((entry) =>
+        workAction("Run", visibleCommand(entry) || "terminal command"),
+      );
+      const live = rendered(workDocument(log, true));
+      const final = rendered(workDocument(log));
+
+      expect(live.blocks).toEqual(expected);
+      expect(final).toEqual({ summary: "Ход работы", blocks: expected });
+      expect(live.summary).toBe(`Run '${visibleCommand(command) || "terminal command"}'`);
+    }
+  });
+});
+
 test("renders concrete tool activity in the work dropdown", () => {
   const status = [
     "tool: Searched for 'latest Codex release' [tool-call:one]",
@@ -109,9 +222,14 @@ test("renders concrete tool activity in the work dropdown", () => {
     "status: Готово",
   ].join("\n\n");
 
-  expect(workDocument(status)).toBe(
-    "<details><summary>Ход работы</summary>\n\n- **Searched for** `latest Codex release`\n- **Used** `image_gen`\n- **Run** `rg -n presentation src tests`\n\n</details>",
-  );
+  expect(rendered(workDocument(status))).toEqual({
+    summary: "Ход работы",
+    blocks: [
+      workAction("Searched for", "latest Codex release"),
+      workAction("Used", "image_gen"),
+      workAction("Run", "rg -n presentation src tests"),
+    ],
+  });
   expect(workDocument(status)).not.toContain("Использованные инструменты");
 });
 
@@ -121,24 +239,20 @@ test("uses the latest visible activity as the live title", () => {
     "command: /bin/bash -lc 'ls'",
     "tool: Used 'apply_patch' [tool-call:one]",
   ].join("\n\n");
+  const title = (log: string) => rendered(workDocument(log, true)).summary;
 
-  expect(workDocument(status, true)).toContain("<summary>Used 'apply_patch'</summary>");
-  expect(workDocument(`${status}\n\ncommentary:   Проверяю   <код> & тесты  `, true)).toContain(
-    "<summary>Проверяю &lt;код&gt; &amp; тесты</summary>",
+  expect(title(status)).toBe("Used 'apply_patch'");
+  expect(title(`${status}\n\ncommentary:   Проверяю   <код> & тесты  `)).toBe(
+    "Проверяю <код> & тесты",
   );
-  expect(workDocument(`${status}\n\ncommand: git status`, true)).toContain(
-    "<summary>Run 'git status'</summary>",
-  );
-  expect(workDocument(`${status}\n\ncommentary: ${"🙂".repeat(90)}`, true)).toContain(
-    `<summary>${"🙂".repeat(79)}…</summary>`,
-  );
+  expect(title(`${status}\n\ncommand: git status`)).toBe("Run 'git status'");
+  expect(title(`${status}\n\ncommentary: ${"🙂".repeat(90)}`)).toBe(`${"🙂".repeat(79)}…`);
 });
 
 test("removes shell quoting from a command with quoted arguments", () => {
   const status = `command: ${String.raw`/bin/bash -lc 'printf '\''%s'\'' hello'`}`;
 
-  expect(workDocument(status)).toContain("- **Run** `printf '%s' hello`");
-  expect(workDocument(status)).not.toContain("\\'");
+  expect(rendered(workDocument(status)).blocks).toEqual([workAction("Run", "printf '%s' hello")]);
 });
 
 test("formats narrative work alongside concrete actions", () => {
@@ -151,7 +265,7 @@ test("formats narrative work alongside concrete actions", () => {
       ].join("\n\n"),
     ),
   ).toBe(
-    "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** `git diff -- src/agent/router/presentation.ts`\n- **Used** `apply_patch`\n\n</details>",
+    "<details><summary>Ход работы</summary>\n\n- Проверяю **код** и `конфигурацию`.\n- **Run** <code>git diff \\-\\- src/agent/router/presentation\\.ts</code>\n- **Used** <code>apply\\_patch</code>\n\n</details>",
   );
 });
 

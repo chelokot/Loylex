@@ -4,6 +4,7 @@ import { missingReplyNotice } from "../src/agent/session/runner.ts";
 import type { TelegramChat, TelegramMessage, TelegramUser } from "../src/shared/types.ts";
 import { AgentHarness, finalAssistantText, until } from "./support/agent-harness.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
+import { richDetails, workAction } from "./support/rich-markdown.ts";
 
 const group: TelegramChat = { id: -100777, type: "supergroup", title: "Group" };
 const alice: TelegramUser = { id: 11, is_bot: false, first_name: "Alice" };
@@ -72,7 +73,7 @@ test("the live status is created with a lease, streamed and removed at the end",
   const status = harness.bridge.statuses.get("1");
   expect(status?.leaseSeconds).toBe(120);
   expect(status?.replyTo).toBe(request.message_id);
-  expect(status?.markdown).toContain("ls -la");
+  expect(richDetails(String(status?.markdown), true).blocks).toEqual([workAction("Run", "ls -la")]);
   expect(status?.finished?.keep).toBe(true);
 });
 
