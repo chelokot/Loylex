@@ -105,10 +105,11 @@ export async function tellOperator(
   markdown: string,
 ): Promise<void> {
   try {
-    const message = await telegram.sendRich(routerOperatorId, markdown, {
-      replyTo: null,
-      threadId: null,
-    });
+    const message = await telegram.sendRich(
+      routerOperatorId,
+      { markdown, skip_entity_detection: false },
+      { replyTo: null, threadId: null },
+    );
     log.append([{ kind: "sent", payload: message, origin: null }]);
   } catch (error) {
     console.error(

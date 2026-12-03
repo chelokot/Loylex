@@ -20,6 +20,8 @@ export type BotApiReply = { status: number; text: string; body: BotApiBody };
 
 export type MessagePlacement = { replyTo: number | null; threadId: number | null };
 
+export type RichMessage = { markdown: string; skip_entity_detection: boolean };
+
 type Attempts = { signal: () => AbortSignal | null; maxRateLimitWaitMs: number };
 
 const rateLimitRetries = 3;
@@ -154,23 +156,27 @@ export class BotApi {
     );
   }
 
-  sendRich(chatId: number, markdown: string, where: MessagePlacement): Promise<TelegramMessage> {
+  sendRich(
+    chatId: number,
+    richMessage: RichMessage,
+    where: MessagePlacement,
+  ): Promise<TelegramMessage> {
     return this.call("sendRichMessage", {
       ...placement(chatId, where),
-      rich_message: { markdown },
+      rich_message: richMessage,
     });
   }
 
   sendDraft(
     chatId: number,
     draftId: number,
-    markdown: string,
+    richMessage: RichMessage,
     threadId: number | null,
   ): Promise<boolean> {
     return this.call<boolean>("sendRichMessageDraft", {
       ...placement(chatId, { replyTo: null, threadId }),
       draft_id: draftId,
-      rich_message: { markdown },
+      rich_message: richMessage,
       can_stop: true,
     });
   }
@@ -178,13 +184,13 @@ export class BotApi {
   async editRich(
     chatId: number,
     messageId: number,
-    markdown: string,
+    richMessage: RichMessage,
   ): Promise<TelegramMessage | "unchanged" | "missing"> {
     try {
       return await this.call<TelegramMessage>("editMessageText", {
         chat_id: chatId,
         message_id: messageId,
-        rich_message: { markdown },
+        rich_message: richMessage,
       });
     } catch (error) {
       if (!(error instanceof BotApiError) || error.errorCode !== 400) throw error;
