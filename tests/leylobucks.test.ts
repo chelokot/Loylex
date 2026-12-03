@@ -1,25 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LoylexDatabase } from "../src/gateway/database.ts";
-import { leylobucksQuizQuestions } from "../src/gateway/leylobucks.ts";
-import { readQuery } from "../src/gateway/read-query.ts";
+import { leylobucksQuizQuestions } from "../src/agent/economy/leylobucks.ts";
+import { StateDatabase } from "../src/agent/state/database.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
+import {
+  botMessage,
+  claim,
+  generation,
+  removeStateDirectories,
+  request,
+  send,
+  setup,
+  stateDirectory,
+} from "./fixtures/state.ts";
 
-const directories: string[] = [];
-
-afterEach(() => {
-  for (const directory of directories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-function setup(): LoylexDatabase {
-  const directory = mkdtempSync(join(tmpdir(), "loylex-bucks-"));
-  directories.push(directory);
-  return new LoylexDatabase(join(directory, "test.sqlite"));
-}
+afterEach(removeStateDirectories);
 
 function message(id: number, text: string): TelegramMessage {
   return {
@@ -31,7 +26,7 @@ function message(id: number, text: string): TelegramMessage {
   };
 }
 
-function setBalance(database: LoylexDatabase, balance: number): void {
+function setBalance(database: StateDatabase, balance: number): void {
   database.connection
     .query(`
       INSERT INTO leylobucks_accounts (
@@ -42,7 +37,7 @@ function setBalance(database: LoylexDatabase, balance: number): void {
     .run(balance, Date.now());
 }
 
-function correctAnswer(database: LoylexDatabase): string {
+function correctAnswer(database: StateDatabase): string {
   const row = database.connection
     .query<{ questions_json: string; question_index: number }, [number]>(`
       SELECT questions_json, question_index
@@ -88,62 +83,37 @@ describe("Loylebucks quiz question bank", () => {
   });
 });
 
-describe("LoylexDatabase Loylebucks", () => {
+describe("StateDatabase Loylebucks", () => {
   test("recovers the exact Rich bot reply for scoring without borrowing another answer", () => {
     const database = setup();
     const original = message(80, "Не меняй реакцию");
-    database.archiveMessage(original, "bot_api");
-    database.enqueue(80, original, original.text ?? "", null);
-    const first = database.claimNext(10);
-    if (!first) throw new Error("first job missing");
-    database.complete(
-      first.id,
-      81,
-      "thread",
-      undefined,
-      undefined,
-      "Постоянное правило оставлено без изменений.",
-    );
+    request(database, original, original.text ?? "");
+    const first = claim(database);
+    const answer = "Постоянное правило оставлено без изменений.";
+    send(database, first.id, botMessage(81, ""), answer);
+    database.complete(first.id, generation, "thread", null);
     const incoming = message(82, "Не меняй, всё правильно");
     incoming.reply_to_message = { message_id: 81, date: incoming.date - 1, chat: incoming.chat };
-    database.archiveMessage(incoming, "bot_api");
-    database.enqueueWithLeylobucks(
-      82,
-      incoming,
-      incoming.text ?? "",
-      incoming.text ?? "",
-      "thread",
-    );
-    const followup = database.claimNext(10);
-    expect(followup?.assessmentReplyContext).toContain(
-      "Постоянное правило оставлено без изменений.",
-    );
-    if (!followup) throw new Error("followup missing");
-    database.complete(followup.id, 83, "thread");
+    request(database, incoming, incoming.text ?? "", "thread", { economy: true });
+    const followup = claim(database);
+    expect(followup.assessmentReplyContext).toContain(answer);
+    database.complete(followup.id, generation, "thread", null);
     const unrelated = message(84, "Спасибо");
     unrelated.reply_to_message = {
       message_id: 999,
       date: unrelated.date - 1,
       chat: unrelated.chat,
     };
-    database.archiveMessage(unrelated, "bot_api");
-    database.enqueueWithLeylobucks(
-      84,
-      unrelated,
-      unrelated.text ?? "",
-      unrelated.text ?? "",
-      "thread",
-    );
-    expect(database.claimNext(10)?.assessmentReplyContext).not.toContain("Постоянное правило");
+    request(database, unrelated, unrelated.text ?? "", "thread", { economy: true });
+    expect(claim(database).assessmentReplyContext).not.toContain("Постоянное правило");
     database.close();
   });
   test("defers scoring, preserves intervening balance changes, and settles only once", () => {
     const database = setup();
     const incoming = message(91, "Не меняй, всё правильно");
-    database.archiveMessage(incoming, "bot_api");
-    database.enqueueWithLeylobucks(91, incoming, incoming.text ?? "", incoming.text ?? "", null);
+    request(database, incoming, incoming.text ?? "", null, { economy: true });
     expect(database.leylobucksStatus(7).balance).toBe(0);
-    const job = database.claimNext(10);
+    const job = database.claimNext(generation, 10, () => true);
     if (!job) throw new Error("job missing");
     expect(job.leylobucks?.pendingAssessment).toBe(true);
     database.testBumpLeylobucks(7, 100);
@@ -170,9 +140,8 @@ describe("LoylexDatabase Loylebucks", () => {
   test("a penalty still gates the next request and a cancelled job is not charged", () => {
     const database = setup();
     const incoming = message(92, "спам");
-    database.archiveMessage(incoming, "bot_api");
-    database.enqueueWithLeylobucks(92, incoming, incoming.text ?? "", incoming.text ?? "", null);
-    const job = database.claimNext(10);
+    request(database, incoming, incoming.text ?? "", null, { economy: true });
+    const job = database.claimNext(generation, 10, () => true);
     if (!job) throw new Error("job missing");
     database.connection.query("UPDATE jobs SET state = 'cancelled' WHERE id = ?").run(job.id);
     database.settleLeylobucksAssessment(job.id, { qualityScore: 10, reason: "Спам" });
@@ -180,23 +149,21 @@ describe("LoylexDatabase Loylebucks", () => {
     database.connection.query("UPDATE jobs SET state = 'running' WHERE id = ?").run(job.id);
     database.settleLeylobucksAssessment(job.id, { qualityScore: 10, reason: "Спам" });
     expect(database.leylobucksStatus(7).balance).toBe(-80);
-    expect(database.enqueueWithLeylobucks(93, message(93, "ещё"), "ещё", "ещё", null).kind).toBe(
+    expect(request(database, message(93, "ещё"), "ещё", null, { economy: true }).kind).toBe(
       "blocked",
     );
     database.close();
   });
   test("persists the per-user mode across database instances", () => {
-    const directory = mkdtempSync(join(tmpdir(), "loylex-bucks-mode-"));
-    directories.push(directory);
-    const path = join(directory, "test.sqlite");
-    const first = new LoylexDatabase(path);
+    const path = join(stateDirectory(), "state.sqlite");
+    const first = new StateDatabase(path);
 
     expect(first.isLeylobucksEnabled(7)).toBe(true);
     first.setLeylobucksEnabled(7, false);
     expect(first.isLeylobucksEnabled(7)).toBe(false);
     first.close();
 
-    const restarted = new LoylexDatabase(path);
+    const restarted = new StateDatabase(path);
     expect(restarted.isLeylobucksEnabled(7)).toBe(false);
     restarted.setLeylobucksEnabled(7, true);
     expect(restarted.isLeylobucksEnabled(7)).toBe(true);
@@ -206,22 +173,18 @@ describe("LoylexDatabase Loylebucks", () => {
   test("charges a request once and exposes its economy to the worker", () => {
     const database = setup();
     const incoming = message(1, "проверь этот баг и предложи конкретный фикс с тестом");
-    database.archiveMessage(incoming, "bot_api");
 
-    const first = database.enqueueWithLeylobucks(
-      1,
-      incoming,
-      "проверь запрос",
-      incoming.text ?? "",
-      null,
-    );
-    const duplicate = database.enqueueWithLeylobucks(
-      1,
-      incoming,
-      "проверь запрос",
-      incoming.text ?? "",
-      null,
-    );
+    const jobRequest = {
+      updateId: 1,
+      eventSeq: 1,
+      message: incoming,
+      prompt: "проверь запрос",
+      resumeThreadId: null,
+      contextMode: null,
+      botExchanges: 0,
+    };
+    const first = database.enqueue(jobRequest, true);
+    const duplicate = database.enqueue(jobRequest, true);
 
     expect(first.kind).toBe("queued");
     expect(duplicate).toEqual({ kind: "duplicate" });
@@ -231,7 +194,7 @@ describe("LoylexDatabase Loylebucks", () => {
         .get()?.count,
     ).toBe(1);
 
-    const job = database.claimNext(10);
+    const job = database.claimNext(generation, 10, () => true);
     expect(job?.leylobucks).toMatchObject({
       qualityScore: expect.any(Number),
       delta: expect.any(Number),
@@ -244,10 +207,9 @@ describe("LoylexDatabase Loylebucks", () => {
   test("plain enqueue leaves the economy untouched for the disabled mode", () => {
     const database = setup();
     const incoming = message(4, "обычный запрос без лейлобаксов");
-    database.archiveMessage(incoming, "bot_api");
 
-    database.enqueue(4, incoming, incoming.text ?? "", null);
-    const job = database.claimNext(10, null, () => false);
+    request(database, incoming, incoming.text ?? "");
+    const job = database.claimNext(generation, 10, () => false);
 
     expect(job?.leylobucks).toBeUndefined();
     expect(database.leylobucksStatus(7)).toMatchObject({
@@ -270,18 +232,16 @@ describe("LoylexDatabase Loylebucks", () => {
       ...message(6, "запрос второго пользователя"),
       from: { id: 8, is_bot: false, first_name: "Sergey" },
     };
-    database.archiveMessage(firstMessage, "bot_api");
-    database.archiveMessage(secondMessage, "bot_api");
-    database.enqueueWithLeylobucks(5, firstMessage, firstMessage.text ?? "", "", null);
-    database.enqueueWithLeylobucks(6, secondMessage, secondMessage.text ?? "", "", null);
+    request(database, firstMessage, firstMessage.text ?? "", null, { economy: true });
+    request(database, secondMessage, secondMessage.text ?? "", null, { economy: true });
 
     const seenUserIds: Array<number | null> = [];
     const isEnabled = (userId: number | null): boolean => {
       seenUserIds.push(userId);
       return userId !== 7;
     };
-    const firstJob = database.claimNext(10, null, isEnabled);
-    const secondJob = database.claimNext(10, null, isEnabled);
+    const firstJob = database.claimNext(generation, 10, isEnabled);
+    const secondJob = database.claimNext(generation, 10, isEnabled);
 
     expect(seenUserIds).toEqual([7, 8]);
     expect(firstJob?.leylobucks).toBeUndefined();
@@ -296,17 +256,10 @@ describe("LoylexDatabase Loylebucks", () => {
       2,
       "Проверь, пожалуйста, почему этот тест падает и предложи исправление с объяснением.",
     );
-    database.archiveMessage(incoming, "bot_api");
-    const admission = database.enqueueWithLeylobucks(
-      2,
-      incoming,
-      incoming.text ?? "",
-      incoming.text ?? "",
-      null,
-    );
+    const admission = request(database, incoming, incoming.text ?? "", null, { economy: true });
 
     expect(admission.kind).toBe("queued");
-    const rewardJob = database.claimNext(10);
+    const rewardJob = database.claimNext(generation, 10, () => true);
     if (!rewardJob) throw new Error("reward job missing");
     database.settleLeylobucksAssessment(rewardJob.id, {
       qualityScore: 75,
@@ -324,15 +277,8 @@ describe("LoylexDatabase Loylebucks", () => {
       3,
       "объясни, пожалуйста, почему этот результат важен и что проверить дальше",
     );
-    database.archiveMessage(modeMessage, "bot_api");
-    database.enqueueWithLeylobucks(
-      3,
-      modeMessage,
-      modeMessage.text ?? "",
-      modeMessage.text ?? "",
-      null,
-    );
-    const modeJob = database.claimNext(10);
+    request(database, modeMessage, modeMessage.text ?? "", null, { economy: true });
+    const modeJob = database.claimNext(generation, 10, () => true);
     expect(modeJob?.leylobucks).toMatchObject({ catgirlMode: true, catgirlMessagesLeft: 9 });
 
     expect(database.purchaseLeylobucks(7, 250).status).toBe("insufficient");
@@ -379,10 +325,9 @@ describe("LoylexDatabase Loylebucks", () => {
     );
     const balance = Number.MAX_SAFE_INTEGER - 49;
     setBalance(database, balance);
-    database.archiveMessage(incoming, "bot_api");
 
-    database.enqueueWithLeylobucks(5, incoming, incoming.text ?? "", incoming.text ?? "", null);
-    const job = database.claimNext(10);
+    request(database, incoming, incoming.text ?? "", null, { economy: true });
+    const job = database.claimNext(generation, 10, () => true);
     if (!job) throw new Error("job missing");
     expect(() =>
       database.settleLeylobucksAssessment(job.id, {
@@ -482,19 +427,4 @@ describe("LoylexDatabase Loylebucks", () => {
     expect(database.quizLeylobucks(7).questionCount).toBe(6);
     database.close();
   });
-});
-
-test("recent context uses the ordered index without sorting the entire archive", () => {
-  const database = setup();
-  const plan = readQuery(
-    database.connection,
-    `EXPLAIN QUERY PLAN SELECT date, message_id FROM messages INDEXED BY messages_context_idx
-     WHERE chat_id = ? AND message_id < ? ORDER BY date DESC, message_id DESC LIMIT ?`,
-    [-10042, 100, 60],
-    10,
-  );
-  const details = plan.rows.map((row) => String(row.detail)).join("\n");
-  expect(details).toContain("messages_context_idx");
-  expect(details).not.toContain("TEMP B-TREE");
-  database.close();
 });

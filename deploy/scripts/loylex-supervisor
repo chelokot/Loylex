@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import contextlib
 import json
 import os
 import subprocess
@@ -10,77 +11,51 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
-from loylex_compose import SERVICE_REPOSITORIES, replace_compose_image_line
-from loylex_supervisor_errors import BusyError, SupervisorError
+import loylex_deploy as deploy
+import loylex_github as github
+from loylex_commands import ConflictError, SupervisorError, run_command
+from loylex_compose import (
+    PROTECTED_REPOSITORIES, carry_deployed_pins, compose_image, next_agent_generation, pinned_image, refuse_placeholders,
+    replace_compose_image_line, with_agent_generation,
+)
 from loylex_supervisor_http import serve
 
 
+HOME = Path.home()
 STATE_PATH = Path(
     os.environ.get(
         "LOYLEX_SUPERVISOR_STATE_FILE",
-        str(Path.home() / ".local/state/loylex-supervisor/state.json"),
+        str(HOME / ".local/state/loylex-supervisor/state.json"),
     )
 )
-STACK_DIRECTORY = Path(
-    os.environ.get("LOYLEX_PM3_STACK_DIRECTORY", str(Path.home() / "stack"))
-)
-COMPOSE_FILE = STACK_DIRECTORY / "compose.yaml"
+STACK_DIRECTORY = HOME / "stack"
+COMPOSE_FILE = HOME / deploy.COMPOSE
 PM3_BINARY = os.environ.get("LOYLEX_PM3_BINARY", "pm3")
 PM3_PROJECTS = {
-    "gateway": "loylex-gateway",
+    "bridge": "loylex-bridge",
+    "dreamdb": "loylex-dreamdb",
     "blue": "loylex-worker-blue",
     "green": "loylex-worker-green",
 }
 CONTAINER_NAMES = {
-    "gateway": "loylex-gateway",
+    "bridge": "loylex-bridge",
+    "dreamdb-sync": "loylex-dreamdb-sync",
+    "dreamdb-search": "loylex-dreamdb-search",
     "blue": "loylex-agent-blue",
     "green": "loylex-agent-green",
 }
-COMPOSE_SERVICES = {
-    "gateway": "gateway",
-    "blue": "agent-blue",
-    "green": "agent-green",
-}
-SERVICE_COMPONENTS = {
-    "agent": ("blue", "green"),
-    "gateway": ("gateway",),
-}
+PROJECT_SERVICES = {"dreamdb": tuple(PROTECTED_REPOSITORIES), "bridge": ("bridge",)}
 AGENT_SLOTS = ("blue", "green")
 ACTIVE_CONTAINER_STATES = {"active", "activating"}
 AGENT_DRAIN_TIMEOUT_SECONDS = 360
 HEALTH_TIMEOUT_SECONDS = 600
-
-
-def run_command(command: list[str], timeout: int = 900, cwd: Path | None = None) -> str:
-    result = subprocess.run(
-        command,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=cwd,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
-        raise SupervisorError(f"{command[0]} failed: {detail}")
-    return result.stdout.strip()
-
-
-def selected_components(scope: str) -> list[str]:
-    if scope == "all":
-        return ["gateway", "agent"]
-    if scope in SERVICE_COMPONENTS:
-        return [scope]
-    raise SupervisorError(f"Unsupported scope: {scope}")
+IMAGE_WAIT_SECONDS = 1200
 
 
 def service_state(component: str) -> str:
     """Translate the exact managed container's Podman state to the API state vocabulary."""
-    container = CONTAINER_NAMES.get(component)
-    if container is None:
-        raise SupervisorError(f"Unsupported service: {component}")
     result = subprocess.run(
-        ["podman", "inspect", "--format", "{{.State.Status}}", container],
+        ["podman", "inspect", "--format", "{{.State.Status}}", CONTAINER_NAMES[component]],
         check=False,
         capture_output=True,
         text=True,
@@ -98,98 +73,110 @@ def service_state(component: str) -> str:
 class Supervisor:
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.worker: threading.Timer | None = None
-        previous_state: dict[str, Any] = {}
-        try:
-            loaded = json.loads(STATE_PATH.read_text())
-            if isinstance(loaded, dict):
-                previous_state = loaded
-        except (OSError, json.JSONDecodeError):
-            pass
-        saved_slot = previous_state.get("activeAgentSlot")
-        self.active_agent_slot: str | None = saved_slot if saved_slot in AGENT_SLOTS else None
-        self.state: dict[str, Any] = {
-            "state": "idle",
-            "operation": None,
-            "scope": None,
-            "updatedAt": int(time.time()),
-            "activeAgentSlot": self.active_agent_slot,
-        }
-        self._write_state()
+        saved = json.loads(STATE_PATH.read_text())
+        self.active_agent_slot: str = saved["activeAgentSlot"]
+        self.deployed_sha: str = saved["deployedSha"]
 
     def status(self) -> dict[str, Any]:
-        services = {"gateway": service_state("gateway")}
-        for slot in AGENT_SLOTS:
-            services[f"agent-{slot}"] = service_state(slot)
-        try:
-            active_slot = self._current_agent_slot()
-        except SupervisorError:
-            active_slot = None
-        services["agent"] = (
-            service_state(active_slot) if active_slot is not None else "inactive"
-        )
-        with self.lock:
-            operation = dict(self.state)
         return {
-            "services": services,
-            "agentSlot": active_slot,
-            "pm3Projects": dict(PM3_PROJECTS),
-            "operation": operation,
+            "deployedSha": self.deployed_sha,
+            "activeSlot": self.active_agent_slot,
+            "components": {
+                "bridge": service_state("bridge"),
+                **{f"agent-{slot}": service_state(slot) for slot in AGENT_SLOTS},
+            },
         }
 
-    def schedule(self, operation: str, scope: str, delay_seconds: int) -> dict[str, Any]:
-        selected_components(scope)
-        if operation not in {"restart", "deploy"}:
-            raise SupervisorError(f"Unsupported operation: {operation}")
-        if delay_seconds < 5 or delay_seconds > 300:
-            raise SupervisorError("delaySeconds must be between 5 and 300")
-        with self.lock:
-            if self.worker is not None and self.worker.is_alive():
-                raise BusyError("Another supervisor operation is already active")
-            self.state = {
-                "state": "scheduled",
-                "operation": operation,
-                "scope": scope,
-                "updatedAt": int(time.time()),
-                "activeAgentSlot": self.active_agent_slot,
-            }
-            self._write_state()
-            self.worker = threading.Timer(delay_seconds, self._execute, args=(operation, scope))
-            self.worker.daemon = True
-            self.worker.start()
-            return dict(self.state)
-
-    def _execute(self, operation: str, scope: str) -> None:
-        self._set_state("running", operation, scope)
+    def rollback_agent(self) -> dict[str, Any]:
+        if not self.lock.acquire(blocking=False):
+            raise ConflictError("A deploy or rollback is already running")
         try:
-            if operation == "deploy":
-                self._deploy(scope)
-            else:
-                self._restart(scope)
-            self._set_state("succeeded", operation, scope)
-        except Exception as error:
-            self._set_state("failed", operation, scope, str(error))
+            target = self._inactive_agent_slot()
+            self._roll_agent(target)
+            return {"ok": True, "slot": target}
+        finally:
+            self.lock.release()
+
+    def deploy(self, sha: str) -> dict[str, Any]:
+        with self.lock:
+            if sha == self.deployed_sha:
+                return {"sha": sha, "components": []}
+            head = deploy.head()
+            if head != sha:
+                raise ConflictError(f"{sha} is not the head of main ({head})")
+            paths = deploy.changed_paths(self.deployed_sha, sha, github.public)
+            components = deploy.components(paths)
+            self._deploy(sha, components, paths)
+            self.deployed_sha = sha
+            self._write_state()
+            return {"sha": sha, "components": components}
+
+    def _deploy(self, sha: str, components: list[str], paths: set[str] | None) -> None:
+        original_compose = COMPOSE_FILE.read_text()
+        changed: dict[str, deploy.FileState] = {}
+        restart_dreamdb = False
+        if "host" in components:
+            files = deploy.host_files(sha)
+            declared, mode = files[deploy.COMPOSE]
+            refuse_placeholders(declared.decode())
+            carried = carry_deployed_pins(original_compose, declared.decode())
+            restart_dreamdb = any(
+                compose_image(original_compose, service) != compose_image(carried, service) for service in PROTECTED_REPOSITORIES
+            )
+            files[deploy.COMPOSE] = (carried.encode(), mode)
+            changed = deploy.replace_files(HOME, files)
+        compose_changed = deploy.COMPOSE in changed
+        restart_bridge = "bridge" in components or compose_changed
+        target_slot = self._inactive_agent_slot() if "agent" in components or compose_changed else None
+        restarted: list[str] = []
+        try:
+            compose = COMPOSE_FILE.read_text()
+            if "bridge" in components:
+                compose = replace_compose_image_line(compose, "bridge", pinned_image("bridge", sha, IMAGE_WAIT_SECONDS))
+            if target_slot is not None:
+                image = (
+                    pinned_image(f"agent-{target_slot}", sha, IMAGE_WAIT_SECONDS)
+                    if "agent" in components
+                    else compose_image(compose, f"agent-{self.active_agent_slot}")
+                )
+                compose = replace_compose_image_line(compose, f"agent-{target_slot}", image)
+            self._atomic_write(COMPOSE_FILE, compose)
+            for project, restart in (("dreamdb", restart_dreamdb), ("bridge", restart_bridge)):
+                if restart:
+                    restarted.append(project)
+                    self._restart(project)
+            if target_slot is not None:
+                self._roll_agent(target_slot)
+        except Exception:
+            # Once the new slot has registered, it is the live generation. Keep that
+            # slot and its image intact so a failed drain never rolls the queue backwards.
+            if self.active_agent_slot == target_slot:
+                self._reload_host(paths)
+                raise
+            deploy.restore_files(HOME, changed)
+            self._atomic_write(COMPOSE_FILE, original_compose)
+            with contextlib.ExitStack() as restores:
+                for project in reversed(restarted):
+                    restores.callback(self._restart, project)
+            raise
+        self._reload_host(paths)
 
     @staticmethod
-    def _atomic_write(path: Path, content: str, suffix: str = ".new") -> None:
-        temporary = path.with_name(f"{path.name}{suffix}")
+    def _reload_host(paths: set[str] | None) -> None:
+        if deploy.touched(paths, deploy.UNITS):
+            run_command(["systemctl", "--user", "daemon-reload"])
+        if deploy.touched(paths, deploy.BACKUP_UNITS):
+            run_command(["systemctl", "--user", "restart", "loylex-backup.timer"])
+        if deploy.touched(paths, deploy.SUPERVISOR_FILES):
+            run_command(["systemd-run", "--user", "--on-active=10s", "systemctl", "--user", "restart", "loylex-supervisor.service"])
+
+    @staticmethod
+    def _atomic_write(path: Path, content: str) -> None:
+        temporary = path.with_name(f"{path.name}.new")
         temporary.write_text(content)
         os.replace(temporary, path)
 
-    @staticmethod
-    def _try_command(command: list[str], timeout: int = 900, cwd: Path | None = None) -> None:
-        subprocess.run(
-            command,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            cwd=cwd,
-        )
-
     def _run_pm3(self, arguments: list[str], timeout: int = 900) -> str:
-        if not COMPOSE_FILE.is_file():
-            raise SupervisorError(f"Missing PM3 Compose file: {COMPOSE_FILE}")
         delays = (0.5, 1.0, 2.0, 3.0)
         for attempt in range(len(delays) + 1):
             try:
@@ -200,48 +187,11 @@ class Supervisor:
                 time.sleep(delays[attempt])
         raise SupervisorError("pm3 failed: database is locked")
 
-    @staticmethod
-    def _project(component: str) -> str:
-        try:
-            return PM3_PROJECTS[component]
-        except KeyError as error:
-            raise SupervisorError(f"Unsupported PM3 component: {component}") from error
-
-    def _current_agent_slot(self) -> str | None:
-        saved_slot = self.active_agent_slot
-        running_slots = [
-            slot for slot in AGENT_SLOTS if service_state(slot) in ACTIVE_CONTAINER_STATES
-        ]
-        if saved_slot in AGENT_SLOTS:
-            if service_state(saved_slot) in ACTIVE_CONTAINER_STATES:
-                return saved_slot
-            if len(running_slots) == 1:
-                self.active_agent_slot = running_slots[0]
-                return running_slots[0]
-            return saved_slot
-        if len(running_slots) == 1:
-            self.active_agent_slot = running_slots[0]
-            return running_slots[0]
-        if len(running_slots) > 1:
-            raise SupervisorError("Both agent slots are active but no active slot is recorded")
-        return None
-
-    def _current_agent_container(self) -> str:
-        slot = self._current_agent_slot()
-        if slot is None:
-            raise SupervisorError("No active agent slot is available")
-        return CONTAINER_NAMES[slot]
-
     def _inactive_agent_slot(self) -> str:
-        current = self._current_agent_slot()
-        candidates = list(AGENT_SLOTS) if current is None else [slot for slot in AGENT_SLOTS if slot != current]
-        for slot in candidates:
-            if service_state(slot) not in ACTIVE_CONTAINER_STATES:
-                return slot
-        raise SupervisorError("No inactive agent slot is available; the draining slot may still be running")
-
-    def _check_agent(self) -> None:
-        run_command(["podman", "exec", self._current_agent_container(), "bun", "run", "check"])
+        target = next(slot for slot in AGENT_SLOTS if slot != self.active_agent_slot)
+        if service_state(target) in ACTIVE_CONTAINER_STATES:
+            raise SupervisorError("No inactive agent slot is available; the draining slot may still be running")
+        return target
 
     def _wait_inactive(self, component: str, timeout: int = AGENT_DRAIN_TIMEOUT_SECONDS) -> None:
         deadline = time.monotonic() + timeout
@@ -255,135 +205,38 @@ class Supervisor:
             f"{CONTAINER_NAMES[component]} did not drain within {timeout} seconds (state: {last_state})"
         )
 
-    def _remember_active_agent_slot(self, slot: str) -> None:
-        with self.lock:
-            self.active_agent_slot = slot
-            self.state["activeAgentSlot"] = slot
-            self.state["updatedAt"] = int(time.time())
-            self._write_state()
-
-    def _roll_agent(self, new_slot: str | None = None) -> None:
-        old_slot = self._current_agent_slot()
-        target = new_slot or self._inactive_agent_slot()
-        if target not in AGENT_SLOTS:
-            raise SupervisorError(f"Unsupported agent slot: {target}")
-        if old_slot == target:
-            raise SupervisorError(f"Agent slot {target} is already active")
-        if service_state(target) in ACTIVE_CONTAINER_STATES:
-            raise SupervisorError(f"Target agent slot is still active: {CONTAINER_NAMES[target]}")
-
-        target_project = self._project(target)
-        old_project = self._project(old_slot) if old_slot is not None else None
+    def _roll_agent(self, target: str) -> None:
+        old_slot = self.active_agent_slot
+        target_project = PM3_PROJECTS[target]
+        old_project = PM3_PROJECTS[old_slot]
         committed = False
+        compose = COMPOSE_FILE.read_text()
+        self._atomic_write(COMPOSE_FILE, with_agent_generation(compose, f"agent-{target}", next_agent_generation(compose)))
         try:
             self._run_pm3(["start", target_project, "--", "--force-recreate"], timeout=900)
             self._wait_healthy(target)
-            # The new process registers with the gateway before it starts polling. From this
-            # point on, new jobs have the new generation while the old worker drains its own.
-            self._remember_active_agent_slot(target)
+            # The new process registers with the bridge before it starts routing. From this
+            # point on, new events go to the new generation while the old worker drains its own.
+            self.active_agent_slot = target
+            self._write_state()
             committed = True
             self._run_pm3(["enable", target_project])
-            if old_project is not None:
-                self._run_pm3(["disable", old_project])
-                self._run_pm3(["stop", old_project], timeout=AGENT_DRAIN_TIMEOUT_SECONDS)
-                self._wait_inactive(old_slot)
+            self._run_pm3(["disable", old_project])
+            self._run_pm3(["stop", old_project], timeout=AGENT_DRAIN_TIMEOUT_SECONDS)
+            self._wait_inactive(old_slot)
         except Exception:
             if not committed:
-                self._try_command(
-                    [PM3_BINARY, "stop", target_project],
-                    timeout=AGENT_DRAIN_TIMEOUT_SECONDS,
-                    cwd=STACK_DIRECTORY,
-                )
-                self._try_command(
-                    [PM3_BINARY, "disable", target_project],
-                    cwd=STACK_DIRECTORY,
-                )
+                for arguments in (["stop", target_project], ["disable", target_project]):
+                    with contextlib.suppress(SupervisorError):
+                        self._run_pm3(arguments, timeout=AGENT_DRAIN_TIMEOUT_SECONDS)
             raise
 
-    def _pin_compose_image(self, content: str, component: str) -> str:
-        service = COMPOSE_SERVICES[component]
-        repository = SERVICE_REPOSITORIES[service]
-        tag = f"{repository}:main"
-        run_command(["podman", "pull", tag])
-        digest = run_command(["podman", "image", "inspect", tag, "--format", "{{.Digest}}"])
-        if not digest.startswith("sha256:") or len(digest) != 71:
-            raise SupervisorError(f"Invalid digest returned for {repository}")
-        return replace_compose_image_line(content, service, f"{repository}@{digest}")
-
-    def _deploy(self, scope: str) -> None:
-        components = selected_components(scope)
-        target_slot: str | None = None
-        if "agent" in components:
-            target_slot = self._inactive_agent_slot()
-            self._check_agent()
-
-        if not COMPOSE_FILE.is_file():
-            raise SupervisorError(f"Missing PM3 Compose file: {COMPOSE_FILE}")
-        original = COMPOSE_FILE.read_text()
-        updated = original
-        if "gateway" in components:
-            updated = self._pin_compose_image(updated, "gateway")
-        if target_slot is not None:
-            updated = self._pin_compose_image(updated, target_slot)
-
-        self._atomic_write(COMPOSE_FILE, updated)
-        agent_committed = False
-        try:
-            if "gateway" in components:
-                self._restart_gateway()
-            if target_slot is not None:
-                self._roll_agent(target_slot)
-                agent_committed = True
-        except Exception:
-            # Once the new slot has registered, it is the live generation. Keep that
-            # slot and its image intact so a failed drain never rolls the queue backwards.
-            if agent_committed or (target_slot is not None and self.active_agent_slot == target_slot):
-                raise
-            self._atomic_write(COMPOSE_FILE, original, ".rollback")
-            if "gateway" in components:
-                self._restart_gateway()
-            raise
-
-    def deploy_gateway(self, image: str, expected_commit: str) -> None:
-        with self.lock:
-            if self.worker is not None and self.worker.is_alive():
-                raise BusyError("Another supervisor operation is already active")
-            revision = run_command(
-                [
-                    "podman",
-                    "inspect",
-                    "--format",
-                    '{{ index .Config.Labels "org.opencontainers.image.revision" }}',
-                    "loylex-gateway",
-                ]
-            )
-            if revision != expected_commit:
-                raise SupervisorError("Installed gateway changed after review")
-            original = COMPOSE_FILE.read_text()
-            updated = replace_compose_image_line(original, "gateway", image)
-            self._atomic_write(COMPOSE_FILE, updated)
-            try:
-                self._restart_gateway()
-            except Exception:
-                self._atomic_write(COMPOSE_FILE, original)
-                self._restart_gateway()
-                raise
-
-    def _restart(self, scope: str) -> None:
-        components = selected_components(scope)
-        if "gateway" in components:
-            self._restart_gateway()
-        if "agent" in components:
-            self._check_agent()
-            self._roll_agent()
-
-    def _restart_gateway(self) -> None:
-        self._run_pm3(["restart", self._project("gateway"), "--no-build"], timeout=900)
-        self._wait_healthy("gateway")
+    def _restart(self, project: str) -> None:
+        self._run_pm3(["restart", PM3_PROJECTS[project], "--no-build"], timeout=900)
+        for service in PROJECT_SERVICES[project]:
+            self._wait_healthy(service)
 
     def _wait_healthy(self, component: str) -> None:
-        if component not in CONTAINER_NAMES:
-            raise SupervisorError(f"Unsupported health target: {component}")
         container = CONTAINER_NAMES[component]
         deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
         last_error = "service did not become healthy"
@@ -400,33 +253,15 @@ class Supervisor:
                     return
                 last_error = health.stderr.strip() or health.stdout.strip() or last_error
             else:
-                last_error = active or last_error
+                last_error = active
             time.sleep(2)
         raise SupervisorError(f"{component} failed health verification: {last_error}")
 
-    def _set_state(
-        self,
-        state: str,
-        operation: str,
-        scope: str,
-        error: str | None = None,
-    ) -> None:
-        with self.lock:
-            self.state = {
-                "state": state,
-                "operation": operation,
-                "scope": scope,
-                "updatedAt": int(time.time()),
-                "activeAgentSlot": self.active_agent_slot,
-            }
-            if error is not None:
-                self.state["error"] = error
-            self._write_state()
-
     def _write_state(self) -> None:
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         temporary = STATE_PATH.with_suffix(".new")
-        temporary.write_text(json.dumps(self.state, ensure_ascii=False) + "\n")
+        temporary.write_text(
+            json.dumps({"activeAgentSlot": self.active_agent_slot, "deployedSha": self.deployed_sha}) + "\n"
+        )
         os.replace(temporary, STATE_PATH)
 
 

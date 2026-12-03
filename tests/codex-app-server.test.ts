@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { AgentCancelledError, AgentLimitError, type AgentRun } from "../src/agent/agent-run.ts";
 import { runCodexAppServer } from "../src/agent/codex-app-server.ts";
 import type { AgentConfig } from "../src/agent/config.ts";
-import { workDocument } from "../src/gateway/presentation.ts";
+import { workDocument } from "../src/agent/router/presentation.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
 import { testAgentConfig } from "./fixtures/agent-config.ts";
 
@@ -21,6 +21,7 @@ function run(overrides: Partial<AgentRun>): AgentRun {
     prompt: "original",
     resumeThreadId: null,
     signal: new AbortController().signal,
+    environment: {},
     onEvent: async () => {},
     onUsage: async () => {},
     onReady: () => {},

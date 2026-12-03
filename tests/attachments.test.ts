@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { stageAttachments } from "../src/agent/attachments.ts";
-import type { GatewayClient } from "../src/agent/gateway.ts";
+import type { BridgeClient } from "../src/agent/bridge.ts";
 import type { AgentJob } from "../src/shared/types.ts";
 
 const directories: string[] = [];
@@ -41,14 +41,14 @@ function job(): AgentJob {
 }
 
 test("attachment cleanup removes the staged file and directory", async () => {
-  const gateway = {
+  const bridge = {
     downloadMedia: async (fileId: string) => {
       expect(fileId).toBe("file-4242");
       return new TextEncoder().encode("transient attachment");
     },
-  } as unknown as GatewayClient;
+  } satisfies Pick<BridgeClient, "downloadMedia">;
 
-  const staged = await stageAttachments(gateway, job());
+  const staged = await stageAttachments(bridge, job());
   const path = staged.files[0]?.path;
   expect(path).not.toBeNull();
   expect(path && existsSync(path)).toBe(true);

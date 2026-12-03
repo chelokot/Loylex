@@ -119,7 +119,17 @@ export function isClaudeLimitMessage(text: string): boolean {
 // usage record, and failure is attributable before the model answers.
 export async function runClaudeCode(
   config: AgentConfig,
-  { instructions, prompt, resumeThreadId, complex, signal, onEvent, onUsage, onReady }: AgentRun,
+  {
+    instructions,
+    prompt,
+    resumeThreadId,
+    complex,
+    signal,
+    environment,
+    onEvent,
+    onUsage,
+    onReady,
+  }: AgentRun,
 ): Promise<AgentRunResult> {
   if (signal.aborted) throw new AgentCancelledError();
   const threadId = resumeThreadId ?? crypto.randomUUID();
@@ -156,13 +166,14 @@ export async function runClaudeCode(
       cwd: config.repositoryPath,
       env: {
         ...process.env,
+        ...environment,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         DISABLE_AUTOUPDATER: "1",
         LOYLEX_MEMORY_PATH: config.memoryPath,
         ...(config.claudeProxy
           ? {
               HTTPS_PROXY: config.claudeProxy,
-              NO_PROXY: "localhost,127.0.0.1,loylex-gateway,host.containers.internal",
+              NO_PROXY: "localhost,127.0.0.1,loylex-bridge,host.containers.internal",
             }
           : {}),
       },

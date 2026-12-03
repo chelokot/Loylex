@@ -4,7 +4,7 @@ import {
   editedMessageForUpdate,
   editedMessageText,
   editedSteerPrompt,
-} from "../src/gateway/edited-message.ts";
+} from "../src/agent/router/edited-message.ts";
 import type { TelegramMessage, TelegramUpdate } from "../src/shared/types.ts";
 
 function message(text: string): TelegramMessage {

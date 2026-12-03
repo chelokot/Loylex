@@ -129,14 +129,18 @@ function describeAntigravityTool(
   return target ? `${toolName}: ${target}`.slice(0, 500) : `Used ${toolName}`.slice(0, 500);
 }
 
-function antigravityEnv(config: AgentConfig): Record<string, string> {
+function antigravityEnv(
+  config: AgentConfig,
+  environment: Record<string, string>,
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
   }
+  Object.assign(env, environment);
   env.LOYLEX_MEMORY_PATH = config.memoryPath;
   if (config.antigravityProxy) {
-    const noProxy = "localhost,127.0.0.1,gateway,loylex-gateway,host.containers.internal";
+    const noProxy = "localhost,127.0.0.1,bridge,loylex-bridge,host.containers.internal";
     env.HTTP_PROXY = config.antigravityProxy;
     env.HTTPS_PROXY = config.antigravityProxy;
     env.http_proxy = config.antigravityProxy;
@@ -149,7 +153,16 @@ function antigravityEnv(config: AgentConfig): Record<string, string> {
 
 export async function runAntigravity(
   config: AgentConfig,
-  { instructions, prompt, resumeThreadId, signal, onEvent, onUsage, onReady }: AgentRun,
+  {
+    instructions,
+    prompt,
+    resumeThreadId,
+    signal,
+    environment,
+    onEvent,
+    onUsage,
+    onReady,
+  }: AgentRun,
 ): Promise<AgentRunResult> {
   if (signal.aborted) throw new AgentCancelledError();
   const args = [
@@ -171,7 +184,7 @@ export async function runAntigravity(
   ];
   const child = Bun.spawn(args, {
     cwd: config.repositoryPath,
-    env: antigravityEnv(config),
+    env: antigravityEnv(config, environment),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",

@@ -34,6 +34,7 @@ function run(overrides: Partial<AgentRun>): AgentRun {
     prompt: "hello",
     resumeThreadId: null,
     signal: new AbortController().signal,
+    environment: {},
     onEvent: async () => {},
     onUsage: async () => {},
     onReady: () => {},

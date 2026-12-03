@@ -1,327 +1,264 @@
-import hashlib
-import base64
 import json
 import time
-from unittest import mock
 
-from approval_fixtures import ApprovalTestCase, LocalApprovals, broker
-import loylex_approval_packages as packages
+from approval_fixtures import ApprovalTestCase
+from host_fakes import wait_until
+import loylex_approval_kinds as kinds
+import loylex_approvals as broker
+from loylex_approval_host import ApprovalError
+
+HEAD = "a" * 40
 
 
-class ApprovalTest(ApprovalTestCase):
-    def test_fork_creation_waits_for_approval_and_saves_exact_request(self) -> None:
-        operation = {
-            "kind": "github", "repository": "upstream/project", "method": "POST",
-            "resource": "forks", "body": {"default_branch_only": True, "name": "project-fork"},
-        }
-        with mock.patch.object(self.approvals, "_github", return_value={"status": 202}) as api:
-            identifier = self.submit(operation)
-            saved = json.loads((self.approvals.root / identifier / "operation.json").read_bytes())
-            self.assertEqual(saved, operation)
-            self.assertIn(b'"resource": "forks"', self.approvals.messages[0][2])
-            api.assert_not_called()
-            self.assertFalse(self.callback(identifier, user=849670500)["accepted"])
-            api.assert_not_called()
-            self.assertTrue(self.callback(identifier)["accepted"])
-            self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-            api.assert_called_once_with(operation)
-            self.assertFalse(self.callback(identifier)["accepted"])
-            api.assert_called_once()
+def command(text: str, timeout: int = 30, cwd: str | None = None) -> dict:
+    return {"kind": "command", "command": text, "cwd": cwd, "timeoutSeconds": timeout}
 
-    def test_fork_validation_only_allows_personal_default_branch_forks(self) -> None:
-        operation = {
-            "kind": "github", "repository": "upstream/project", "method": "POST",
-            "resource": "forks", "body": {"default_branch_only": True},
-        }
-        self.approvals._validate_operation(operation)
-        for method in ("GET", "PATCH", "PUT", "DELETE"):
-            with self.subTest(method=method), self.assertRaises(broker.ApprovalError):
-                self.approvals._validate_operation({**operation, "method": method})
-        for body in ({}, {"default_branch_only": False}, {"default_branch_only": 1},
-                     {"default_branch_only": "true"},
-                     {"default_branch_only": True, "organization": "other-owner"}):
-            with self.subTest(body=body), self.assertRaises(broker.ApprovalError):
-                self.approvals._validate_operation({**operation, "body": body})
-        for name in (None, True, "", ".", "..", "../fork", "a/b", "a b", "a\n", "a" * 101):
-            with self.subTest(name=name), self.assertRaises(broker.ApprovalError):
-                self.approvals._validate_operation({
-                    **operation, "body": {"default_branch_only": True, "name": name},
-                })
-        for resource in ("forks/1", "forks/../issues", "forks/", "forks?organization=other"):
-            with self.subTest(resource=resource), self.assertRaises(broker.ApprovalError):
-                self.approvals._validate_operation({**operation, "resource": resource})
 
-    def test_fork_pr_snapshots_both_repositories_and_rechecks_both_branches(self) -> None:
-        fork = self.directory / "fork.git"
-        self.git("clone", "--bare", str(self.remote), str(fork))
-        self.git("push", str(fork), f"{self.new_sha}:refs/heads/feature")
-        self.approvals.remotes["https://github.com/contributor/fork.git"] = fork
-        operation = {
-            "kind": "pull-request", "repository": "owner/repository",
-            "headRepository": "contributor/fork", "head": "feature", "base": "main",
-            "title": "Change", "body": "Reviewed change",
-        }
-        identifier = self.submit(operation)
-        directory = self.approvals.root / identifier
-        saved = json.loads((directory / "operation.json").read_bytes())
-        self.assertEqual((saved["headSha"], saved["baseSha"]), (self.new_sha, self.old_sha))
-        package = (directory / "package.txt").read_text()
-        self.assertIn('"headRepository": "contributor/fork"', package)
-        self.assertIn("-before\n+after", package)
-        with mock.patch.object(self.approvals, "_github", return_value={"number": 1}) as api:
-            self.assertTrue(self.callback(identifier)["accepted"])
-            self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-            api.assert_called_once_with({
-                "repository": "owner/repository", "resource": "pulls", "method": "POST",
-                "body": {"head": "contributor:feature", "head_repo": "fork", "base": "main",
-                         "title": "Change", "body": "Reviewed change"},
-            })
-        self.git("--git-dir", str(self.remote), "fetch", str(self.source), self.new_sha)
-        for repository, ref, original, changed in (
-            (fork, "refs/heads/feature", self.new_sha, self.old_sha),
-            (self.remote, "refs/heads/main", self.old_sha, self.new_sha),
-        ):
-            with self.subTest(ref=ref):
-                identifier = self.submit(operation)
-                self.git("--git-dir", str(repository), "update-ref", ref, changed)
-                with mock.patch.object(self.approvals, "_github") as api:
-                    message_id = self.approvals.status(identifier)["message_id"]
-                    self.assertTrue(self.callback(identifier, message=message_id)["accepted"])
-                    self.assertEqual(self.wait_execution(identifier)["state"], "failed")
-                    api.assert_not_called()
-                self.git("--git-dir", str(repository), "update-ref", ref, original)
+class MergeApprovalTest(ApprovalTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.github.pull(12, HEAD)
 
-    def test_same_repository_pr_and_invalid_head_repository(self) -> None:
-        self.git("push", str(self.remote), f"{self.new_sha}:refs/heads/feature")
-        operation = {
-            "kind": "pull-request", "repository": "owner/repository", "head": "feature",
-            "base": "main", "title": "Change", "body": "",
-        }
-        identifier = self.submit(operation)
-        with mock.patch.object(self.approvals, "_github", return_value={"number": 1}) as api:
-            self.assertTrue(self.callback(identifier)["accepted"])
-            self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-            self.assertEqual(api.call_args[0][0]["body"], {
-                "head": "feature", "base": "main", "title": "Change", "body": "",
-            })
-        for repository in ("../user", "owner/repo/extra", "https://github.com/owner/repo", None):
-            with self.subTest(repository=repository), self.assertRaises(broker.ApprovalError):
-                self.approvals._validate_operation({**operation, "headRepository": repository})
+    def test_merge_notice_shows_title_link_and_collapsed_file_list(self) -> None:
+        identifier = self.submit({"kind": "merge", "pr": 12})
+        notice = self.telegram.sent("sendRichMessage")[-1]
+        markdown = notice["rich_message"]["markdown"]
+        self.assertIn(r"Teach the \*router\* \<new\> tricks", markdown)
+        self.assertIn("https://github.com/chelokot/Loylex/pull/12", markdown)
+        self.assertIn("head aaaaaaa · base main fffffff\n\n**0 protected paths changed**\n\n"
+                      "<details><summary>2 paths, protected first</summary>\n\n- docs/notes\\_v2.md\n- src/agent/router.ts\n\n</details>",
+                      markdown)
+        self.assertEqual(notice["reply_markup"]["inline_keyboard"][0], [
+            {"text": "Approve", "callback_data": f"approve:{identifier}"},
+            {"text": "Reject", "callback_data": f"cancel:{identifier}"},
+        ])
+        self.assertEqual(notice["reply_parameters"]["message_id"], 10)
+        self.assertEqual(self.approvals.status(identifier), {"id": identifier, "state": "pending", "result": None})
 
-    def test_full_diff_and_approved_push(self) -> None:
-        identifier = self.submit()
-        document = self.approvals.messages[0][2]
-        self.assertIn(b"-before", document)
-        self.assertIn(b"+after", document)
-        self.assertEqual(
-            hashlib.sha256(document).hexdigest(),
-            self.approvals.status(identifier)["digest"],
-        )
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.old_sha)
+    def test_approve_reviews_and_merges_exactly_the_shown_head(self) -> None:
+        identifier = self.submit({"kind": "merge", "pr": 12})
         self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-        self.assertFalse(any(
-            method == "sendMessage" and "succeeded" in payload.get("text", "")
-            for method, payload, _ in self.approvals.messages
-        ))
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.new_sha)
-        self.assertFalse(self.callback(identifier)["accepted"])
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
+        self.assertEqual([name for name, _ in self.github.mutations], ["addPullRequestReview", "mergePullRequest"])
+        self.assertTrue(all(variables["head"] == HEAD for _, variables in self.github.mutations))
+        self.assertIn("✅ Done", self.telegram.sent("editMessageText")[-1]["rich_message"]["markdown"])
 
-    def test_decision_edits_original_notice_and_removes_buttons(self) -> None:
-        for action, decision in (("approve", "✅ Одобрено"), ("cancel", "❌ Не одобрено")):
-            with self.subTest(action=action):
-                identifier = self.submit()
-                notice = self.approvals.messages[-1][1]
-                message_id = self.approvals.status(identifier)["message_id"]
-                self.assertTrue(self.callback(identifier, message=message_id, action=action)["accepted"])
-                edits = [payload for method, payload, _ in self.approvals.messages
-                         if method == "editMessageText" and payload["message_id"] == message_id]
-                self.assertEqual(edits, [{
-                    "chat_id": notice["chat_id"],
-                    "message_id": message_id,
-                    "text": notice["text"] + "\n\n" + decision,
-                    "reply_markup": {"inline_keyboard": []},
-                }])
-                self.assertFalse(self.callback(identifier, message=message_id, action=action)["accepted"])
-                if action == "approve":
-                    self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
+    def test_operator_authored_pull_request_merges_without_self_review(self) -> None:
+        self.github.pull(13, HEAD, author="chelokot")
+        identifier = self.submit({"kind": "merge", "pr": 13})
+        self.callback(identifier)
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
+        self.assertEqual([name for name, _ in self.github.mutations], ["mergePullRequest"])
 
-    def test_failed_notice_edit_does_not_change_decision_or_block_execution(self) -> None:
-        for action, expected, error in (("approve", "succeeded", OSError("offline")),
-                                        ("cancel", "cancelled", broker.ApprovalError("offline"))):
-            identifier = self.submit()
-            message_id = self.approvals.status(identifier)["message_id"]
-            with mock.patch.object(self.approvals, "_telegram", side_effect=error):
-                self.assertTrue(self.callback(identifier, message=message_id, action=action)["accepted"])
-                self.assertEqual(self.wait_execution(identifier)["state"], expected)
-            if action == "approve":
-                # Restore the disposable remote for the next request's lease.
-                self.git("--git-dir", str(self.remote), "update-ref", "refs/heads/main", self.old_sha)
+    def test_head_moved_after_the_notice_fails_without_merging(self) -> None:
+        identifier = self.submit({"kind": "merge", "pr": 12})
+        self.github.pulls[12]["headRefOid"] = "b" * 40
+        self.callback(identifier)
+        status = self.wait_execution(identifier)
+        self.assertEqual(status["state"], "failed")
+        self.assertIn("head or base changed", status["result"]["output"])
+        self.assertEqual(self.github.mutations, [])
 
-    def test_other_user_copied_button_and_wrong_chat_fail(self) -> None:
-        identifier = self.submit()
-        self.assertFalse(self.callback(identifier, user=849670500)["accepted"])
-        self.assertFalse(self.callback(identifier, message=103)["accepted"])
-        self.assertFalse(self.callback(identifier, chat=-101)["accepted"])
-        self.assertEqual(self.approvals.status(identifier)["state"], "pending")
-        self.assertFalse(any(method == "editMessageText" for method, _, _ in self.approvals.messages))
+    def test_protected_paths_lead_the_notice_and_junk_files_cannot_hide_them(self) -> None:
+        junk: dict[str, str | None] = {f"src/agent/junk{index:03}.ts": "junk" for index in range(150)}
+        self.github.pull(15, "c" * 40, changes={**junk, "src/bridge/server.ts": None, "deploy/zz.sh": "x"})
+        self.submit({"kind": "merge", "pr": 15})
+        markdown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]
+        self.assertIn("**2 protected paths changed**", markdown)
+        self.assertIn("<summary>152 paths, protected first</summary>\n\n- **deploy/zz.sh**\n- **src/bridge/server.ts**\n"
+                      "- src/agent/junk000.ts\n", markdown)
+        self.assertIn("- src/agent/junk097.ts\n- … 52 more\n", markdown)
 
-    def test_expired_and_cancelled_requests_do_not_execute(self) -> None:
-        identifier = self.submit()
+    def test_a_pull_request_into_another_branch_is_refused_before_any_notice(self) -> None:
+        self.github.pulls[12]["baseRefName"] = "harmless-base"
+        with self.assertRaisesRegex(ApprovalError, "targets harmless-base; only merges into main"):
+            self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": {"kind": "merge", "pr": 12}})
+        self.assertEqual(self.telegram.sent("sendRichMessage"), [])
+
+    def test_retargeting_after_the_notice_fails_without_merging(self) -> None:
+        for change in ({"baseRefName": "harmless-base"}, {"baseRefOid": "d" * 40}):
+            with self.subTest(change=change):
+                self.github.pull(12, HEAD)
+                identifier = self.submit({"kind": "merge", "pr": 12})
+                self.github.pulls[12].update(change)
+                self.callback(identifier)
+                status = self.wait_execution(identifier)
+                self.assertEqual(status["state"], "failed")
+                self.assertIn("head or base changed", status["result"]["output"])
+                self.assertEqual(self.github.mutations, [])
+
+    def test_reject_comments_and_closes_the_pull_request(self) -> None:
+        identifier = self.submit({"kind": "merge", "pr": 12})
         self.assertTrue(self.callback(identifier, action="cancel")["accepted"])
+        wait_until(lambda: self.github.pulls[12]["state"] == "CLOSED")
+        self.assertEqual(self.github.mutations, [("addComment", {"id": "PR_12", "body": "Rejected by the operator in Telegram"})])
+        self.assertEqual(self.approvals.status(identifier)["state"], "rejected")
+
+    def test_closed_pull_request_is_refused_before_any_notice(self) -> None:
+        self.github.pulls[12]["state"] = "MERGED"
+        with self.assertRaisesRegex(ApprovalError, "merged"):
+            self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": {"kind": "merge", "pr": 12}})
+        self.assertEqual(self.telegram.calls, [])
+
+    def test_poller_shows_github_approval_then_merge_and_closure(self) -> None:
+        merged = self.submit({"kind": "merge", "pr": 12})
+        self.github.pull(14, HEAD)
+        closed = self.submit({"kind": "merge", "pr": 14})
+        self.approvals.poll()
+        self.assertEqual(self.approvals.status(merged)["state"], "pending")
+        self.github.pulls[12]["viewerLatestReview"] = {"state": "APPROVED"}
+        self.approvals.poll()
+        self.assertEqual(self.approvals.status(merged)["state"], "approved")
+        edit = self.telegram.sent("editMessageText")[-1]
+        self.assertIn("Approved on GitHub, waiting for merge", edit["rich_message"]["markdown"])
+        self.assertEqual(edit["reply_markup"], {"inline_keyboard": []})
+        self.assertFalse(self.callback(merged)["accepted"])
+        self.github.pulls[12]["state"] = "MERGED"
+        self.github.pulls[14]["state"] = "CLOSED"
+        self.approvals.poll()
+        self.assertEqual(self.approvals.status(merged), {"id": merged, "state": "done", "result": {"exitCode": None, "output": "Merged on GitHub"}})
+        self.assertEqual(self.approvals.status(closed)["state"], "rejected")
+        edits = len(self.telegram.sent("editMessageText"))
+        self.approvals.poll()
+        self.assertEqual(len(self.telegram.sent("editMessageText")), edits)
+
+
+class CommandApprovalTest(ApprovalTestCase):
+    def test_notice_shows_the_exact_command_in_a_collapsed_code_block(self) -> None:
+        text = "printf '```\\n' && rm -rf /tmp/x"
+        self.submit(command(text, cwd="/srv/data"))
+        markdown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]
+        self.assertIn(f"<details><summary>bash -lc</summary>\n\n````bash\n{text}\n````\n\n</details>", markdown)
+        self.assertIn(r"Working directory: /srv/data · timeout 30 s", markdown)
+
+    def test_approved_command_runs_once_with_exit_code_and_combined_output(self) -> None:
+        identifier = self.submit(command("echo out; echo err >&2; exit 3", cwd=str(self.host.home)))
+        self.assertEqual(self.approvals.status(identifier)["result"], None)
+        self.callback(identifier)
+        status = self.wait_execution(identifier)
+        self.assertEqual(status, {"id": identifier, "state": "failed", "result": {"exitCode": 3, "output": "out\nerr\n"}})
         self.assertFalse(self.callback(identifier)["accepted"])
-        self.assertEqual(self.approvals.status(identifier)["state"], "cancelled")
-        second = self.submit()
-        self.approvals._update(second, created=int(time.time()) - 3601)
-        self.assertFalse(self.callback(second, message=104)["accepted"])
-        self.assertEqual(self.approvals.status(second)["state"], "expired")
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.old_sha)
+        success = self.submit(command("pwd"))
+        self.callback(success)
+        self.assertEqual(self.wait_execution(success)["result"]["exitCode"], 0)
 
-    def test_lease_rejects_branch_moved_after_review(self) -> None:
-        identifier = self.submit()
-        (self.source / "file.txt").write_text("concurrent\n")
-        self.git("commit", "-am", "Concurrent")
-        concurrent = self.git("rev-parse", "HEAD")
-        self.git("push", str(self.remote), "HEAD:main")
-        self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "failed")
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), concurrent)
+    def test_output_keeps_the_last_64_kib_and_timeout_kills_the_process_group(self) -> None:
+        identifier = self.submit(command("head -c 70000 /dev/zero | tr '\\0' x; echo END"))
+        self.callback(identifier)
+        output = self.wait_execution(identifier)["result"]["output"]
+        self.assertEqual(len(output), 64 * 1024)
+        self.assertTrue(output.endswith("xEND\n"))
+        marker = self.host.home / "survivor"
+        slow = self.submit(command(f"(sleep 2; touch {marker}) & sleep 5", timeout=1))
+        self.callback(slow)
+        status = self.wait_execution(slow)
+        self.assertEqual((status["state"], status["result"]["exitCode"]), ("failed", None))
+        self.assertIn("killed after 1 s", status["result"]["output"])
+        time.sleep(2.5)
+        self.assertFalse(marker.exists())
 
-    def test_tampered_snapshot_fails_closed(self) -> None:
-        identifier = self.submit()
-        path = self.approvals.root / identifier / "package.txt"
-        path.chmod(0o600)
-        path.write_bytes(b"harmless-looking replacement")
-        self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "failed")
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.old_sha)
 
-    def test_protected_messages_survive_restart_and_mixed_bulk_delete(self) -> None:
-        self.submit()
-        for method in (
-            "editMessageText",
-            "EDITMESSAGECAPTION",
-            "editMessageMedia",
-            "editMessageReplyMarkup",
-            "deleteMessage",
-            "deleteMessages",
-        ):
-            self.assertFalse(
-                self.approvals.telegram_allowed(
-                    method,
-                    {"chat_id": -100, "message_id": 101, "message_ids": [99, 101]},
-                )
-            )
-        self.assertTrue(
-            self.approvals.telegram_allowed("editMessageText", {"chat_id": -100, "message_id": 99})
-        )
-        self.assertFalse(
-            self.approvals.telegram_allowed("editMessageText", {"inline_message_id": "opaque"})
-        )
-        self.assertFalse(self.approvals.telegram_allowed("SETWEBHOOK", {}))
-        self.assertFalse(self.approvals.telegram_allowed("deleteForumTopic", {"chat_id": -100}))
-        self.approvals.database.close()
-        self.approvals = LocalApprovals(self.directory / "broker", self.remote)
-        self.assertFalse(
-            self.approvals.telegram_allowed("deleteMessage", {"chat_id": -100, "message_id": 102})
-        )
-
-    def test_stale_fork_new_branch_reviews_contribution_not_upstream_history(self) -> None:
-        upstream = self.directory / "upstream.git"
-        self.git("clone", "--bare", str(self.source), str(upstream))
-        self.approvals.remotes["https://github.com/upstream/project.git"] = upstream
-        (self.source / "contribution.txt").write_text("actual contribution\n")
-        self.git("add", "contribution.txt")
-        self.git("commit", "-m", "Contribution")
-        contribution = self.git("rev-parse", "HEAD")
-        bundle = self.directory / "contribution.bundle"
-        # Upstream prerequisites are absent from the stale fork.
-        self.git("bundle", "create", str(bundle), "HEAD", "^" + self.new_sha)
-        operation = {**self.operation, "ref": "refs/heads/contribution", "newSha": contribution,
-                     "bundle": base64.b64encode(bundle.read_bytes()).decode()}
-        with mock.patch.object(self.approvals, "_fork_parent", return_value="upstream/project"):
-            identifier = self.submit(operation)
-        package = self.approvals.messages[0][2]
-        self.assertIn(b"actual contribution", package)
-        self.assertNotIn(b"-before\n+after", package)
-        self.assertNotIn(b"    Change\n", package)
-        saved = json.loads((self.approvals.root / identifier / "operation.json").read_bytes())
-        self.assertEqual(saved["reviewBaseSha"], self.new_sha)
-        self.assertEqual(saved["reviewBaseRepository"], "upstream/project")
-        self.assertEqual(saved["forkBaseSha"], self.old_sha)
-        self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "contribution"), contribution)
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.old_sha)
-
-    def test_existing_fork_branch_does_not_hide_changes_against_upstream(self) -> None:
-        with mock.patch.object(self.approvals, "_fork_parent", side_effect=AssertionError("unexpected")):
-            self.submit()
-        self.assertIn(b"-before\n+after", self.approvals.messages[0][2])
-
-    def test_new_branch_fetches_bundle_prerequisites_and_shows_only_new_changes(
-        self,
-    ) -> None:
-        operation = {**self.operation, "ref": "refs/heads/review"}
+class GitHubApprovalTest(ApprovalTestCase):
+    def test_call_runs_with_the_operator_token_and_returns_status_and_body(self) -> None:
+        operation = {"kind": "github", "method": "POST", "path": "/repos/chelokot/Loylex/issues", "body": {"title": "Bug"}}
         identifier = self.submit(operation)
-        document = self.approvals.messages[0][2]
-        self.assertNotIn(b"    Initial", document)
-        self.assertIn(b"    Change", document)
-        self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-        self.assertEqual(
-            self.git("--git-dir", str(self.remote), "rev-parse", "review"), self.new_sha
-        )
+        markdown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]
+        self.assertIn("POST /repos/chelokot/Loylex/issues", markdown)
+        self.assertIn('<details><summary>Body</summary>\n\n```json\n{\n  "title": "Bug"\n}\n```', markdown)
+        self.callback(identifier)
+        status = self.wait_execution(identifier)
+        self.assertEqual(status["state"], "done")
+        self.assertTrue(status["result"]["output"].startswith("HTTP 201\n"))
+        method, path, body, headers = self.github.requests[-1]
+        self.assertEqual((method, path, json.loads(body)), ("POST", "/repos/chelokot/Loylex/issues", {"title": "Bug"}))
+        self.assertEqual(headers["authorization"], "Bearer operator-token")
 
-    def test_contribution_history_is_bounded_and_discarded_once_finished(self) -> None:
-        with mock.patch.object(self.approvals, "_git", side_effect=self.approvals._git) as git:
-            identifier = self.submit()
-        fetches = [call.args for call in git.call_args_list if call.args[1] == "fetch"]
-        self.assertTrue(fetches)
-        for arguments in fetches:
-            self.assertEqual(arguments[3:5], ("--depth", str(packages.CONTRIBUTION_HISTORY_DEPTH)))
-        repository = self.approvals.root / identifier / "repository.git"
-        self.assertTrue(self.callback(identifier)["accepted"])
-        self.assertEqual(self.wait_execution(identifier)["state"], "succeeded")
-        self.assertTrue(repository.exists())
-        pending = self.submit({**self.operation, "ref": "refs/heads/review"})
-        self.assertFalse(repository.exists())
-        self.assertTrue((self.approvals.root / pending / "repository.git").exists())
 
-    def test_bounded_fetch_transfers_nothing_for_commits_already_present(self) -> None:
-        directory = self.directory / "snapshot"
-        self.git("init", "--bare", str(directory / "repository.git"))
-        with mock.patch.object(self.approvals, "_git", side_effect=self.approvals._git) as git:
-            self.approvals._fetch(directory, "owner/repository", self.old_sha, 1000)
-            self.approvals._fetch(directory, "owner/repository", self.old_sha, 1000)
-        self.assertEqual([call.args[1] for call in git.call_args_list], ["cat-file", "fetch", "cat-file"])
+class ApprovalBoundaryTest(ApprovalTestCase):
+    def test_requests_outside_the_protocol_are_refused(self) -> None:
+        for operation in (
+            {"kind": "push", "repository": "chelokot/Loylex"},
+            {"kind": "merge", "pr": "12"},
+            {"kind": "merge", "pr": 12, "extra": True},
+            {"kind": "command", "command": "", "cwd": None, "timeoutSeconds": 10},
+            {"kind": "command", "command": "ls", "cwd": "relative", "timeoutSeconds": 10},
+            {"kind": "command", "command": "ls", "cwd": None, "timeoutSeconds": 0},
+            {"kind": "github", "method": "GET", "path": "/user", "body": None},
+            {"kind": "github", "method": "POST", "path": "//evil.example/x", "body": None},
+            {"kind": "github", "method": "POST", "path": "https://evil.example/x", "body": None},
+            {"kind": "github", "method": "POST", "path": "/a b", "body": None},
+        ):
+            with self.subTest(operation=operation), self.assertRaises(ApprovalError):
+                self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": operation})
+        self.assertEqual(self.telegram.calls, [])
 
-    def test_approval_notice_is_concise_and_replies_to_package(self) -> None:
-        identifier = self.submit()
-        document = self.approvals.messages[0][1]
-        notice = self.approvals.messages[1][1]
-        self.assertIn("Проверка операции: push", document["caption"])
-        self.assertEqual(notice["text"], "@Chelokot\n\nTLDR: Изменяется тестовый файл.")
-        self.assertEqual(notice["reply_parameters"], {"message_id": 101})
-        self.assertEqual(
-            notice["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
-            f"approve:{identifier}",
-        )
+    def test_only_the_live_operator_on_the_unedited_original_message_decides(self) -> None:
+        identifier = self.submit(command("true"))
+        for refused in (
+            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True}, {"inaccessible": True},
+        ):
+            with self.subTest(refused=refused):
+                self.assertFalse(self.callback(identifier, **refused)["accepted"])
+        self.assertFalse(self.approvals.callback({
+            "from": {"id": broker.OPERATOR_ID, "is_bot": True},
+            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}, "date": 1_800_000_000},
+            "data": f"approve:{identifier}",
+        })["accepted"])
+        self.assertFalse(self.approvals.callback({
+            "from": {"id": broker.OPERATOR_ID, "is_bot": False},
+            "inline_message_id": "AAAAAQ",
+            "data": f"approve:{identifier}",
+        })["accepted"])
+        self.assertFalse(self.callback(identifier, action="other")["accepted"])
         self.assertEqual(self.approvals.status(identifier)["state"], "pending")
+        self.assertEqual(self.telegram.sent("editMessageText"), [])
 
-    def test_review_failure_is_advisory(self) -> None:
-        with mock.patch.object(self.approvals, "_review", side_effect=RuntimeError("offline")):
-            identifier = self.submit()
-        self.assertIn("TLDR недоступен", self.approvals.status(identifier)["review"])
+    def test_expired_and_rejected_requests_never_execute(self) -> None:
+        rejected = self.submit(command("true"))
+        self.assertTrue(self.callback(rejected, action="cancel")["accepted"])
+        self.assertFalse(self.callback(rejected)["accepted"])
+        self.assertEqual(self.approvals.status(rejected)["result"]["output"], "Rejected by the operator")
+        expired = self.submit(command("true"))
+        self.approvals.database.execute("UPDATE approvals SET created=created-3601 WHERE id=?", (expired,))
+        self.assertEqual(self.callback(expired), {"accepted": False, "state": "rejected"})
+        self.assertEqual(self.approvals.status(expired)["result"]["output"], "Expired")
+        polled = self.submit(command("true"))
+        self.approvals.database.execute("UPDATE approvals SET created=created-3601 WHERE id=?", (polled,))
+        self.approvals.poll()
+        self.assertEqual(self.approvals.status(polled)["state"], "rejected")
+        self.assertIn("❌ Expired", self.telegram.sent("editMessageText")[-1]["rich_message"]["markdown"])
 
-    def test_unknown_callback_is_ignored_and_interrupted_execution_is_not_replayed(
-        self,
-    ) -> None:
-        self.assertFalse(self.callback("0" * 32)["accepted"])
-        identifier = self.submit()
-        self.approvals._update(identifier, state="executing")
+    def test_interrupted_execution_is_failed_on_restart_and_never_replayed(self) -> None:
+        identifier = self.submit(command("true"))
+        self.approvals.database.execute("UPDATE approvals SET state='executing' WHERE id=?", (identifier,))
+        self.approvals.database.commit()
         self.approvals.database.close()
-        self.approvals = LocalApprovals(self.directory / "broker", self.remote)
-        self.assertEqual(self.approvals.status(identifier)["state"], "interrupted")
+        self.approvals = broker.Approvals(self.host.home / "approvals")
+        self.assertEqual(self.approvals.status(identifier)["state"], "failed")
+        self.assertIn("Interrupted", self.approvals.status(identifier)["result"]["output"])
         self.assertFalse(self.callback(identifier)["accepted"])
-        self.assertEqual(self.git("--git-dir", str(self.remote), "rev-parse", "main"), self.old_sha)
+
+    def test_failed_telegram_notice_fails_the_request(self) -> None:
+        self.telegram.failing.add("sendRichMessage")
+        with self.assertRaisesRegex(ApprovalError, "sendRichMessage"):
+            self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": command("true")})
+        state = self.approvals.database.execute("SELECT state FROM approvals").fetchone()[0]
+        self.assertEqual(state, "failed")
+
+    def test_failed_decision_edit_does_not_block_execution(self) -> None:
+        identifier = self.submit(command("true"))
+        self.telegram.failing.add("editMessageText")
+        self.assertTrue(self.callback(identifier)["accepted"])
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
+
+    def test_queue_limits_per_chat(self) -> None:
+        for _ in range(3):
+            self.submit(command("true"))
+        with self.assertRaisesRegex(ApprovalError, "queue limit"):
+            self.submit(command("true"))
+        self.submit(command("true"), chat=-200)
+
+    def test_markdown_escaping_cannot_break_out_of_code_blocks(self) -> None:
+        self.assertEqual(kinds.code_block("bash", "a ``` b ```` c"), "`````bash\na ``` b ```` c\n`````")
+        self.assertEqual(kinds.escaped("*a* [b](c) <d>"), r"\*a\* \[b\]\(c\) \<d\>")
+        self.assertEqual(kinds.escaped("/srv/data-1.2:x"), "/srv/data-1.2:x")

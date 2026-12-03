@@ -18,5 +18,5 @@ Put conditional detail in `references` and deterministic repeated mechanics in
 or contradictory guidance rather than accumulating exceptions.
 
 Review the diff for private memory, credentials, chat content, and host-specific secrets before
-committing. Run the repository checks, make a clear commit, pull with rebase, and push only to
-Loylex's own repository.
+committing. Run the repository checks, make a clear commit on a branch, and land it through a
+pull request to Loylex's own repository ([../github-approval/SKILL.md](../github-approval/SKILL.md)).

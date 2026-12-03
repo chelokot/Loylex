@@ -20,43 +20,47 @@ write_state() {
   mv -f -- "$temporary" "$state_file"
 }
 
-latest_message_id() {
-  jq -r '[.results[]?.messageId // 0] | max // 0'
+source_messages_after() {
+  loylex query messages query "$(jq -nc \
+    --argjson chat "$source_chat_id" --argjson user "$source_user_id" \
+    --argjson after "$1" --arg direction "$2" --argjson limit "$3" '{
+      filter: {and: [
+        {terms: {field: "chat_id", values: [$chat]}},
+        {terms: {field: "from_user_id", values: [$user]}},
+        {range: {field: "message_id", min: ($after + 1)}}
+      ]},
+      sort: [{field: "message_id", direction: $direction}],
+      columns: ["message_id"],
+      limit: $limit
+    }')" | jq -c '.hits'
 }
 
 if [[ ! -f "$state_file" ]]; then
-  latest=$(loylex recent "$source_chat_id" 1 | latest_message_id)
+  latest=$(source_messages_after 0 desc 1 | jq '[.[].values.message_id | tonumber] | max // 0')
   write_state "$latest"
   exit 0
 fi
 
 last_message_id=$(jq -er '.lastMessageId // 0' "$state_file")
-archive=$(loylex messages "$source_chat_id" "$last_message_id" "" 500)
-highest_message_id=$(printf '%s' "$archive" | latest_message_id)
-
-if [[ "$highest_message_id" -le "$last_message_id" ]]; then
-  exit 0
-fi
-
-new_messages=$(jq -c --arg user_id "$source_user_id" '[
-  .results[]
-  | select((.userId // null | tostring) == $user_id)
-]')
+new_messages=$(source_messages_after "$last_message_id" asc 500)
 message_count=$(jq -r 'length' <<<"$new_messages")
 
 if [[ "$message_count" -eq 0 ]]; then
-  write_state "$highest_message_id"
   exit 0
 fi
 
+highest_message_id=$(jq '.[-1].values.message_id | tonumber' <<<"$new_messages")
+shown_messages=$(loylex query messages documents "$(jq -c '{ids: [.[:20][].id]}' <<<"$new_messages")")
+
 escape_html() {
   local value="$1"
-  value=${value//&/&amp;}
-  value=${value//</&lt;}
-  value=${value//>/&gt;}
-  value=${value//\"/&quot;}
-  value=${value//\'/&#39;}
-  value=${value//\`/&#96;}
+  value=${value//&/"&amp;"}
+  value=${value//</"&lt;"}
+  value=${value//>/"&gt;"}
+  value=${value//\"/"&quot;"}
+  value=${value//\'/"&#39;"}
+  value=${value//\`/"&#96;"}
+  value=${value//\\/"&#92;"}
   printf '%s' "$value"
 }
 
@@ -80,10 +84,9 @@ overview=$(
     printf '## Почасовой обзор ЛС с Артёмом\n\n'
     printf 'Новых сообщений: **%s**\n\n' "$message_count"
 
-    shown=0
     while IFS= read -r message; do
-      message_id=$(jq -r '.messageId' <<<"$message")
-      date_seconds=$(jq -r '.date // 0' <<<"$message")
+      message_id=$(jq -r '.message_id' <<<"$message")
+      date_seconds=$(jq -r '(.date // 0) / 1000 | floor' <<<"$message")
       if [[ "$date_seconds" -gt 0 ]]; then
         timestamp=$(date -u -d "@$date_seconds" '+%Y-%m-%d %H:%M UTC')
       else
@@ -107,12 +110,7 @@ overview=$(
       topic=$(topic_for "$lower")
       escaped=$(escape_html "$snippet")
       printf -- '- `%s` **#%s — %s:** <code>%s</code>\n' "$timestamp" "$message_id" "$topic" "$escaped"
-
-      shown=$((shown + 1))
-      if [[ "$shown" -ge 20 ]]; then
-        break
-      fi
-    done < <(jq -c '.[]' <<<"$new_messages")
+    done < <(jq -c '.documents | sort_by(.message_id) | .[]' <<<"$shown_messages")
 
     if [[ "$message_count" -gt 20 ]]; then
       printf '\n…и ещё **%s** сообщений в следующей проверке.\n' "$((message_count - 20))"
@@ -121,5 +119,5 @@ overview=$(
   }
 )
 
-loylex send-thread "$destination_chat_id" "$destination_thread_id" "$overview"
+loylex send "$destination_chat_id" "$overview" --thread "$destination_thread_id"
 write_state "$highest_message_id"

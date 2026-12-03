@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentLimitError, type AgentProvider } from "../src/agent/agent-run.ts";
@@ -35,12 +35,6 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 async function withWorkspace(fn: (home: string) => Promise<void>): Promise<void> {
   const home = await mkdtemp(join(tmpdir(), "loylex-antigravity-fallback-"));
   try {
-    await mkdir(join(home, "buckets"), { recursive: true });
-    await writeFile(
-      join(home, "buckets", "index.json"),
-      JSON.stringify({ buckets: [{ file: "profile.md", terms: ["статус"] }] }),
-    );
-    await writeFile(join(home, "buckets", "profile.md"), "Private note about status.");
     await fn(home);
   } finally {
     await rm(home, { recursive: true, force: true });
@@ -77,6 +71,7 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
         job: makeJob(),
         stagedAttachments: [],
         signal: new AbortController().signal,
+        environment: {},
         cooldown,
         runners,
         isCancelled: async () => false,
@@ -84,6 +79,7 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
         onEvent: async () => {},
         onUsage: async () => {},
         onReady: () => {},
+        onPrompt: () => {},
         onFallback: async (notice) => {
           fallbacks.push(notice);
         },

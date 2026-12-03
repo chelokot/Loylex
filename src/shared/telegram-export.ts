@@ -1,11 +1,11 @@
 import type { JsonObject, JsonValue, TelegramMessage } from "./types.ts";
 
-export type TelegramExportEntity = {
+type TelegramExportEntity = {
   type?: string;
   text?: string;
 };
 
-export type TelegramExportMessage = {
+type TelegramExportMessage = {
   id: number;
   type?: string;
   date?: string;
@@ -53,7 +53,7 @@ function unix(value: string | undefined, iso: string | undefined): number {
   return 0;
 }
 
-export function telegramExportMessage(
+function telegramExportMessage(
   item: TelegramExportMessage,
   exported: TelegramExport,
   chatId: number,

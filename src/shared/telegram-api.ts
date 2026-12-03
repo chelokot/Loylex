@@ -6,7 +6,7 @@ export const telegramApiMaxFileCount = 10;
 export const telegramApiMaxFileBytes = 50 * 1024 * 1024;
 export const telegramApiMaxTotalFileBytes = 100 * 1024 * 1024;
 
-export function isJsonValue(value: unknown): value is JsonValue {
+function isJsonValue(value: unknown): value is JsonValue {
   if (value === null || typeof value === "string" || typeof value === "number") {
     return true;
   }

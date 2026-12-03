@@ -14,9 +14,9 @@ each side meant and where their answers diverged.
 Use the requested reply target, participants, topic, and time range to define scope.
 Recent injected context may contain only the end of a long dispute. If its opening
 claim or a referenced example is missing, read the relevant chronological archive
-range with `loylex query`; follow reply parents and extend backwards until the
-opening is clear. Read `skills/telegram/SKILL.md` for the query contract. Check
-`truncated` and paginate. Stop at the topic boundary, rather than summarizing
+range with an exact `loylex query messages query`; follow reply parents and extend
+backwards until the opening is clear. Read `skills/telegram/SKILL.md` for the query
+contract. Page until you have `total` hits. Stop at the topic boundary, rather than summarizing
 unrelated nearby conversations. State partial coverage when a gap remains.
 
 Earlier bot summaries are interpretations to check against original participants'

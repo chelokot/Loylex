@@ -21,19 +21,19 @@ T3 account identity never replaces the Telegram operator identity.
 For the agent:
 
 ```text
-loylex t3 device-connect JOB home laptop-fedora
-loylex t3 connect JOB home https://ENVIRONMENT/mcp
-loylex t3 connection JOB home
-loylex t3 projects JOB home [CURSOR]
-loylex t3 use JOB home PROJECT_ID EXACT_FOLDER
-loylex t3 run JOB home PROJECT_ID 'Run tests and report'
-loylex t3 send JOB home PROJECT_ID THREAD_ID 'Follow-up'
-loylex t3 sessions JOB home PROJECT_ID [CURSOR]
-loylex t3 status JOB home THREAD_ID
-loylex t3 read JOB home THREAD_ID [AFTER_POSITION]
-loylex t3 continue JOB home THREAD_ID ITEM_ID TEXT_OFFSET
-loylex t3 stop JOB home THREAD_ID
-loylex t3 disconnect JOB home
+loylex t3 device-connect home laptop-fedora
+loylex t3 connect home https://ENVIRONMENT/mcp
+loylex t3 connection home
+loylex t3 projects home [CURSOR]
+loylex t3 use home PROJECT_ID EXACT_FOLDER
+loylex t3 run home PROJECT_ID 'Run tests and report'
+loylex t3 send home PROJECT_ID THREAD_ID 'Follow-up'
+loylex t3 sessions home PROJECT_ID [CURSOR]
+loylex t3 status home THREAD_ID
+loylex t3 read home THREAD_ID [AFTER_POSITION]
+loylex t3 continue home THREAD_ID ITEM_ID TEXT_OFFSET
+loylex t3 stop home THREAD_ID
+loylex t3 disconnect home
 loylex t3 result APPROVAL_ID
 ```
 
@@ -51,8 +51,8 @@ File export is an approved full-access task for one non-secret project-relative
 file up to 32 KiB, followed by a separately approved result read:
 
 ```text
-loylex t3 export JOB home PROJECT_ID relative/report.txt
-loylex t3 read JOB home THREAD_ID
+loylex t3 export home PROJECT_ID relative/report.txt
+loylex t3 read home THREAD_ID
 loylex t3 save-export READ_APPROVAL_ID /tmp/report.txt relative/report.txt
 loylex upload CHAT_ID /tmp/report.txt
 ```

@@ -1,25 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { LoylexDatabase } from "../src/gateway/database.ts";
 import {
   DISLIKE_REACTION_EMOJI,
   FEEDBACK_OPERATOR_TELEGRAM_USER_ID,
   feedbackAcknowledgement,
   feedbackPrompt,
   isOperatorDislikeReaction,
-} from "../src/gateway/feedback.ts";
+} from "../src/agent/router/feedback.ts";
+import type { StateDatabase } from "../src/agent/state/database.ts";
 import type {
   TelegramMessage,
   TelegramMessageReactionUpdated,
   TelegramUpdate,
 } from "../src/shared/types.ts";
+import {
+  botMessage,
+  claim,
+  generation,
+  queued,
+  removeStateDirectories,
+  request,
+  send,
+  setup,
+} from "./fixtures/state.ts";
 
-const databases: LoylexDatabase[] = [];
-
-afterEach(() => {
-  for (const database of databases.splice(0)) {
-    database.close();
-  }
-});
+afterEach(removeStateDirectories);
 
 function reaction(
   oldReaction: TelegramMessageReactionUpdated["old_reaction"] = [],
@@ -71,93 +75,69 @@ test("builds a postmortem prompt with the previous request and answer", () => {
   expect(prompt).toContain("найди причину сбоя");
   expect(prompt).toContain("Сбой не найден");
   expect(prompt).toContain("исправленно");
+  expect(prompt).toContain("`loylex send`");
   expect(feedbackAcknowledgement()).toContain("повторяю задачу");
 });
 
+function react(database: StateDatabase, update: TelegramUpdate): number | null {
+  const seq = database.handledSeq() + 1;
+  return database.commitEvent(seq, () => database.enqueueDislikeRecovery(update, seq));
+}
+
 describe("dislike recovery jobs", () => {
-  test("stores the answer, queues one recovery, and prevents recursion", () => {
-    const database = new LoylexDatabase(":memory:");
-    databases.push(database);
-    const source = sourceMessage();
-    database.archiveMessage(source, "bot_api");
-    database.enqueue(55, source, "выполни исходную задачу", null);
-    const sourceJob = database.claimNext(10);
-    expect(sourceJob).not.toBeNull();
-    expect(
-      database.complete(
-        sourceJob?.id ?? 0,
-        99,
-        "thread-source",
-        undefined,
-        null,
-        "Первый ответ с ошибкой",
-      ),
-    ).toBe(true);
-    expect(
-      database.connection
-        .query<{ answer: string | null }, [number]>("SELECT answer FROM jobs WHERE id = ?")
-        .get(sourceJob?.id ?? 0),
-    ).toEqual({ answer: "Первый ответ с ошибкой" });
+  test("queues one recovery on the answered thread and prevents recursion", () => {
+    const database = setup();
+    const sourceJob = queued(request(database, sourceMessage(), "выполни исходную задачу"));
+    claim(database);
+    send(database, sourceJob, botMessage(99, "Первый ответ с ошибкой"));
+    database.complete(sourceJob, generation, "thread-source", null);
 
     const firstUpdate: TelegramUpdate = { update_id: 700, message_reaction: reaction() };
-    database.archiveUpdate(firstUpdate);
-    const recoveryJobId = database.enqueueDislikeRecovery(firstUpdate);
+    const recoveryJobId = react(database, firstUpdate);
     if (recoveryJobId === null) {
       throw new Error("feedback job was not queued");
     }
-    expect(database.enqueueDislikeRecovery(firstUpdate)).toBeNull();
+    expect(react(database, firstUpdate)).toBeNull();
 
-    const recoveryJob = database.claimNext(10);
-    expect(recoveryJob?.id).toBe(recoveryJobId);
-    expect(recoveryJob?.messageId).toBe(99);
-    expect(recoveryJob?.resumeThreadId).toBe("thread-source");
-    expect(recoveryJob?.prompt).toContain("Первый ответ с ошибкой");
-    expect(recoveryJob?.prompt).toContain("выполни исходную задачу");
+    const recoveryJob = claim(database);
+    expect(recoveryJob.id).toBe(recoveryJobId);
+    expect(recoveryJob.messageId).toBe(99);
+    expect(recoveryJob.resumeThreadId).toBe("thread-source");
+    expect(recoveryJob.prompt).toContain("Первый ответ с ошибкой");
+    expect(recoveryJob.prompt).toContain("выполни исходную задачу");
 
-    expect(
-      database.complete(
-        recoveryJob?.id ?? 0,
-        100,
-        "thread-recovery",
-        undefined,
-        null,
-        "Исправленный ответ",
-      ),
-    ).toBe(true);
+    send(database, recoveryJobId, botMessage(100, "Исправленный ответ"));
+    database.complete(recoveryJobId, generation, "thread-recovery", null);
     const recursiveUpdate: TelegramUpdate = {
       update_id: 701,
       message_reaction: { ...reaction(), message_id: 100 },
     };
-    database.archiveUpdate(recursiveUpdate);
-    expect(database.enqueueDislikeRecovery(recursiveUpdate)).toBeNull();
+    expect(react(database, recursiveUpdate)).toBeNull();
+    database.close();
   });
 
   test("rejects a nonoperator reaction and keeps private ownership closed", () => {
-    const database = new LoylexDatabase(":memory:");
-    databases.push(database);
+    const database = setup();
     const source: TelegramMessage = {
       ...sourceMessage(),
       chat: { id: 42, type: "private" },
       from: { id: 7, is_bot: false, first_name: "Private owner" },
     };
-    database.archiveMessage(source, "bot_api");
-    database.enqueue(55, source, "приватная задача", null);
-    const sourceJob = database.claimNext(10);
-    expect(sourceJob).not.toBeNull();
-    database.complete(sourceJob?.id ?? 0, 99, "thread-private", undefined, null, "Ответ");
+    const sourceJob = queued(request(database, source, "приватная задача"));
+    claim(database);
+    send(database, sourceJob, { ...botMessage(99, "Ответ"), chat: source.chat });
+    database.complete(sourceJob, generation, "thread-private", null);
 
     const nonoperator: TelegramUpdate = {
       update_id: 702,
       message_reaction: { ...reaction([], undefined, 7), chat: source.chat },
     };
-    database.archiveUpdate(nonoperator);
-    expect(database.enqueueDislikeRecovery(nonoperator)).toBeNull();
-
+    expect(react(database, nonoperator)).toBeNull();
     const wrongOwner: TelegramUpdate = {
       update_id: 703,
       message_reaction: { ...reaction(), chat: source.chat },
     };
-    database.archiveUpdate(wrongOwner);
-    expect(database.enqueueDislikeRecovery(wrongOwner)).toBeNull();
+    expect(react(database, wrongOwner)).toBeNull();
+    database.close();
   });
 });

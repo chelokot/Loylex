@@ -29,7 +29,16 @@ type Turn = { id: string; status: string; error?: TurnError | null };
 // A private stdio server per job: no daemon, listening socket, or cross-job turn selection.
 async function runCodexAppServerAttempt(
   config: AgentConfig,
-  { instructions, prompt, resumeThreadId, signal, onEvent, onUsage, onReady }: AgentRun,
+  {
+    instructions,
+    prompt,
+    resumeThreadId,
+    signal,
+    environment,
+    onEvent,
+    onUsage,
+    onReady,
+  }: AgentRun,
 ): Promise<AgentRunResult> {
   if (signal.aborted) throw new AgentCancelledError();
   const child = Bun.spawn(
@@ -47,7 +56,12 @@ async function runCodexAppServerAttempt(
     ],
     {
       cwd: config.repositoryPath,
-      env: { ...process.env, CODEX_HOME: config.codexHome, LOYLEX_MEMORY_PATH: config.memoryPath },
+      env: {
+        ...process.env,
+        ...environment,
+        CODEX_HOME: config.codexHome,
+        LOYLEX_MEMORY_PATH: config.memoryPath,
+      },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -305,7 +319,6 @@ async function runCodexAppServerAttempt(
     });
     threadId = (thread.thread as { id: string }).id;
     if (!threadId) throw new Error("Codex did not provide a thread ID");
-    await emit("status", "Начинаю работу");
     const input = (text: string) => [{ type: "text", text, text_elements: [] }];
     const started = await request("turn/start", {
       threadId,
@@ -313,6 +326,7 @@ async function runCodexAppServerAttempt(
       effort: config.reasoningEffort,
     });
     turnId = (started.turn as Turn).id;
+    await emit("status", "Начинаю работу");
     if (!completed)
       onReady({
         threadId,

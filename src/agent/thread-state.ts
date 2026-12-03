@@ -4,7 +4,6 @@ import type { AgentProvider } from "./agent-run.ts";
 
 export type ThreadState = {
   provider: AgentProvider;
-  injectedBuckets: string[];
 };
 
 function statePath(directory: string, threadId: string): string {
@@ -20,7 +19,7 @@ export async function readThreadState(directory: string, threadId: string): Prom
     return JSON.parse(await readFile(statePath(directory, threadId), "utf8")) as ThreadState;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { provider: "codex", injectedBuckets: [] };
+      return { provider: "codex" };
     }
     throw error;
   }

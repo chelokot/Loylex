@@ -1,0 +1,78 @@
+import type { LeylobucksQuizQuestion } from "../types.ts";
+
+export const leylobucksGeographyQuestions: readonly LeylobucksQuizQuestion[] = [
+  {
+    id: "geography-gibraltar",
+    category: "география",
+    difficulty: "medium",
+    prompt: "Какой пролив отделяет Европу от Африки?",
+    options: ["Босфор", "Гибралтарский", "Ла-Манш", "Дарданеллы"],
+    correctIndex: 1,
+  },
+  {
+    id: "geography-australia",
+    category: "география",
+    difficulty: "easy",
+    prompt: "Какой город является столицей Австралии?",
+    options: ["Сидней", "Мельбурн", "Канберра", "Перт"],
+    correctIndex: 2,
+  },
+  {
+    id: "geography-landlocked",
+    category: "география",
+    difficulty: "easy",
+    prompt: "Какое из этих государств не имеет выхода к морю?",
+    options: ["Боливия", "Чили", "Эквадор", "Колумбия"],
+    correctIndex: 0,
+  },
+  {
+    id: "geography-baikal",
+    category: "география",
+    difficulty: "medium",
+    prompt: "В какой части России находится озеро Байкал?",
+    options: ["Восточная Сибирь", "Северный Кавказ", "Нижнее Поволжье", "Карелия"],
+    correctIndex: 0,
+  },
+  {
+    id: "geography-pacific-ocean",
+    category: "география",
+    difficulty: "easy",
+    prompt: "Какой океан занимает крупнейшую площадь на Земле?",
+    options: ["Тихий", "Атлантический", "Индийский", "Северный Ледовитый"],
+    correctIndex: 0,
+  },
+  {
+    id: "geography-prime-meridian",
+    category: "география",
+    difficulty: "easy",
+    prompt: "Как называется условная линия 0° долготы?",
+    options: ["Экватор", "Гринвичский меридиан", "Тропик Рака", "Северный полярный круг"],
+    correctIndex: 1,
+  },
+  {
+    id: "geography-contours",
+    category: "география",
+    difficulty: "medium",
+    prompt: "Что соединяют горизонтали (изогипсы) на топографической карте?",
+    options: [
+      "Точки с одинаковой абсолютной высотой",
+      "Точки с одинаковой температурой",
+      "Источники одного и того же полезного ископаемого",
+      "Границы часовых поясов",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "geography-coriolis",
+    category: "география",
+    difficulty: "hard",
+    prompt: "Почему крупные воздушные массы отклоняются от прямолинейного движения?",
+    options: [
+      "Из-за магнитного поля Солнца",
+      "Из-за вращения Земли и силы Кориолиса",
+      "Из-за приливов и отливов",
+      "Из-за разницы солёности океанов",
+    ],
+    correctIndex: 1,
+  },
+] as const;

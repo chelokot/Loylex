@@ -15,7 +15,7 @@ export function isTransientNetworkError(error: unknown): boolean {
   return (
     /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|socket connection was closed unexpectedly|fetch failed|connection reset|connection refused|network is unreachable|timed out|timeout|TimeoutError|AbortError/i.test(
       text,
-    ) || /\b(?:Gateway|HTTP)\s+5(?:02|03|04)\b/i.test(text)
+    ) || /\b(?:Bridge|HTTP)\s+5(?:02|03|04)\b/i.test(text)
   );
 }
 

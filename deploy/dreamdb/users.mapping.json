@@ -1,0 +1,9 @@
+{
+  "id": "id",
+  "fields": {
+    "is_bot": { "type": "bool" },
+    "first_name": { "type": "string", "text": {} },
+    "last_name": { "type": "string", "text": {} },
+    "username": { "type": "string" }
+  }
+}

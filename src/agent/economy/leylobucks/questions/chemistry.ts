@@ -1,0 +1,75 @@
+import type { LeylobucksQuizQuestion } from "../types.ts";
+
+export const leylobucksChemistryQuestions: readonly LeylobucksQuizQuestion[] = [
+  {
+    id: "chemistry-ph",
+    category: "химия",
+    difficulty: "easy",
+    prompt: "Какой раствор является кислым при комнатной температуре?",
+    options: ["pH 2", "pH 7", "pH 9", "pH 12"],
+    correctIndex: 0,
+  },
+  {
+    id: "chemistry-avogadro",
+    category: "химия",
+    difficulty: "medium",
+    prompt: "Что примерно равно постоянной Авогадро?",
+    options: ["6,02 × 10²³ частиц на моль", "9,81 м/с²", "3 × 10⁸ м/с", "1,60 × 10⁻¹⁹ Кл"],
+    correctIndex: 0,
+  },
+  {
+    id: "chemistry-rust",
+    category: "химия",
+    difficulty: "easy",
+    prompt: "Что происходит с железом при образовании обычной ржавчины?",
+    options: [
+      "Оно окисляется",
+      "Оно превращается в чистый углерод",
+      "Оно испаряется",
+      "Оно становится благородным газом",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "chemistry-benzene",
+    category: "химия",
+    difficulty: "hard",
+    prompt: "К какому классу органических соединений относится бензол?",
+    options: ["Ароматические углеводороды", "Щёлочные металлы", "Белки", "Ионные соли"],
+    correctIndex: 0,
+  },
+  {
+    id: "chemistry-atomic-number",
+    category: "химия",
+    difficulty: "easy",
+    prompt: "Что показывает атомный номер элемента?",
+    options: ["Число нейтронов", "Число протонов", "Массу электрона", "Число молекул в образце"],
+    correctIndex: 1,
+  },
+  {
+    id: "chemistry-covalent-bond",
+    category: "химия",
+    difficulty: "easy",
+    prompt: "Что образует ковалентную химическую связь?",
+    options: [
+      "Общая электронная пара атомов",
+      "Только свободные нейтроны",
+      "Обязательный обмен протонами",
+      "Гравитационное поле планеты",
+    ],
+    correctIndex: 0,
+  },
+  {
+    id: "chemistry-buffer",
+    category: "химия",
+    difficulty: "medium",
+    prompt: "Какое свойство характерно для буферного раствора?",
+    options: [
+      "Он всегда имеет pH ровно 7",
+      "Он сопротивляется заметному изменению pH при добавлении небольшого количества кислоты или основания",
+      "Он не содержит растворённых веществ",
+      "Он превращает любой металл в газ",
+    ],
+    correctIndex: 1,
+  },
+] as const;

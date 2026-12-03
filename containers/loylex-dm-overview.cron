@@ -1,8 +1,8 @@
 SHELL=/bin/bash
 PATH=/usr/local/bin:/usr/bin:/bin
 HOME=/home/loylex
-LOYLEX_BRIDGE_URL=http://loylex-gateway:8787
-LOYLEX_BRIDGE_TOKEN_FILE=/run/secrets/loylex-bridge-token
+DREAMDB_SYNC_URL=http://loylex-dreamdb-sync:8738
+DREAMDB_READ_KEY_FILE=/run/secrets/loylex-dreamdb-read-key
 LOYLEX_REPOSITORY_PATH=/workspace/Loylex
 LOYLEX_MEMORY_PATH=/memory
 CRON_TZ=Etc/UTC

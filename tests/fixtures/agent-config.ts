@@ -22,9 +22,13 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     antigravityProxy: null,
     repositoryPath: home,
     memoryPath: home,
-    statePath: home,
+    threadStatePath: home,
+    stateDatabasePath: `${home}/loylex.sqlite`,
+    routerSocketPath: `${home}/router.sock`,
+    contextMessages: 80,
     pollIntervalMs: 1000,
     maxConcurrentJobs: 1,
+    heartbeatIntervalMs: 20_000,
     ...overrides,
   };
 }

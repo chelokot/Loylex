@@ -22,9 +22,13 @@ export type AgentConfig = {
   antigravityProxy: string | null;
   repositoryPath: string;
   memoryPath: string;
-  statePath: string;
+  threadStatePath: string;
+  stateDatabasePath: string;
+  routerSocketPath: string;
+  contextMessages: number;
   pollIntervalMs: number;
   maxConcurrentJobs: number;
+  heartbeatIntervalMs: number;
 };
 
 function secret(): string {
@@ -44,10 +48,26 @@ function provider(): AgentProvider {
   return value;
 }
 
+export function agentGeneration(): number {
+  const generation = Number(process.env.LOYLEX_AGENT_GENERATION);
+  if (!Number.isSafeInteger(generation) || generation <= 0) {
+    throw new Error("LOYLEX_AGENT_GENERATION must be the positive integer assigned by the deploy");
+  }
+  return generation;
+}
+
+export function routerSocketPath(): string {
+  return process.env.LOYLEX_ROUTER_SOCKET ?? "/tmp/loylex-router.sock";
+}
+
+export function stateDatabasePath(): string {
+  return process.env.LOYLEX_STATE_PATH ?? "/home/loylex/state/loylex.sqlite";
+}
+
 export function loadAgentConfig(): AgentConfig {
   return {
     provider: provider(),
-    bridgeUrl: process.env.LOYLEX_BRIDGE_URL ?? "http://loylex-gateway:8787",
+    bridgeUrl: process.env.LOYLEX_BRIDGE_URL ?? "http://loylex-bridge:8787",
     bridgeToken: secret(),
     codexBinary: process.env.CODEX_BINARY ?? "codex",
     codexHome: process.env.CODEX_HOME ?? "/home/loylex/.codex",
@@ -68,8 +88,12 @@ export function loadAgentConfig(): AgentConfig {
     antigravityProxy: process.env.ANTIGRAVITY_HTTPS_PROXY ?? null,
     repositoryPath: process.env.LOYLEX_REPOSITORY_PATH ?? "/workspace/Loylex",
     memoryPath: process.env.LOYLEX_MEMORY_PATH ?? "/memory",
-    statePath: process.env.LOYLEX_STATE_PATH ?? "/home/loylex/.local/state/loylex",
+    threadStatePath: "/home/loylex/.local/state/loylex",
+    stateDatabasePath: stateDatabasePath(),
+    routerSocketPath: routerSocketPath(),
+    contextMessages: Number.parseInt(process.env.LOYLEX_CONTEXT_MESSAGES ?? "80", 10),
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
     maxConcurrentJobs: Number.parseInt(process.env.LOYLEX_MAX_CONCURRENT_JOBS ?? "50", 10),
+    heartbeatIntervalMs: 20_000,
   };
 }

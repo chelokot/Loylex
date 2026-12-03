@@ -1,7 +1,5 @@
-import hashlib
 import json
 import re
-import shutil
 import sqlite3
 import threading
 import time
@@ -9,308 +7,175 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from loylex_approval_execution import ApprovalExecution
-from loylex_approval_host import ApprovalError, encoded, https_request, secret
-from loylex_approval_packages import ApprovalPackages
-from loylex_approval_review import ApprovalReview
-from loylex_approval_validation import OperationValidation
-from loylex_approval_validation import t3_status, t3_connection_status
+import loylex_approval_kinds as kinds
+from loylex_approval_execution import T3Notices
+from loylex_approval_host import ApprovalError, encoded, secret
+from loylex_approval_kinds import Outcome
+from loylex_approval_validation import execute_t3, snapshot_t3, t3_connection_status, t3_status, validate_t3
+from loylex_http import HttpError, request
 
 
 OPERATOR_ID = 426043802
+TELEGRAM_API = "https://api.telegram.org"
+RICH_MESSAGE_LIMIT = 32_768
+POLL_SECONDS = 30
+LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "github": 3600, "t3": 3600}
+SUBMITTED_KINDS = {*LIFETIME_SECONDS, "t3-status", "t3-connection"}
+ACTIVE_STATES = ("pending", "approved", "executing")
 
 
-class Approvals(OperationValidation, ApprovalPackages, ApprovalReview, ApprovalExecution):
-    def __init__(self, supervisor: Any, root: Path | None = None, loopback: bool = False) -> None:
-        self.supervisor = supervisor
-        self.root = root or Path.home() / ".local/state/loylex-approvals"
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+def footer(state: str, exit_code: int | None, output: str) -> str:
+    if state == "done":
+        return "✅ Done" + ("" if exit_code is None else f" · exit {exit_code}")
+    if state == "failed":
+        detail = f"exit {exit_code}" if exit_code is not None else kinds.escaped(output.strip().splitlines()[-1][:300])
+        return f"❌ Failed · {detail}"
+    return {"executing": "✅ Approved, running", "approved": "👀 Approved on GitHub, waiting for merge",
+            "rejected": f"❌ {kinds.escaped(output)}"}[state]
+
+
+class Approvals(T3Notices):
+    def __init__(self, root: Path) -> None:
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = threading.RLock()
-        self.review_lock = threading.Lock()
         self.execution_lock = threading.Lock()
-        self.database = sqlite3.connect(self.root / "approvals.sqlite", check_same_thread=False)
+        self.database = sqlite3.connect(root / "approvals.sqlite", check_same_thread=False)
         self.database.row_factory = sqlite3.Row
         self.database.execute("PRAGMA journal_mode=WAL")
         self.database.execute("PRAGMA synchronous=FULL")
         self.database.execute("""CREATE TABLE IF NOT EXISTS approvals (
             id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, reply_id INTEGER NOT NULL,
-            thread_id INTEGER, created INTEGER NOT NULL, state TEXT NOT NULL,
-            digest TEXT, message_id INTEGER, document_id INTEGER, review TEXT, result TEXT
+            thread_id INTEGER, created INTEGER NOT NULL, kind TEXT NOT NULL, snapshot TEXT NOT NULL,
+            text TEXT NOT NULL, state TEXT NOT NULL, message_id INTEGER, exit_code INTEGER, output TEXT
         )""")
         self.database.execute(
-            "UPDATE approvals SET state='interrupted' WHERE state IN ('preparing','executing')"
+            "UPDATE approvals SET state='failed', output='Interrupted by a supervisor restart; "
+            "inspect the result before resubmitting' WHERE state='executing'"
         )
         self.database.commit()
-        self.tailnet_server = None
-        if loopback:
-            try:
-                from loylex_tailnet_serve import start_tailnet_loopback
-            except ImportError:
-                pass  # Approvals must start even before the tailnet modules are installed on the host.
-            else:
-                self.tailnet_server = start_tailnet_loopback()
 
     def _row(self, identifier: str) -> sqlite3.Row:
         with self.lock:
-            row = self.database.execute(
-                "SELECT * FROM approvals WHERE id=?", (identifier,)
-            ).fetchone()
+            row = self.database.execute("SELECT * FROM approvals WHERE id=?", (identifier,)).fetchone()
         if row is None:
             raise ApprovalError("Unknown approval")
         return row
 
-    def _discard_finished_histories(self) -> None:
-        # A finished request can never execute again, so its bounded git history is no longer needed.
-        # Pending and executing requests keep theirs until they reach a final state.
-        finished = self.database.execute(
-            "SELECT id FROM approvals WHERE state IN "
-            "('succeeded','failed','cancelled','expired','interrupted')"
-        ).fetchall()
-        for row in finished:
-            shutil.rmtree(self.root / row["id"] / "repository.git", ignore_errors=True)
-
     def status(self, identifier: str) -> dict[str, Any]:
-        with self.lock:
-            row = self._row(identifier)
-            return {
-                key: row[key] for key in ("id", "state", "digest", "message_id", "review", "result")
-            }
+        row = self._row(identifier)
+        result = None if row["output"] is None else {"exitCode": row["exit_code"], "output": row["output"]}
+        return {"id": row["id"], "state": row["state"], "result": result}
 
-    def _update(self, identifier: str, **values: Any) -> None:
+    def _transition(self, identifier: str, before: str, after: str, outcome: Outcome | None = None) -> bool:
+        result = (None, None) if outcome is None else (outcome.exit_code, outcome.output)
         with self.lock:
-            columns = ",".join(f"{key}=?" for key in values)
-            self.database.execute(
-                f"UPDATE approvals SET {columns} WHERE id=?",
-                (*values.values(), identifier),
-            )
+            changed = self.database.execute(
+                "UPDATE approvals SET state=?, exit_code=?, output=? WHERE id=? AND state=?",
+                (after, *result, identifier, before),
+            ).rowcount == 1
             self.database.commit()
+        if changed:
+            row = self._row(identifier)
+            self._show(row, footer(after, row["exit_code"], row["output"] or ""))
+        return changed
 
     def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
         if set(payload) != {"chatId", "replyId", "threadId", "operation"}:
             raise ApprovalError("Expected chatId, replyId, threadId and operation")
-        if (
-            type(payload["chatId"]) is not int
-            or type(payload["replyId"]) is not int
-            or payload["replyId"] <= 0
-        ):
+        if type(payload["chatId"]) is not int or type(payload["replyId"]) is not int or payload["replyId"] <= 0:
             raise ApprovalError("Invalid Telegram address")
-        if payload["threadId"] is not None and (
-            type(payload["threadId"]) is not int or payload["threadId"] <= 0
-        ):
+        if payload["threadId"] is not None and (type(payload["threadId"]) is not int or payload["threadId"] <= 0):
             raise ApprovalError("Invalid Telegram thread")
         operation = payload["operation"]
-        if isinstance(operation, dict) and operation.get("kind") == "t3-status":
+        if not isinstance(operation, dict) or operation.get("kind") not in SUBMITTED_KINDS:
+            raise ApprovalError("operation.kind must be merge, command, github or t3")
+        kind = operation["kind"]
+        if kind == "t3-status":
             return t3_status({key: value for key, value in operation.items() if key != "kind"})
-        if isinstance(operation, dict) and operation.get("kind") == "t3-connection":
+        if kind == "t3-connection":
             return t3_connection_status({key: value for key, value in operation.items() if key != "kind"})
-        if isinstance(operation, dict) and operation.get("kind") == "tailnet-status":
-            from loylex_tailnet_serve import tailnet_status  # Lazy: installed separately.
-            return tailnet_status()
-        self._validate_operation(operation)
+        if kind == "t3":
+            snapshot = snapshot_t3(operation)
+            text = self._t3_text(snapshot)
+        else:
+            kinds.validate(operation)
+            snapshot, text = kinds.prepare(operation)
+        if len(text) > RICH_MESSAGE_LIMIT:
+            raise ApprovalError("The request is too large to show in Telegram")
         with self.lock:
-            if shutil.disk_usage(self.root).free < 2 * 1024 * 1024 * 1024:
-                raise ApprovalError("Less than 2 GiB of host disk space remains")
             now = int(time.time())
-            self.database.execute(
-                "UPDATE approvals SET state='expired' WHERE state='pending' AND created<?",
-                (now - 3600,),
-            )
-            self._discard_finished_histories()
             active = self.database.execute(
-                "SELECT chat_id FROM approvals WHERE state IN ('preparing','pending','executing')"
+                f"SELECT chat_id FROM approvals WHERE state IN {ACTIVE_STATES}"
             ).fetchall()
-            recent = self.database.execute(
-                "SELECT COUNT(*) FROM approvals WHERE created>?", (now - 3600,)
-            ).fetchone()[0]
-            if (
-                len(active) >= 10
-                or sum(row[0] == payload["chatId"] for row in active) >= 3
-                or recent >= 30
-            ):
-                raise ApprovalError(
-                    "Approval queue limit reached; wait or cancel existing requests"
-                )
+            recent = self.database.execute("SELECT COUNT(*) FROM approvals WHERE created>?", (now - 3600,)).fetchone()[0]
+            if len(active) >= 10 or sum(row[0] == payload["chatId"] for row in active) >= 3 or recent >= 30:
+                raise ApprovalError("Approval queue limit reached; wait or cancel existing requests")
             identifier = uuid.uuid4().hex
-            directory = self.root / identifier
-            directory.mkdir(mode=0o700)
-            (directory / "request.json").write_bytes(encoded(operation))
             self.database.execute(
-                "INSERT INTO approvals (id,chat_id,reply_id,thread_id,created,state) VALUES (?,?,?,?,?,'preparing')",
-                (
-                    identifier,
-                    payload["chatId"],
-                    payload["replyId"],
-                    payload["threadId"],
-                    now,
-                ),
+                "INSERT INTO approvals (id,chat_id,reply_id,thread_id,created,kind,snapshot,text,state) "
+                "VALUES (?,?,?,?,?,?,?,?,'pending')",
+                (identifier, payload["chatId"], payload["replyId"], payload["threadId"], now, kind,
+                 json.dumps(snapshot, ensure_ascii=False), text),
             )
             self.database.commit()
-        threading.Thread(
-            target=self._prepare_and_notify, args=(identifier, operation), daemon=True
-        ).start()
+        try:
+            message = self._telegram("sendRichMessage", {
+                "chat_id": payload["chatId"],
+                "rich_message": {"markdown": text},
+                "reply_parameters": {"message_id": payload["replyId"], "allow_sending_without_reply": True},
+                "reply_markup": {"inline_keyboard": [[
+                    {"text": "Approve", "callback_data": f"approve:{identifier}"},
+                    {"text": "Reject", "callback_data": f"cancel:{identifier}"},
+                ]]},
+                **({"message_thread_id": payload["threadId"]} if payload["threadId"] is not None else {}),
+            })
+        except HttpError as error:
+            self._transition(identifier, "pending", "failed", Outcome(False, None, f"Telegram notice failed: {error}"))
+            raise ApprovalError(str(error)) from error
+        with self.lock:
+            self.database.execute("UPDATE approvals SET message_id=? WHERE id=?", (message["message_id"], identifier))
+            self.database.commit()
         return self.status(identifier)
 
-    def _telegram(
-        self, method: str, payload: dict[str, Any], document: bytes | None = None
-    ) -> dict[str, Any]:
-        if document is None:
-            body = encoded(payload)
-            content_type = "application/json"
-        else:
-            boundary = uuid.uuid4().hex
-            body = b""
-            for key, value in payload.items():
-                text = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
-                body += f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{text}\r\n'.encode()
-            body += f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="operation.txt"\r\nContent-Type: text/plain\r\n\r\n'.encode()
-            body += document + f"\r\n--{boundary}--\r\n".encode()
-            content_type = f"multipart/form-data; boundary={boundary}"
-        status, data = https_request(
-            "api.telegram.org",
-            f"/bot{secret('loylex-telegram-token')}/{method}",
-            "POST",
-            body,
-            {"Content-Type": content_type},
+    @staticmethod
+    def _t3_text(snapshot: dict[str, Any]) -> str:
+        header = f"**T3 · {kinds.escaped(snapshot['action'])} · {kinds.escaped(snapshot['machine'])}**"
+        if snapshot["action"] == "confirm-connect":
+            target = snapshot["confirmation"]
+            header += "".join("\n\n" + kinds.escaped(line) for line in (
+                "Подключить T3: " + str(target.get("computerLabel", ""))[:80],
+                "Аккаунт: " + str(target["accountEmail"])[:160],
+                "Адрес: " + str(target["endpoint"])[:512],
+                "Проверь, что это твой аккаунт и нужный компьютер.",
+            ))
+        return header + "\n\n" + kinds.details("Operation", kinds.code_block("json", encoded(snapshot).decode()))
+
+    def _telegram(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        status, data = request(
+            TELEGRAM_API, f"/bot{secret('loylex-telegram-token')}/{method}", "POST",
+            encoded(payload), {"Content-Type": "application/json"}, 1024 * 1024,
         )
         response = json.loads(data)
-        if status != 200 or not response.get("ok"):
-            raise ApprovalError(f"Telegram {method} failed (HTTP {status})")
+        if status != 200 or response["ok"] is not True:
+            raise HttpError(f"Telegram {method} failed (HTTP {status})")
         return response["result"]
 
-    def _prepare_and_notify(self, identifier: str, operation: dict[str, Any]) -> None:
+    def _show(self, row: sqlite3.Row, line: str) -> None:
+        if row["message_id"] is None:
+            return
         try:
-            package = self._snapshot(identifier, operation)
-            digest = hashlib.sha256(package).hexdigest()
-            try:
-                review = self._review(identifier, package)
-            except Exception:
-                review = "TLDR недоступен."
-            with self.lock:
-                row = self._row(identifier)
-                document = self._telegram(
-                    "sendDocument",
-                    {
-                        "chat_id": row["chat_id"],
-                        "caption": (
-                            f"Проверка операции: {operation['kind']} · "
-                            f"{operation.get('machine', operation.get('repository', operation.get('name', 'chelokot/Loylex')))}\n"
-                            + ("T3: точная операция в пакете. Задание выполняется с full-access; результат доступен агенту."
-                               if operation["kind"] == "t3" else
-                               "Тейлнет: в пакете точные файлы; маршрут меняется только после одобрения." if operation["kind"] == "tailnet" else "Изменения относительно указанной в пакете базы сравнения.")
-                        ),
-                        "reply_parameters": {
-                            "message_id": row["reply_id"],
-                            "allow_sending_without_reply": True,
-                        },
-                        **(
-                            {"message_thread_id": row["thread_id"]}
-                            if row["thread_id"] is not None
-                            else {}
-                        ),
-                    },
-                    package,
-                )
-                self._update(identifier, document_id=document["message_id"])
-                text = f"@Chelokot\n\nTLDR: {review}"
-                if operation.get('kind') == 't3' and operation.get('action') == 'confirm-connect':
-                    target = json.loads((self.root / identifier / 'operation.json').read_bytes())['confirmation']
-                    text = ('Подключить T3: ' + str(target.get('computerLabel', ''))[:80] +
-                            '\nАккаунт: ' + str(target['accountEmail'])[:160] +
-                            '\nАдрес: ' + str(target['endpoint'])[:512] +
-                            '\nПроверь, что это твой аккаунт и нужный компьютер.\n\n' + text)
-                message = self._telegram(
-                    "sendMessage",
-                    {
-                        "chat_id": row["chat_id"],
-                        "text": text,
-                        "reply_parameters": {"message_id": document["message_id"]},
-                        "reply_markup": {
-                            "inline_keyboard": [
-                                [
-                                    {
-                                        "text": "Одобрить",
-                                        "callback_data": f"approve:{identifier}",
-                                    },
-                                    {
-                                        "text": "Отменить",
-                                        "callback_data": f"cancel:{identifier}",
-                                    },
-                                ]
-                            ]
-                        },
-                        **(
-                            {"message_thread_id": row["thread_id"]}
-                            if row["thread_id"] is not None
-                            else {}
-                        ),
-                    },
-                )
-                self._update(
-                    identifier,
-                    digest=digest,
-                    message_id=message["message_id"],
-                    review=review,
-                    state="pending",
-                )
-        except Exception as error:
-            detail = str(error) if isinstance(error, ApprovalError) else type(error).__name__
-            self._update(identifier, state="failed", result=f"Preparation failed: {detail}")
-
-    def telegram_allowed(self, method: str, parameters: dict[str, Any]) -> bool:
-        method = method.lower()
-        if method in {
-            "getupdates",
-            "setwebhook",
-            "deletewebhook",
-            "logout",
-            "close",
-            "deleteforumtopic",
-            "deletebusinessmessages",
-        }:
-            return False
-        if not method.startswith(("editmessage", "deletemessage")):
-            return True
-        if "inline_message_id" in parameters:
-            return False
-        chat_id = parameters.get("chat_id")
-        try:
-            chat_id = int(chat_id)
-            ids = parameters.get("message_ids", [parameters.get("message_id")])
-            if isinstance(ids, str):
-                ids = json.loads(ids)
-            ids = [int(value) for value in ids]
-        except (TypeError, ValueError, json.JSONDecodeError):
-            return False
-        with self.lock:
-            rows = self.database.execute(
-                "SELECT message_id,document_id FROM approvals WHERE chat_id=?",
-                (chat_id,),
-            ).fetchall()
-            return all(value not in ids for row in rows for value in row if value is not None)
-
-    def _mark_decision(self, row: sqlite3.Row, approved: bool) -> None:
-        decision = "✅ Одобрено" if approved else "❌ Не одобрено"
-        try:
-            self._telegram(
-                "editMessageText",
-                {
-                    "chat_id": row["chat_id"],
-                    "message_id": row["message_id"],
-                    "text": f"@Chelokot\n\nTLDR: {row['review']}\n\n{decision}",
-                    "reply_markup": {"inline_keyboard": []},
-                },
-            )
-        except Exception:
-            # A Telegram edit must not undo a durable decision or prevent execution.
-            pass
+            self._telegram("editMessageText", {
+                "chat_id": row["chat_id"],
+                "message_id": row["message_id"],
+                "rich_message": {"markdown": f"{row['text']}\n\n{line}"},
+                "reply_markup": {"inline_keyboard": []},
+            })
+        except HttpError:
+            pass  # A Telegram edit must not undo a durable decision or prevent execution.
 
     def callback(self, callback: dict[str, Any]) -> dict[str, Any]:
         data = callback.get("data", "")
-        match = (
-            re.fullmatch(r"(approve|cancel):([a-f0-9]{32})", data)
-            if isinstance(data, str)
-            else None
-        )
+        match = re.fullmatch(r"(approve|cancel):([a-f0-9]{32})", data) if isinstance(data, str) else None
         sender = callback.get("from", {})
         message = callback.get("message", {})
         if (
@@ -318,6 +183,8 @@ class Approvals(OperationValidation, ApprovalPackages, ApprovalReview, ApprovalE
             or type(sender.get("id")) is not int
             or sender["id"] != OPERATOR_ID
             or sender.get("is_bot") is not False
+            or "edit_date" in message
+            or message.get("date", 0) == 0
         ):
             return {"accepted": False}
         identifier = match[2]
@@ -326,21 +193,70 @@ class Approvals(OperationValidation, ApprovalPackages, ApprovalReview, ApprovalE
                 row = self._row(identifier)
             except ApprovalError:
                 return {"accepted": False}
-            if (
-                message.get("chat", {}).get("id") != row["chat_id"]
-                or message.get("message_id") != row["message_id"]
-            ):
+            if message.get("chat", {}).get("id") != row["chat_id"] or message.get("message_id") != row["message_id"]:
                 return {"accepted": False}
             if row["state"] != "pending":
                 return {"accepted": False, "state": row["state"]}
-            if row["created"] + 3600 <= time.time():
-                self._update(identifier, state="expired")
-                return {"accepted": False, "state": "expired"}
+            if row["created"] + LIFETIME_SECONDS[row["kind"]] <= time.time():
+                self._transition(identifier, "pending", "rejected", Outcome(False, None, "Expired"))
+                return {"accepted": False, "state": "rejected"}
             if match[1] == "cancel":
-                self._update(identifier, state="cancelled")
-                self._mark_decision(row, approved=False)
+                self._transition(identifier, "pending", "rejected", Outcome(False, None, "Rejected by the operator"))
+                threading.Thread(target=self._reject, args=(identifier,), daemon=True).start()
             else:
-                self._update(identifier, state="executing")
-                self._mark_decision(row, approved=True)
+                self._transition(identifier, "pending", "executing")
                 threading.Thread(target=self._execute, args=(identifier,), daemon=True).start()
             return {"accepted": True, "state": self._row(identifier)["state"]}
+
+    def _reject(self, identifier: str) -> None:
+        try:
+            kinds.reject(json.loads(self._row(identifier)["snapshot"]))
+        except HttpError as error:
+            with self.lock:
+                self.database.execute(
+                    "UPDATE approvals SET output=output || ? WHERE id=?", (f"; closing on GitHub failed: {error}", identifier)
+                )
+                self.database.commit()
+
+    def _execute(self, identifier: str) -> None:
+        with self.execution_lock:
+            row = self._row(identifier)
+            snapshot = json.loads(row["snapshot"])
+            try:
+                if row["kind"] == "t3":
+                    result = execute_t3(snapshot, lambda machine, state, attempt: self._t3_connection_notice(identifier, machine, state, attempt))
+                    self._t3_result_notice(row, snapshot, result)
+                    outcome = Outcome(True, None, json.dumps(result, ensure_ascii=False))
+                else:
+                    outcome = kinds.execute(snapshot)
+            except (ApprovalError, HttpError) as error:
+                outcome = Outcome(False, None, str(error))
+            except Exception as error:
+                outcome = Outcome(False, None, type(error).__name__)
+            self._transition(identifier, "executing", "done" if outcome.succeeded else "failed", outcome)
+
+    def poll(self) -> None:
+        now = int(time.time())
+        with self.lock:
+            rows = self.database.execute(
+                "SELECT id, kind, created, snapshot, state FROM approvals WHERE state IN ('pending','approved')"
+            ).fetchall()
+        for row in rows:
+            if row["created"] + LIFETIME_SECONDS[row["kind"]] <= now:
+                self._transition(row["id"], row["state"], "rejected", Outcome(False, None, "Expired"))
+            elif row["kind"] == "merge":
+                try:
+                    state = kinds.merge_state(json.loads(row["snapshot"]))
+                except (ApprovalError, HttpError):
+                    continue
+                if state == "merged":
+                    self._transition(row["id"], row["state"], "done", Outcome(True, None, "Merged on GitHub"))
+                elif state == "closed":
+                    self._transition(row["id"], row["state"], "rejected", Outcome(False, None, "Closed on GitHub"))
+                elif state == "approved" and row["state"] == "pending":
+                    self._transition(row["id"], "pending", "approved")
+
+    def poll_forever(self) -> None:
+        while True:
+            time.sleep(POLL_SECONDS)
+            self.poll()
