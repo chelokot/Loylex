@@ -47,6 +47,14 @@ function provider(): AgentProvider {
   return value;
 }
 
+export function agentGeneration(): number {
+  const generation = Number(process.env.LOYLEX_AGENT_GENERATION);
+  if (!Number.isSafeInteger(generation) || generation <= 0) {
+    throw new Error("LOYLEX_AGENT_GENERATION must be the positive integer assigned by the deploy");
+  }
+  return generation;
+}
+
 export function routerSocketPath(): string {
   return process.env.LOYLEX_ROUTER_SOCKET ?? "/tmp/loylex-router.sock";
 }

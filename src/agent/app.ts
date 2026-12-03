@@ -39,7 +39,6 @@ export async function startAgent(
     bridge,
     telegram,
     runners,
-    generation,
     isLeylobucksEnabled: (userId) => router.isLeylobucksEnabled(userId),
   });
   router.onEnqueued = () => runner.wake();
