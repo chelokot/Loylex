@@ -8,6 +8,7 @@ import { stageAttachments } from "../attachments.ts";
 import type { BridgeClient } from "../bridge.ts";
 import type { AgentConfig } from "../config.ts";
 import { leylobucksFooter } from "../economy/economy-presentation.ts";
+import { OperatorStandards } from "../operator-standards.ts";
 import {
   executeJobWithFallback,
   ProviderLimitCooldown,
@@ -40,10 +41,13 @@ export class JobRunner {
   readonly #sessions = new Map<string, number>();
   readonly #active = new Set<Promise<void>>();
   readonly #cooldown = new ProviderLimitCooldown();
+  readonly #standards: OperatorStandards;
   #claiming = true;
   #wake: (() => void) | null = null;
 
-  constructor(private readonly options: JobRunnerOptions) {}
+  constructor(private readonly options: JobRunnerOptions) {
+    this.#standards = new OperatorStandards(options.config.operatorStandardsUrl);
+  }
 
   jobForToken(token: string): number | null {
     return this.#sessions.get(token) ?? null;
@@ -135,6 +139,7 @@ export class JobRunner {
         config,
         job,
         stagedAttachments: staged.files,
+        operatorStandards: await this.#standards.current(),
         signal: cancellation.signal,
         environment: {
           LOYLEX_SESSION_TOKEN: token,

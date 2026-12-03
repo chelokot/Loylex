@@ -106,6 +106,7 @@ export type ExecuteJobOptions = {
   config: AgentConfig;
   job: AgentJob;
   stagedAttachments: StagedAttachment[];
+  operatorStandards: string | null;
   signal: AbortSignal;
   environment: Record<string, string>;
   cooldown: ProviderLimitCooldown;
@@ -218,7 +219,7 @@ export async function executeJobWithFallback(
     const activities: string[] = [];
     try {
       const result = await runners[provider](config, {
-        instructions: agentInstructions(provider),
+        instructions: agentInstructions(provider, options.operatorStandards),
         prompt,
         resumeThreadId,
         complex: isComplexRequest(attemptJob.prompt),

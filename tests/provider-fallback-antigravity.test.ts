@@ -70,6 +70,7 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
         config: testAgentConfig(home, { provider: "claude" }),
         job: makeJob(),
         stagedAttachments: [],
+        operatorStandards: null,
         signal: new AbortController().signal,
         environment: {},
         cooldown,

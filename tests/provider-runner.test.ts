@@ -189,6 +189,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       config,
       job: makeJob(),
       stagedAttachments: [],
+      operatorStandards: null,
       signal: new AbortController().signal,
       environment: {},
       cooldown,
@@ -212,7 +213,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
     expect(first.usage).toEqual(usage(300, 40));
     expect(observedUsage.at(-1)).toEqual({ usage: usage(300, 40), threadId: "codex-1" });
     expect(calls.map((c) => c.provider)).toEqual(["claude", "codex"]);
-    expect(calls[1]?.run.instructions).toBe(agentInstructions("codex"));
+    expect(calls[1]?.run.instructions).toBe(agentInstructions("codex", null));
     expect(calls[1]?.run.resumeThreadId).toBeNull();
     expect(await readThreadState(home, "codex-1")).toEqual({ provider: "codex" });
     expect(fallbacks).toHaveLength(1);
@@ -225,6 +226,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       config,
       job: makeJob({ id: 2, messageId: 11 }),
       stagedAttachments: [],
+      operatorStandards: null,
       signal: new AbortController().signal,
       environment: {},
       cooldown,
@@ -251,6 +253,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       config,
       job: makeJob({ id: 3, messageId: 12 }),
       stagedAttachments: [],
+      operatorStandards: null,
       signal: new AbortController().signal,
       environment: {},
       cooldown,
@@ -313,6 +316,7 @@ test("resumed Claude thread transfers full context, prior turns, and interrupted
           "Telegram reply target: #2, an earlier message of this conversation shown above.",
       }),
       stagedAttachments: [],
+      operatorStandards: null,
       signal: new AbortController().signal,
       environment: {},
       cooldown: new ProviderLimitCooldown(),
@@ -380,6 +384,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         config,
         job: makeJob({ prompt: "ordinary error" }),
         stagedAttachments: [],
+        operatorStandards: null,
         signal: new AbortController().signal,
         environment: {},
         cooldown,
@@ -400,6 +405,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
         config,
         job: makeJob({ prompt: "cancel-me" }),
         stagedAttachments: [],
+        operatorStandards: null,
         signal: new AbortController().signal,
         environment: {},
         cooldown,
@@ -420,6 +426,7 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
       config,
       job: makeJob({ resumeThreadId: "existing-codex" }),
       stagedAttachments: [],
+      operatorStandards: null,
       signal: new AbortController().signal,
       environment: {},
       cooldown,
@@ -458,6 +465,7 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
         config,
         job: makeJob(),
         stagedAttachments: [],
+        operatorStandards: null,
         signal: new AbortController().signal,
         environment: {},
         cooldown: new ProviderLimitCooldown(),
