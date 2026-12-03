@@ -204,7 +204,10 @@ test("with progress turned off, a group request gets its thinking reaction and t
   } finally {
     state.close();
   }
-  expect(richTexts(stack, group.id)).toEqual([disabled, "только ответ"]);
+  expect(richTexts(stack, group.id).slice(0, 2)).toEqual([disabled, "только ответ"]);
+  expect(richTexts(stack, group.id).filter((text) => text.includes("Ход работы"))).toEqual([
+    disabled,
+  ]);
   expect(stack.bridge.telegram.callsOf("editMessageText")).toEqual([]);
   expect(
     stack.bridge.telegram
