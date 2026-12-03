@@ -25,7 +25,7 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 
 | Kind | Telegram notice | Approve | Lifetime |
 | --- | --- | --- | --- |
-| `merge {pr}` | Title, link, author, head, files with +/- in `<details>` | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
+| `merge {pr}` | Title, link, author, head, base (only `main` is accepted), the number of protected paths changed, and the changed paths in `<details>`, protected first, 100 shown | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
 | `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd (`~` when `null`), timeout (1 to 3600 s) | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
@@ -33,8 +33,10 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 Reject closes the request. For `merge` it also comments "Rejected by the operator in Telegram" and
 closes the PR. Every 30 seconds the supervisor polls pending merges: merged on GitHub becomes
 `done`, closed becomes `rejected`, an operator approval on GitHub becomes `approved` (waiting for
-the merge). Expired requests become `rejected`. A merge is pinned to the head shown in Telegram: a
-push after the request makes Approve fail.
+the merge). Expired requests become `rejected`. A merge is pinned to the head and base shown in
+Telegram: a push or a retarget after the request makes Approve fail. The paths come from the git
+trees of the merge base and the shown head, so they cannot change after the notice, and they are
+matched against `main`'s `.github/protected-paths`.
 
 ## Rules
 

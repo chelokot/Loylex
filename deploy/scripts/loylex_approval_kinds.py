@@ -1,3 +1,4 @@
+import base64
 import html
 import json
 import os
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import loylex_deploy as deploy
 import loylex_github as github
 from loylex_approval_host import ApprovalError
 
@@ -18,7 +20,8 @@ SHOWN_TEXT_LIMIT = 16_000
 SHOWN_FILES = 100
 GITHUB_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MERGE_REJECTION_COMMENT = "Rejected by the operator in Telegram"
-PULL_REQUEST_FIELDS = "id state headRefOid author { login }"
+BASE_BRANCH = "main"
+PULL_REQUEST_FIELDS = "id state headRefOid baseRefName baseRefOid author { login }"
 
 
 @dataclass(frozen=True)
@@ -84,28 +87,41 @@ def pull_request(number: int, fields: str) -> dict[str, Any]:
     return {**pull, "viewer": data["viewer"]["login"]}
 
 
+def merge_paths(number: int, base: str, head: str) -> tuple[list[str], list[str]]:
+    repository = f"/repos/{github.REPOSITORY}"
+    merge_base = github.authenticated(f"{repository}/compare/{base}...{head}?per_page=1")["merge_base_commit"]["sha"]
+    paths = deploy.changed_paths(merge_base, head, github.authenticated)
+    if paths is None:
+        raise ApprovalError(f"Pull request #{number} is too large to list every path; review and merge it on GitHub")
+    listing = github.authenticated(f"{repository}/contents/.github/protected-paths?ref={BASE_BRANCH}")
+    patterns = tuple(base64.b64decode(listing["content"]).decode().split())
+    protected = sorted(path for path in paths if deploy.matches(path, patterns))
+    return protected, sorted(paths.difference(protected))
+
+
 def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
     kind = request["kind"]
     if kind == "merge":
         number = request["pr"]
-        pull = pull_request(
-            number,
-            "id state title headRefOid author { login } additions deletions changedFiles "
-            f"files(first: {SHOWN_FILES}) {{ nodes {{ path additions deletions }} }}",
-        )
+        pull = pull_request(number, f"title {PULL_REQUEST_FIELDS}")
         if pull["state"] != "OPEN":
             raise ApprovalError(f"Pull request #{number} is {pull['state'].lower()}")
+        if pull["baseRefName"] != BASE_BRANCH:
+            raise ApprovalError(f"Pull request #{number} targets {pull['baseRefName']}; only merges into {BASE_BRANCH} are approved")
+        head, base = pull["headRefOid"], pull["baseRefOid"]
+        protected, others = merge_paths(number, base, head)
         author = pull["author"]["login"] if pull["author"] is not None else "ghost"
-        files = [f"- {escaped(item['path'])} +{item['additions']} −{item['deletions']}" for item in pull["files"]["nodes"]]
-        if pull["changedFiles"] > len(files):
-            files.append(f"- … {pull['changedFiles'] - len(files)} more")
+        files = [*(f"- **{escaped(path)}**" for path in protected), *(f"- {escaped(path)}" for path in others)]
+        if len(files) > SHOWN_FILES:
+            files = [*files[:SHOWN_FILES], f"- … {len(files) - SHOWN_FILES} more"]
         markdown = (
             f"**Merge PR #{number}: {escaped(pull['title'])}**\n\n"
             f"https://github.com/{github.REPOSITORY}/pull/{number}\n\n"
-            f"Author {escaped(author)} · head {pull['headRefOid'][:7]}\n\n"
-            + details(f"{pull['changedFiles']} files, +{pull['additions']} −{pull['deletions']}", "\n".join(files))
+            f"Author {escaped(author)} · head {head[:7]} · base {BASE_BRANCH} {base[:7]}\n\n"
+            f"**{len(protected)} protected paths changed**\n\n"
+            + details(f"{len(protected) + len(others)} paths, protected first", "\n".join(files))
         )
-        return {**request, "id": pull["id"], "head": pull["headRefOid"]}, markdown
+        return {**request, "id": pull["id"], "head": head, "base": base}, markdown
     if kind == "command":
         cwd = request["cwd"] if request["cwd"] is not None else "~"
         markdown = (
@@ -125,8 +141,8 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
     kind = snapshot["kind"]
     if kind == "merge":
         pull = pull_request(snapshot["pr"], PULL_REQUEST_FIELDS)
-        if pull["headRefOid"] != snapshot["head"]:
-            raise ApprovalError("The pull request head changed after the request; ask for a new approval")
+        if (pull["headRefOid"], pull["baseRefName"], pull["baseRefOid"]) != (snapshot["head"], BASE_BRANCH, snapshot["base"]):
+            raise ApprovalError("The pull request head or base changed after the request; ask for a new approval")
         if pull["author"] is None or pull["author"]["login"] != pull["viewer"]:
             github.graphql(
                 "mutation($id: ID!, $head: GitObjectID!) { addPullRequestReview(input: "

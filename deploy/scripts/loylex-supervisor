@@ -12,6 +12,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 import loylex_deploy as deploy
+import loylex_github as github
 from loylex_commands import ConflictError, SupervisorError, run_command
 from loylex_compose import (
     PROTECTED_REPOSITORIES, carry_deployed_images, compose_image, pinned_image, refuse_placeholders, replace_compose_image_line,
@@ -102,7 +103,7 @@ class Supervisor:
             head = deploy.head()
             if head != sha:
                 raise ConflictError(f"{sha} is not the head of main ({head})")
-            components = deploy.components(deploy.changed_paths(self.deployed_sha, sha))
+            components = deploy.components(deploy.changed_paths(self.deployed_sha, sha, github.public))
             self._deploy(sha, components)
             self.deployed_sha = sha
             self._write_state()

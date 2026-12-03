@@ -4,6 +4,7 @@ import os
 import stat
 import tarfile
 from pathlib import Path
+from typing import Any, Callable
 
 import loylex_github as github
 
@@ -39,8 +40,8 @@ def matches(path: str, patterns: tuple[str, ...]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def changed_paths(deployed: str, target: str) -> set[str] | None:
-    trees = [github.public(f"/repos/{github.REPOSITORY}/git/trees/{sha}?recursive=1") for sha in (deployed, target)]
+def changed_paths(deployed: str, target: str, read: Callable[[str], Any]) -> set[str] | None:
+    trees = [read(f"/repos/{github.REPOSITORY}/git/trees/{sha}?recursive=1") for sha in (deployed, target)]
     if any(tree["truncated"] for tree in trees):
         return None
     old, new = ({(item["path"], item["mode"], item["sha"]) for item in tree["tree"] if item["type"] != "tree"} for tree in trees)

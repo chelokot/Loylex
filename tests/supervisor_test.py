@@ -10,6 +10,7 @@ from unittest import mock
 from host_fakes import DECLARED_COMPOSE as DECLARED, SCRIPTS, HostFixture, tarball, tree
 import loylex_compose as compose
 import loylex_deploy as deploy
+import loylex_github as github
 from loylex_approvals import Approvals
 from loylex_commands import SupervisorError, run_command
 from loylex_http import request
@@ -128,9 +129,9 @@ class DeployTest(SupervisorTestCase):
                 self.assertEqual(deploy.components(paths), expected)
         self.commit(NEW, {**{path: content for path, content in BASE.items() if path != "README.md"},
                           "src/agent/main.ts": "agent v2", "AGENTS.md": "agents"})
-        self.assertEqual(deploy.changed_paths(OLD, NEW), {"README.md", "src/agent/main.ts", "AGENTS.md"})
+        self.assertEqual(deploy.changed_paths(OLD, NEW, github.public), {"README.md", "src/agent/main.ts", "AGENTS.md"})
         self.github.trees[NEW]["truncated"] = True
-        self.assertIsNone(deploy.changed_paths(OLD, NEW))
+        self.assertIsNone(deploy.changed_paths(OLD, NEW, github.public))
 
     def test_image_deploy_pins_digests_and_switches_the_agent_slot(self) -> None:
         self.commit(NEW, {**BASE, "src/shared/protocol.ts": "protocol"})

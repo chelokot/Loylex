@@ -17,11 +17,18 @@ RESPONSE_LIMIT = 8 * 1024 * 1024
 TARBALL_LIMIT = 64 * 1024 * 1024
 
 
-def public(path: str) -> Any:
-    status, data = request(API, path, "GET", None, HEADERS, RESPONSE_LIMIT)
+def parsed(path: str, status: int, data: bytes) -> Any:
     if status != 200:
         raise HttpError(f"GitHub {path} failed (HTTP {status})")
     return json.loads(data)
+
+
+def public(path: str) -> Any:
+    return parsed(path, *request(API, path, "GET", None, HEADERS, RESPONSE_LIMIT))
+
+
+def authenticated(path: str) -> Any:
+    return parsed(path, *operator("GET", path, None))
 
 
 def operator(method: str, path: str, body: Any) -> tuple[int, bytes]:
