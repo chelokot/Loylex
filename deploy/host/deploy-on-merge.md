@@ -1,22 +1,29 @@
 # Deploy on merge: one-time setup
 
 A push to `main` builds the images (`.github/workflows/images.yml`), then the `deploy` job joins the
-tailnet as `tag:loylex-ci` and calls `POST http://$LOYLEX_DEPLOY_HOST:8791/v1/deploy {"sha"}`.
+tailnet as `tag:loylex-ci` and calls `POST http://$LOYLEX_DEPLOY_HOST:8791/v1/deploy {"sha"}` with
+`Authorization: Bearer` and the repository secret `LOYLEX_DEPLOY_TOKEN` (401 without it).
 The supervisor deploys only the current head of `main`, read from the public GitHub API; any other
 sha gets 409, the deployed sha is a 200 noop. Changed paths since the deployed commit pick the work:
 
 - `deploy/**` reinstalls the host files (scripts, Compose, systemd units), carrying over the
   deployed bridge and agent pins. When that changes a dreamdb pin, `loylex-dreamdb` restarts
   first and must pass its health checks;
-- a bridge change pins `loylex-bridge:sha-<7>`, and a bridge or Compose change restarts the bridge;
-- an agent change pins `loylex-agent:sha-<7>` (a Compose change alone keeps the live image), and
+- a bridge change pins `loylex-bridge:sha-<40>`, and a bridge or Compose change restarts the bridge;
+- an agent change pins `loylex-agent:sha-<40>` (a Compose change alone keeps the live image), and
   either rolls the agent into the inactive slot: it starts and passes its health check, then the
-  old slot drains its jobs and stops;
+  old slot drains its jobs and stops. Every roll, `/rollback` included, first writes the slot's
+  `LOYLEX_AGENT_GENERATION` in the Compose file: the roll time in ms, above both slots' values, so
+  the recreated container keeps it across restarts and only a newer roll supersedes it;
 - changed units reload systemd, and changed supervisor files restart the supervisor 10 s later.
 
+Images are built only on pushes to `main` (or a manual run by the operator) and tagged with the full
+commit sha, so no other ref can produce a tag the supervisor pulls.
+
 A failure before the new agent slot is live restores the host files and the Compose file and
-restarts what was restarted; once the new slot is live it stays. The deployed sha is recorded
-only after success.
+restarts what was restarted; once the new slot is live it stays, and the systemd reload and
+supervisor restart still run. The deployed sha is recorded only after success, and those steps
+follow the paths changed since it, so a retry of the same sha repeats them.
 
 ## 1. Branch protection
 
@@ -98,6 +105,17 @@ and `dreamdb-write-key` and `dreamdb-read-key` (the dreamdb bootstrap in
 missing and creates the Podman secret of each one that does not exist yet.
 
 Run `deploy/scripts/install-host.sh` as root from a checkout of a `main` commit whose images
-`ghcr.io/chelokot/loylex-{bridge,agent}:sha-<7>` already exist. It pins those digests, records the
-commit in `~/.local/state/loylex-supervisor/state.json`, binds the deploy listener to the host's
-tailnet IPv4 and opens 8791/tcp only on `tailscale0` (zone `loylex-tailnet`, which also allows SSH).
+`ghcr.io/chelokot/loylex-{bridge,agent}:sha-<40>` already exist. It pins those digests, records the
+commit in `~/.local/state/loylex-supervisor/state.json`, sets both agent generations to the install
+time in ms, binds the deploy listener to the host's tailnet IPv4 and opens 8791/tcp only on
+`tailscale0` (zone `loylex-tailnet`, which also allows SSH).
+It also creates `/home/loylex/.config/loylex/deploy-token` (mode 0600) when it is missing; the
+supervisor does not start without it. Store it as the deploy secret right after the installer:
+
+```sh
+sudo cat /home/loylex/.config/loylex/deploy-token | gh secret set LOYLEX_DEPLOY_TOKEN -R chelokot/Loylex
+```
+
+The squid proxy (`deploy/host/squid.conf`, installed only by this installer) refuses every
+destination on the host itself, the tailnet and private or link-local networks, so a container
+cannot use it to reach the supervisor's listeners or the operator's machines.

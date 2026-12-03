@@ -184,6 +184,7 @@ class Approvals(T3Notices):
             or sender["id"] != OPERATOR_ID
             or sender.get("is_bot") is not False
             or "edit_date" in message
+            or message.get("date", 0) == 0
         ):
             return {"accepted": False}
         identifier = match[2]

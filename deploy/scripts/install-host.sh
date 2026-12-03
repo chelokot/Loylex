@@ -385,15 +385,19 @@ for name in supervisor-token certificate.pem key.pem; do
     mv -n "/home/loylex/.config/loylex/gateway-$name" "/home/loylex/.config/loylex/bridge-$name"
   fi
 done
-bridge_supervisor_token_file=/home/loylex/.config/loylex/bridge-supervisor-token
-if [[ ! -f "$bridge_supervisor_token_file" ]]; then
-  umask 077
-  head -c 48 /dev/urandom | base64 -w 0 >"$bridge_supervisor_token_file"
-fi
-chown loylex:loylex "$bridge_supervisor_token_file"
-chmod 0600 "$bridge_supervisor_token_file"
+# deploy-token is the bearer of POST /v1/deploy; the operator copies it into
+# the repository secret LOYLEX_DEPLOY_TOKEN.
+for token_name in bridge-supervisor-token deploy-token; do
+  token_file="/home/loylex/.config/loylex/$token_name"
+  if [[ ! -f "$token_file" ]]; then
+    umask 077
+    head -c 48 /dev/urandom | base64 -w 0 >"$token_file"
+  fi
+  chown loylex:loylex "$token_file"
+  chmod 0600 "$token_file"
+done
 if ! as_loylex podman secret inspect loylex-bridge-supervisor-token >/dev/null 2>&1; then
-  as_loylex podman secret create loylex-bridge-supervisor-token - <"$bridge_supervisor_token_file"
+  as_loylex podman secret create loylex-bridge-supervisor-token - </home/loylex/.config/loylex/bridge-supervisor-token
 fi
 bridge_certificate_file=/home/loylex/.config/loylex/bridge-certificate.pem
 bridge_key_file=/home/loylex/.config/loylex/bridge-key.pem

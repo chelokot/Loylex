@@ -25,7 +25,9 @@ class MergeApprovalTest(ApprovalTestCase):
         markdown = notice["rich_message"]["markdown"]
         self.assertIn(r"Teach the \*router\* \<new\> tricks", markdown)
         self.assertIn("https://github.com/chelokot/Loylex/pull/12", markdown)
-        self.assertIn("<details><summary>2 files, +5 −1</summary>\n\n- src/agent/router.ts +4 −1\n- docs/notes\\_v2.md +1 −0\n\n</details>", markdown)
+        self.assertIn("head aaaaaaa · base main fffffff\n\n**0 protected paths changed**\n\n"
+                      "<details><summary>2 paths, protected first</summary>\n\n- docs/notes\\_v2.md\n- src/agent/router.ts\n\n</details>",
+                      markdown)
         self.assertEqual(notice["reply_markup"]["inline_keyboard"][0], [
             {"text": "Approve", "callback_data": f"approve:{identifier}"},
             {"text": "Reject", "callback_data": f"cancel:{identifier}"},
@@ -54,8 +56,36 @@ class MergeApprovalTest(ApprovalTestCase):
         self.callback(identifier)
         status = self.wait_execution(identifier)
         self.assertEqual(status["state"], "failed")
-        self.assertIn("head changed", status["result"]["output"])
+        self.assertIn("head or base changed", status["result"]["output"])
         self.assertEqual(self.github.mutations, [])
+
+    def test_protected_paths_lead_the_notice_and_junk_files_cannot_hide_them(self) -> None:
+        junk: dict[str, str | None] = {f"src/agent/junk{index:03}.ts": "junk" for index in range(150)}
+        self.github.pull(15, "c" * 40, changes={**junk, "src/bridge/server.ts": None, "deploy/zz.sh": "x"})
+        self.submit({"kind": "merge", "pr": 15})
+        markdown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]
+        self.assertIn("**2 protected paths changed**", markdown)
+        self.assertIn("<summary>152 paths, protected first</summary>\n\n- **deploy/zz.sh**\n- **src/bridge/server.ts**\n"
+                      "- src/agent/junk000.ts\n", markdown)
+        self.assertIn("- src/agent/junk097.ts\n- … 52 more\n", markdown)
+
+    def test_a_pull_request_into_another_branch_is_refused_before_any_notice(self) -> None:
+        self.github.pulls[12]["baseRefName"] = "harmless-base"
+        with self.assertRaisesRegex(ApprovalError, "targets harmless-base; only merges into main"):
+            self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": {"kind": "merge", "pr": 12}})
+        self.assertEqual(self.telegram.sent("sendRichMessage"), [])
+
+    def test_retargeting_after_the_notice_fails_without_merging(self) -> None:
+        for change in ({"baseRefName": "harmless-base"}, {"baseRefOid": "d" * 40}):
+            with self.subTest(change=change):
+                self.github.pull(12, HEAD)
+                identifier = self.submit({"kind": "merge", "pr": 12})
+                self.github.pulls[12].update(change)
+                self.callback(identifier)
+                status = self.wait_execution(identifier)
+                self.assertEqual(status["state"], "failed")
+                self.assertIn("head or base changed", status["result"]["output"])
+                self.assertEqual(self.github.mutations, [])
 
     def test_reject_comments_and_closes_the_pull_request(self) -> None:
         identifier = self.submit({"kind": "merge", "pr": 12})
@@ -165,13 +195,18 @@ class ApprovalBoundaryTest(ApprovalTestCase):
     def test_only_the_live_operator_on_the_unedited_original_message_decides(self) -> None:
         identifier = self.submit(command("true"))
         for refused in (
-            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True},
+            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True}, {"inaccessible": True},
         ):
             with self.subTest(refused=refused):
                 self.assertFalse(self.callback(identifier, **refused)["accepted"])
         self.assertFalse(self.approvals.callback({
             "from": {"id": broker.OPERATOR_ID, "is_bot": True},
-            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}},
+            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}, "date": 1_800_000_000},
+            "data": f"approve:{identifier}",
+        })["accepted"])
+        self.assertFalse(self.approvals.callback({
+            "from": {"id": broker.OPERATOR_ID, "is_bot": False},
+            "inline_message_id": "AAAAAQ",
             "data": f"approve:{identifier}",
         })["accepted"])
         self.assertFalse(self.callback(identifier, action="other")["accepted"])

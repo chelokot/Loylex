@@ -1,7 +1,10 @@
 .github/**
 src/bridge/**
 src/shared/**
-containers/bridge.Containerfile
+containers/bridge.Containerfile*
+.dockerignore
+.gitattributes
+*/.gitattributes
 deploy/**
 AGENTS.md
 CLAUDE.md

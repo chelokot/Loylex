@@ -4,12 +4,13 @@ import os
 import stat
 import tarfile
 from pathlib import Path
+from typing import Any, Callable
 
 import loylex_github as github
 
 
 COMPONENT_PATHS = {
-    "bridge": ("src/bridge/**", "src/shared/**", "containers/bridge.Containerfile", "package.json", "bun.lock"),
+    "bridge": ("src/bridge/**", "src/shared/**", "containers/bridge.Containerfile*"),
     "agent": (
         "src/agent/**", "src/shared/**", "containers/agent*", "containers/loylex-cli", "containers/*.sh",
         "AGENTS.md", "CLAUDE.md", "instructions/**", "skills/**", "memory-seed/**", "package.json", "bun.lock",
@@ -24,9 +25,9 @@ HOST_FILES = (
     ("deploy/systemd/loylex-*", ".config/systemd/user", 0o644),
 )
 COMPOSE = "stack/compose.yaml"
-UNITS = (".config/systemd/user/*",)
-BACKUP_UNITS = (".config/systemd/user/loylex-backup.*",)
-SUPERVISOR_FILES = (".local/bin/loylex-supervisor", ".local/bin/loylex_*.py", ".config/systemd/user/loylex-supervisor.service")
+UNITS = ("deploy/systemd/*",)
+BACKUP_UNITS = ("deploy/systemd/loylex-backup.*",)
+SUPERVISOR_FILES = ("deploy/scripts/loylex-supervisor", "deploy/scripts/loylex_*.py", "deploy/systemd/loylex-supervisor.service")
 
 FileState = tuple[bytes, int] | None
 
@@ -39,16 +40,20 @@ def matches(path: str, patterns: tuple[str, ...]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def changed_paths(deployed: str, target: str) -> set[str] | None:
-    trees = [github.public(f"/repos/{github.REPOSITORY}/git/trees/{sha}?recursive=1") for sha in (deployed, target)]
+def changed_paths(deployed: str, target: str, read: Callable[[str], Any]) -> set[str] | None:
+    trees = [read(f"/repos/{github.REPOSITORY}/git/trees/{sha}?recursive=1") for sha in (deployed, target)]
     if any(tree["truncated"] for tree in trees):
         return None
     old, new = ({(item["path"], item["mode"], item["sha"]) for item in tree["tree"] if item["type"] != "tree"} for tree in trees)
     return {path for path, _, _ in old ^ new}
 
 
+def touched(paths: set[str] | None, patterns: tuple[str, ...]) -> bool:
+    return paths is None or any(matches(path, patterns) for path in paths)
+
+
 def components(paths: set[str] | None) -> list[str]:
-    return [name for name, patterns in COMPONENT_PATHS.items() if paths is None or any(matches(path, patterns) for path in paths)]
+    return [name for name, patterns in COMPONENT_PATHS.items() if touched(paths, patterns)]
 
 
 def host_files(sha: str) -> dict[str, tuple[bytes, int]]:
@@ -102,6 +107,3 @@ def restore_files(home: Path, originals: dict[str, FileState]) -> None:
         else:
             write(home / name, *before)
 
-
-def any_changed(changed: dict[str, FileState], patterns: tuple[str, ...]) -> bool:
-    return any(matches(name, patterns) for name in changed)

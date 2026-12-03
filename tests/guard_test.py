@@ -8,9 +8,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from host_fakes import FakeServer
 
-GUARD = Path(__file__).parents[1] / ".github/scripts/guard.py"
+ROOT = Path(__file__).parents[1]
+GUARD = ROOT / ".github/scripts/guard.py"
 sys.path.insert(0, str(GUARD.parent))
 import guard
+import loylex_deploy as deploy
 
 PATTERNS = guard.PROTECTED_PATHS.read_text().split()
 
@@ -86,3 +88,18 @@ class GuardRunTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("3001 files", result.stdout)
         self.assertEqual(len(self.github.requests), 1)
+
+
+class DeployInputsTest(unittest.TestCase):
+    def test_every_bridge_and_host_input_is_protected(self) -> None:
+        containerfile = "containers/bridge.Containerfile"
+        sources = [word for line in (ROOT / containerfile).read_text().splitlines() if line.split()[:1] in (["COPY"], ["ADD"])
+                   for word in line.split()[1:-1] if not word.startswith("--")]
+        copied = {str(path.relative_to(ROOT)) for source in sources for path in [ROOT / source, *(ROOT / source).rglob("*")] if path.is_file()}
+        copied.update(f"{source}/probe.ts" for source in sources if (ROOT / source).is_dir())
+        selectors = [*deploy.COMPONENT_PATHS["bridge"], *deploy.COMPONENT_PATHS["host"], *(item[0] for item in deploy.HOST_FILES)]
+        inputs = {*copied, containerfile, f"{containerfile}.dockerignore", ".dockerignore", ".github/workflows/images.yml",
+                  *(pattern.replace("**", "probe/probe").replace("*", "probe") for pattern in selectors)}
+        inputs.update(f"{parent}/.gitattributes".removeprefix("./") for path in set(inputs) for parent in Path(path).parents)
+        self.assertEqual(guard.protected(inputs, PATTERNS), sorted(inputs))
+        self.assertTrue(all(deploy.touched({path}, deploy.COMPONENT_PATHS["bridge"]) for path in {*copied, containerfile}))

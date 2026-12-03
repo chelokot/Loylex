@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -23,6 +24,12 @@ DECLARED_COMPOSE = (
     .replace(f"sha256:{loylex_compose.PLACEHOLDER}", "sha256:" + "e" * 64)
     .replace(loylex_compose.PLACEHOLDER, "1")
 )
+
+PROTECTED_PATHS = SCRIPTS.parents[1] / ".github/protected-paths"
+MAIN = "f" * 40
+MERGE_BASE = "e" * 40
+MAIN_FILES = {"src/agent/router.ts": "router", "src/bridge/server.ts": "bridge"}
+PULL_CHANGES: dict[str, str | None] = {"src/agent/router.ts": "router v2", "docs/notes_v2.md": "notes"}
 
 Respond = Callable[[str, str, bytes, dict[str, str]], tuple[int, Any]]
 
@@ -91,13 +98,14 @@ class FakeGitHub(FakeServer):
         self.mutations: list[tuple[str, dict[str, Any]]] = []
         super().__init__(self.respond)
 
-    def pull(self, number: int, head: str, author: str = "loylex-app[bot]") -> dict[str, Any]:
+    def pull(self, number: int, head: str, author: str = "loylex-app[bot]",
+             changes: dict[str, str | None] = PULL_CHANGES) -> dict[str, Any]:
+        self.trees[MERGE_BASE] = tree(MAIN_FILES)
+        head_files = {**MAIN_FILES, **changes}
+        self.trees[head] = tree({path: content for path, content in head_files.items() if content is not None})
         self.pulls[number] = {
             "id": f"PR_{number}", "state": "OPEN", "title": "Teach the *router* <new> tricks", "headRefOid": head,
-            "author": {"login": author}, "additions": 5, "deletions": 1, "changedFiles": 2,
-            "files": {"nodes": [{"path": "src/agent/router.ts", "additions": 4, "deletions": 1},
-                                {"path": "docs/notes_v2.md", "additions": 1, "deletions": 0}]},
-            "viewerLatestReview": None,
+            "baseRefName": "main", "baseRefOid": MAIN, "author": {"login": author}, "viewerLatestReview": None,
         }
         return self.pulls[number]
 
@@ -114,6 +122,10 @@ class FakeGitHub(FakeServer):
         if path.startswith("/chelokot/Loylex/tar.gz/"):
             return 200, self.tarballs[path.rpartition("/")[2]]
         assert headers["authorization"] == "Bearer operator-token"
+        if path.startswith(f"/repos/chelokot/Loylex/compare/{MAIN}..."):
+            return 200, {"merge_base_commit": {"sha": MERGE_BASE}}
+        if path == "/repos/chelokot/Loylex/contents/.github/protected-paths?ref=main":
+            return 200, {"content": base64.encodebytes(PROTECTED_PATHS.read_bytes()).decode()}
         return 201, {"method": method, "path": path, "body": json.loads(body) if body else None}
 
     def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
@@ -162,7 +174,9 @@ if name == "podman" and args[:2] == ["secret", "inspect"]:
     print(json.dumps([{"SecretData": state["secrets"][args[-1]]}]))
     sys.exit(0)
 state["calls"].append([name, *args])
-if name == "pm3" and args[0] in ("start", "restart", "stop"):
+if [name, *args] in state["failing"]:
+    code = 1
+elif name == "pm3" and args[0] in ("start", "restart", "stop"):
     for container in projects[args[1]]:
         state["containers"][container] = "exited" if args[0] == "stop" else "running"
 elif name == "podman" and args[0] == "inspect":
@@ -192,7 +206,7 @@ class FakeHost:
             (self.bin / name).chmod(0o755)
         self.state_path = self.home / "fake-host.json"
         self.state = {
-            "calls": [], "unhealthy": [], "images": {},
+            "calls": [], "unhealthy": [], "images": {}, "failing": [],
             "containers": {
                 "loylex-bridge": "running", "loylex-dreamdb-sync": "running", "loylex-dreamdb-search": "running",
                 "loylex-agent-blue": "running", "loylex-agent-green": "exited",

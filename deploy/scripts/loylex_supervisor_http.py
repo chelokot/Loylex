@@ -25,16 +25,16 @@ BODY_LIMIT = 1024 * 1024
 
 
 class SupervisorServer(ThreadingHTTPServer):
-    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], supervisor: Any) -> None:
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], supervisor: Any, token: str) -> None:
         super().__init__(address, handler)
         self.supervisor = supervisor
+        self.token = token
 
 
 class BridgeServer(SupervisorServer):
     def __init__(self, address: tuple[str, int], supervisor: Any, approvals: Approvals, token: str) -> None:
-        super().__init__(address, BridgeHandler, supervisor)
+        super().__init__(address, BridgeHandler, supervisor, token)
         self.approvals = approvals
-        self.token = token
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -43,6 +43,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, _: str, *arguments: Any) -> None:
         return
+
+    def _authorized(self) -> bool:
+        return hmac.compare_digest(self.headers.get("authorization", ""), f"Bearer {self.server.token}")
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode()
@@ -102,12 +105,12 @@ class BridgeHandler(Handler):
         else:
             self._json(404, {"error": "not found"})
 
-    def _authorized(self) -> bool:
-        return hmac.compare_digest(self.headers.get("authorization", ""), f"Bearer {self.server.token}")
-
 
 class DeployHandler(Handler):
     def do_POST(self) -> None:
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized"})
+            return
         if self.path != "/v1/deploy":
             self._json(404, {"error": "not found"})
             return
@@ -121,16 +124,20 @@ class DeployHandler(Handler):
         self._respond(200, deploy)
 
 
+def token(name: str) -> str:
+    value = (CONFIG / name).read_text().strip()
+    if not value:
+        raise SupervisorError(f"{CONFIG / name} is empty")
+    return value
+
+
 def serve(supervisor: Any) -> None:
-    token = (CONFIG / "bridge-supervisor-token").read_text().strip()
-    if not token:
-        raise SupervisorError("Bridge supervisor token is empty")
     approvals = Approvals(Path.home() / ".local/state/loylex-supervisor")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(CONFIG / "bridge-certificate.pem", CONFIG / "bridge-key.pem")
     with (
-        BridgeServer(BRIDGE_ADDRESS, supervisor, approvals, token) as bridge,
-        SupervisorServer(DEPLOY_ADDRESS, DeployHandler, supervisor) as deployer,
+        BridgeServer(BRIDGE_ADDRESS, supervisor, approvals, token("bridge-supervisor-token")) as bridge,
+        SupervisorServer(DEPLOY_ADDRESS, DeployHandler, supervisor, token("deploy-token")) as deployer,
     ):
         bridge.socket = context.wrap_socket(bridge.socket, server_side=True)
         threading.Thread(target=approvals.poll_forever, daemon=True).start()
