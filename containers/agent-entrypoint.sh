@@ -90,4 +90,8 @@ bun /opt/loylex/app/src/agent/main.ts &
 agent_pid=$!
 agent_status=0
 wait "$agent_pid" || agent_status=$?
+while kill -0 "$agent_pid" 2>/dev/null; do
+  agent_status=0
+  wait "$agent_pid" || agent_status=$?
+done
 exit "$agent_status"
