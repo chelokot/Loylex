@@ -21,8 +21,8 @@ export async function handleProgressCommand(
     const enabled = database.applyOnce(updateId, () => database.toggleProgress(userId));
     await send(
       enabled
-        ? "Ход работы включён для твоих запросов."
-        : "Ход работы выключен для твоих запросов. Буду присылать только итоговый ответ.",
+        ? "Ход работы включён для твоих запросов: он останется после ответа."
+        : "Ход работы выключен для твоих запросов: он виден, пока я работаю, и удаляется после ответа.",
     );
   }
   return true;
