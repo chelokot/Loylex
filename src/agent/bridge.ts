@@ -73,12 +73,15 @@ export class BridgeClient {
     });
   }
 
-  async updateStatus(statusId: string, update: StatusUpdate, timeoutMs: number): Promise<void> {
-    await this.json(
+  async updateStatus(statusId: string, update: StatusUpdate, timeoutMs: number): Promise<boolean> {
+    const response = await this.fetch(
       `/v1/status/${encodeURIComponent(statusId)}`,
       { method: "PATCH", body: JSON.stringify(update) },
       timeoutMs,
     );
+    if (response.status === 404) return false;
+    if (!response.ok) throw new Error(`Bridge ${response.status}: ${await response.text()}`);
+    return true;
   }
 
   async finishStatus(statusId: string, finish: StatusFinish): Promise<void> {

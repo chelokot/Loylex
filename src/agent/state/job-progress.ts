@@ -8,6 +8,14 @@ export abstract class StateJobProgress extends StateJobClaims {
     this.connection.query("UPDATE jobs SET status_id = ? WHERE id = ?").run(statusId, jobId);
   }
 
+  statusId(jobId: number): string | null {
+    const row = this.connection
+      .query<{ status_id: string | null }, [number]>("SELECT status_id FROM jobs WHERE id = ?")
+      .get(jobId);
+    if (!row) throw new Error(`Unknown job ${jobId}`);
+    return row.status_id;
+  }
+
   appendStatus(jobId: number, line: string, threadId: string | null): string | null {
     const result = this.connection
       .query<{ status_log: string }, [string, string | null, number]>(`

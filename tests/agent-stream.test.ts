@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BridgeClient, statusOrigin } from "../src/agent/bridge.ts";
 import { EventStream } from "../src/agent/events.ts";
 import { StateDatabase } from "../src/agent/state/database.ts";
 import type { BridgeEvent } from "../src/shared/protocol.ts";
@@ -102,6 +103,32 @@ test("a restarted slot keeps its generation and still recovers the jobs its cras
   await harness.start({}, 5_000);
   await until(() => harness.runs.length === 1);
   expect(harness.runs[0]?.prompt).toContain("left running");
+});
+
+test("a recovered job keeps the status its crashed process left instead of posting a second one", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.home = await mkdtemp(join(tmpdir(), "loylex-agent-"));
+  const crashed = new StateDatabase(join(harness.home, "loylex.sqlite"));
+  const incoming = message(1, "loylex left running");
+  const jobId = queued(request(crashed, incoming, "left running"));
+  claim(crashed, 5_000);
+  const { statusId } = await new BridgeClient(
+    harness.bridge.url,
+    harness.bridge.token,
+  ).createStatus({
+    chatId: incoming.chat.id,
+    replyTo: incoming.message_id,
+    messageThreadId: null,
+    markdown: "before the crash",
+    leaseSeconds: 120,
+    origin: statusOrigin(jobId),
+  });
+  crashed.setStatusId(jobId, statusId);
+  crashed.connection.query("UPDATE jobs SET lease_expires_at = 0 WHERE id = ?").run(jobId);
+  crashed.close();
+  await harness.start({}, 6_000);
+  await until(() => (harness.bridge.statuses.get(statusId)?.finished ?? null) !== null);
+  expect([...harness.bridge.statuses.keys()]).toEqual([statusId]);
 });
 
 test("a superseded router finishes its job, then idles until it is stopped", async () => {
