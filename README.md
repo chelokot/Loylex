@@ -76,8 +76,8 @@ Archives never leave the host.
 - Replying `/steer text` to a working message, replying to your own running request, or editing
   it sends the text to the running turn without interrupting it.
 - `/stop` (as a reply, or alone for your latest task) and `/cancel_N` cancel; `/tasks` lists the
-  five latest jobs in the chat; `/resume_N` continues an earlier task; `/progress` toggles the
-  detailed work history for you; `/mines` and `/bucks` are the games and the economy.
+  five latest jobs in the chat; `/resume_N` continues an earlier task; `/progress` keeps the work
+  history after your answers (off by default); `/mines` and `/bucks` are the games and the economy.
 - An operator 👎 on a finished answer queues one recovery turn that resumes the thread, finds the
   cause, fixes it durably and reruns the task.
 - A reply chain with another bot stops after 10 exchanges.

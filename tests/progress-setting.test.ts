@@ -11,14 +11,14 @@ test("progress toggles independently and persists across reopening", () => {
   const path = join(directory, "test.sqlite");
   let db = new StateDatabase(path);
   try {
-    expect(db.progressEnabled(1)).toBe(true);
-    expect(db.toggleProgress(1)).toBe(false);
-    expect(db.progressEnabled(2)).toBe(true);
-    db.close();
-    db = new StateDatabase(path);
     expect(db.progressEnabled(1)).toBe(false);
     expect(db.toggleProgress(1)).toBe(true);
+    expect(db.progressEnabled(2)).toBe(false);
+    db.close();
+    db = new StateDatabase(path);
     expect(db.progressEnabled(1)).toBe(true);
+    expect(db.toggleProgress(1)).toBe(false);
+    expect(db.progressEnabled(1)).toBe(false);
   } finally {
     db.close();
     rmSync(directory, { recursive: true });

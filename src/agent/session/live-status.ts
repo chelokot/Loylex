@@ -28,12 +28,8 @@ export class LiveStatus {
     private readonly job: AgentJob,
   ) {}
 
-  get detailed(): boolean {
-    return this.state.progressEnabled(this.job.userId);
-  }
-
   async start(): Promise<void> {
-    this.#lastDocument = this.detailed ? workDocument("", true) : "";
+    this.#lastDocument = workDocument("", true);
     const created = await this.bridge.createStatus({
       chatId: this.job.chatId,
       replyTo: this.job.chatType === "private" ? null : this.job.messageId,
@@ -63,7 +59,7 @@ export class LiveStatus {
       eventStatusLine(event),
       event.threadId ?? null,
     );
-    if (log === null || this.#statusId === null || !this.detailed) return;
+    if (log === null || this.#statusId === null) return;
     const document = workDocument(log, true);
     if (document === this.#lastDocument) return;
     this.#lastDocument = document;
@@ -78,7 +74,9 @@ export class LiveStatus {
 
   async finish(footer: string | null): Promise<void> {
     if (this.#statusId === null) return;
-    const history = this.detailed ? workDocument(this.state.statusLog(this.job.id), false) : "";
+    const history = this.state.progressEnabled(this.job.userId)
+      ? workDocument(this.state.statusLog(this.job.id), false)
+      : "";
     const markdown = [history, footer ?? ""].filter(Boolean).join("\n\n");
     await this.bridge
       .finishStatus(this.#statusId, markdown ? { keep: true, markdown } : { keep: false })

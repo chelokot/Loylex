@@ -121,7 +121,7 @@ test("an edit of the trigger steers the turn and a /stop reply to its group stat
   expect(richTexts(stack, group.id).some((text) => text.includes(missingReplyNotice))).toBe(false);
 });
 
-test("a group status lists only concrete actions, literally and in one shape, from its first render to its final one", async () => {
+test("with progress turned on, a group status lists only concrete actions, literally and in one shape, from its first render to its final one", async () => {
   stack = await startStack();
   const steps = [
     ["sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40", "Команда завершена"],
@@ -138,12 +138,22 @@ test("a group status lists only concrete actions, literally and in one shape, fr
     { kind: "reasoning", text: "Посмотрю, что вернула команда." },
     { kind: "status", text: outcome },
   ]);
+  await stack.start();
+  stack.bridge.telegram.push({ message: groupMessage(alice, "/progress") });
+  await eventually(() =>
+    expect(richTexts(stack, group.id)).toEqual([
+      "Ход работы включён для твоих запросов: он останется после ответа.",
+    ]),
+  );
+  const firstStatusCall = stack.bridge.telegram.calls.length;
   const renders = () =>
-    stack.bridge.telegram.calls.filter(
-      (call) =>
-        ["sendRichMessage", "editMessageText"].includes(call.method) &&
-        call.params.chat_id === group.id,
-    );
+    stack.bridge.telegram.calls
+      .slice(firstStatusCall)
+      .filter(
+        (call) =>
+          ["sendRichMessage", "editMessageText"].includes(call.method) &&
+          call.params.chat_id === group.id,
+      );
   stack.script = async (run, session) => {
     await until(() => renders().length === 1);
     for (const event of events) {
@@ -153,7 +163,6 @@ test("a group status lists only concrete actions, literally and in one shape, fr
     }
     await session.cli("silent");
   };
-  await stack.start();
   const request = trigger("loylex когда впервые сказали лейло?");
 
   const states = () =>
@@ -180,41 +189,29 @@ test("a group status lists only concrete actions, literally and in one shape, fr
   ]);
 });
 
-test("with progress turned off, a group request gets its thinking reaction and the answer but no status", async () => {
+test("by default, a group status shows the work while it runs and keeps only the footer after the answer", async () => {
   stack = await startStack();
+  const statusEdits = () =>
+    stack.bridge.telegram
+      .callsOf("editMessageText")
+      .map((call) => (call.params.rich_message as { markdown: string }).markdown);
   stack.script = async (run, session) => {
     await run.onEvent({ kind: "command", text: "ls", threadId: session.threadId });
+    await until(() => statusEdits().length === 1);
     await session.cli("send", String(group.id), "только ответ");
   };
   await stack.start();
-  stack.bridge.telegram.push({ message: groupMessage(alice, "/progress") });
-  const disabled = "Ход работы выключен для твоих запросов. Буду присылать только итоговый ответ.";
-  await eventually(() => expect(richTexts(stack, group.id)).toEqual([disabled]));
-  const request = trigger("loylex сделай тихо");
+  trigger("loylex сделай тихо");
 
-  const state = new Database(stack.config.stateDatabasePath, { readonly: true });
-  try {
-    await eventually(
-      () =>
-        expect(
-          state.query("SELECT state FROM jobs WHERE message_id = ?").get(request.message_id),
-        ).toEqual({ state: "completed" }),
-      10_000,
-    );
-  } finally {
-    state.close();
-  }
-  expect(richTexts(stack, group.id).slice(0, 2)).toEqual([disabled, "только ответ"]);
-  expect(richTexts(stack, group.id).filter((text) => text.includes("Ход работы"))).toEqual([
-    disabled,
+  await eventually(() => expect(statusEdits()).toHaveLength(2), 10_000);
+  expect(richTexts(stack, group.id)).toEqual([
+    expect.stringContaining("Ход работы"),
+    "только ответ",
   ]);
-  expect(stack.bridge.telegram.callsOf("editMessageText")).toEqual([]);
-  expect(
-    stack.bridge.telegram
-      .callsOf("setMessageReaction")
-      .some((call) => call.params.message_id === request.message_id),
-  ).toBe(true);
-});
+  expect(statusEdits()[0]).toContain("<code>ls</code>");
+  expect(statusEdits()[1]).toContain("Лейлобаксы");
+  expect(statusEdits()[1]).not.toContain("<code>ls</code>");
+}, 15_000);
 
 test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {
   stack = await startStack();
