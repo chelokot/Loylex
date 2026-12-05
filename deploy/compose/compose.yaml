@@ -205,6 +205,7 @@ services:
     pids_limit: 4096
     pull_policy: missing
     restart: on-failure
+    stop_grace_period: 5m
     healthcheck:
       test:
         - CMD
@@ -267,6 +268,7 @@ services:
     pids_limit: 4096
     pull_policy: missing
     restart: on-failure
+    stop_grace_period: 5m
     healthcheck:
       test:
         - CMD
