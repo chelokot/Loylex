@@ -121,6 +121,33 @@ test("an edit of the trigger steers the turn and a /stop reply to its group stat
   expect(richTexts(stack, group.id).some((text) => text.includes(missingReplyNotice))).toBe(false);
 });
 
+test("trigger commands change which names start a session in every chat", async () => {
+  stack = await startStack();
+  stack.script = (_run, session) => session.cli("send", String(group.id), "ответ");
+  await stack.start();
+  const command = (text: string) =>
+    stack.bridge.telegram.push({ message: groupMessage(bob, text) });
+
+  command("/add_trigger Лейло");
+  await eventually(() => expect(richTexts(stack, group.id).at(-1)).toStartWith("Добавил `лейло`."));
+  expect(richTexts(stack, group.id).at(-1)).toContain("`лейло`, `лейлодекс`");
+  trigger("Лейло, привет");
+  await eventually(() => expect(richTexts(stack, group.id).at(-1)).toBe("ответ"));
+  expect(stack.runs).toHaveLength(1);
+
+  command("/remove_trigger лейло");
+  await eventually(() => expect(richTexts(stack, group.id).at(-1)).toStartWith("Убрал `лейло`."));
+  command("/triggers");
+  await eventually(() => expect(richTexts(stack, group.id).at(-1)).toStartWith("Триггеры: "));
+  expect(richTexts(stack, group.id).at(-1)).not.toContain("`лейло`");
+  trigger("лейло, ещё раз");
+  command("/remove_trigger лейло");
+  await eventually(() =>
+    expect(richTexts(stack, group.id).at(-1)).toStartWith("`лейло` нет среди триггеров."),
+  );
+  expect(stack.runs).toHaveLength(1);
+});
+
 test("with progress turned on, a group status lists only concrete actions, literally and in one shape, from its first render to its final one", async () => {
   stack = await startStack();
   const steps = [
