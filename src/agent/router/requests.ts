@@ -13,6 +13,7 @@ import { handleProgressCommand } from "./progress-command.ts";
 import type { Router } from "./router.ts";
 import { handleSteerCommand, queueOwnReplySteer } from "./steering.ts";
 import { sendTasks } from "./tasks.ts";
+import { handleTriggerCommand } from "./trigger-commands.ts";
 import {
   blindTrigger,
   cancelTaskMessageId,
@@ -182,6 +183,7 @@ export class RequestRouter {
     if (await handleProgressCommand(state, updateId, message, bot.username, userId, reply)) {
       return true;
     }
+    if (await handleTriggerCommand(state, updateId, message, bot.username, reply)) return true;
     if (await this.router.economy.handle(message, userId, updateId)) return true;
     const cancelledMessageId = cancelTaskMessageId(message, bot.username);
     if (cancelledMessageId !== null) {
