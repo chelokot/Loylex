@@ -41,10 +41,16 @@ async function finished(statusId: string): Promise<void> {
 
 test("a full turn is logged verbatim and later sessions read it through loylex memory", async () => {
   harness = new AgentHarness(new FakeBridge());
+  const steered: string[] = [];
   let finish: () => Promise<void> = async () => {};
   harness.script = (run, session) =>
     new Promise<void>((resolve) => {
-      run.onReady({ threadId: session.threadId, send: async () => {} });
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          steered.push(text);
+        },
+      });
       finish = async () => {
         await run.onEvent({
           kind: "tool",
@@ -61,9 +67,7 @@ test("a full turn is logged verbatim and later sessions read it through loylex m
   const request = harness.bridge.message(group, alice, "loylex find the tree");
   await until(() => harness.runs.length === 1);
   harness.bridge.message(group, alice, "/steer also the star", { reply_to_message: request });
-  await until(() =>
-    harness.bridge.calls.some((call) => JSON.stringify(call.params).includes("Уточнение передано")),
-  );
+  await until(() => steered.length === 1);
   await finish();
   await finished("1");
 

@@ -5,7 +5,6 @@ import type { StateDatabase } from "../state/database.ts";
 import type { SessionLogKind } from "../state/session-log.ts";
 import type { Telegram } from "../telegram.ts";
 
-const acceptedNotice = "Уточнение передано в работающую задачу.";
 const rejectedNotice = "Уточнение не удалось передать: задача уже завершилась или steer отклонён.";
 const undeliveredNotice = "Уточнение не передано: задача завершилась до его доставки.";
 
@@ -85,8 +84,7 @@ export class SteerDelivery {
 
   async #finish(steerId: number, accepted: boolean): Promise<void> {
     const messageId = this.state.finishSteer(this.job.id, steerId, accepted);
-    if (messageId !== null)
-      await this.#reply(messageId, accepted ? acceptedNotice : rejectedNotice);
+    if (messageId !== null && !accepted) await this.#reply(messageId, rejectedNotice);
   }
 
   async #reply(messageId: number, text: string): Promise<void> {
