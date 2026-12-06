@@ -198,4 +198,7 @@ test("a message sent while the turn runs steers it, and so does an edit of the r
   finish();
   await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
   expect(harness.runs).toHaveLength(1);
+  expect(harness.bridge.sent.map((message) => message.text)).toEqual([
+    "Передаю уточнение в задачу…",
+  ]);
 });
