@@ -1,5 +1,5 @@
 import { StateJobClaims } from "./job-claims.ts";
-import type { ChatType } from "./types.ts";
+import type { ChatType, PendingSteer } from "./types.ts";
 
 const stoppedByUser = "Остановлено пользователем";
 
@@ -97,14 +97,9 @@ export abstract class StateJobProgress extends StateJobClaims {
       .immediate();
   }
 
-  pendingSteers(
-    jobId: number,
-  ): { id: number; messageId: number; replyToMessageId: number; userId: number; prompt: string }[] {
+  pendingSteers(jobId: number): PendingSteer[] {
     return this.connection
-      .query<
-        { id: number; messageId: number; replyToMessageId: number; userId: number; prompt: string },
-        [number]
-      >(`
+      .query<PendingSteer, [number]>(`
         SELECT s.id, s.message_id AS messageId, s.reply_message_id AS replyToMessageId,
                s.user_id AS userId, s.prompt
         FROM job_steers AS s

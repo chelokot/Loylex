@@ -17,6 +17,14 @@ export type JobState = "pending" | "running" | "completed" | "failed" | "cancell
 
 export type ChatType = AgentJob["chatType"];
 
+export type PendingSteer = {
+  id: number;
+  messageId: number;
+  replyToMessageId: number;
+  userId: number;
+  prompt: string;
+};
+
 export type JobRequest = {
   updateId: number;
   eventSeq: number;

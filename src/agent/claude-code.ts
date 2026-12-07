@@ -37,6 +37,8 @@ type StreamMessage =
   | { type: "system"; subtype: string; session_id: string }
   | ({
       type: "assistant" | "user";
+      uuid: string;
+      isReplay?: boolean;
       parent_tool_use_id: string | null;
       message: { content: string | ContentBlock[] };
       api_error_params?: { rate_limit_info?: RateLimitInfo };
@@ -147,6 +149,7 @@ export async function runClaudeCode(
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--model",
       config.claudeModel,
       "--effort",
@@ -197,6 +200,9 @@ export async function runClaudeCode(
   let pendingMessage = "";
   let usage: AgentTokenUsage | undefined;
   const commands = new Set<string>();
+  // Steering input counts as received only when Claude Code replays it into the conversation;
+  // until then it waits in the stdin queue and dies with the process.
+  const unread = new Map<string, PromiseWithResolvers<void>>();
 
   function recordRateLimitInfo(info: RateLimitInfo | undefined): void {
     if (!info) return;
@@ -211,9 +217,10 @@ export async function runClaudeCode(
     child.stdin.write(`${JSON.stringify(value)}\n`);
     child.stdin.flush();
   }
-  function userMessage(text: string): unknown {
+  function userMessage(text: string) {
     return {
       type: "user",
+      uuid: crypto.randomUUID(),
       message: { role: "user", content: text },
       parent_tool_use_id: null,
       session_id: threadId,
@@ -290,6 +297,9 @@ export async function runClaudeCode(
           }
         }
       }
+    } else if (message.type === "user" && message.isReplay) {
+      unread.get(message.uuid)?.resolve();
+      unread.delete(message.uuid);
     } else if (message.type === "user" && Array.isArray(message.message.content)) {
       for (const block of message.message.content) {
         if (block.type === "tool_result" && commands.delete(block.tool_use_id))
@@ -325,7 +335,11 @@ export async function runClaudeCode(
       send: async (text) => {
         if (signal.aborted) throw new AgentCancelledError();
         if (completed) throw new Error("Claude Code turn has completed");
-        write(userMessage(text));
+        const message = userMessage(text);
+        const read = Promise.withResolvers<void>();
+        unread.set(message.uuid, read);
+        write(message);
+        await read.promise;
       },
     });
     let buffer = "";
@@ -362,6 +376,8 @@ export async function runClaudeCode(
     return { answer, threadId, ...(usage ? { usage } : {}) };
   } finally {
     onReady(null);
+    for (const read of unread.values())
+      read.reject(new Error("Claude Code ended before reading the input"));
     signal.removeEventListener("abort", terminate);
     if (abortTimer !== undefined) clearTimeout(abortTimer);
     if (!completed) child.stdin.end();

@@ -168,6 +168,41 @@ test("a /steer in reply to the bot reaches only the running turn, not a follow-u
   await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
 });
 
+test("a follow-up the turn never read before it ended runs as its own request", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const unread: string[] = [];
+  let finish: () => void = () => {};
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      if (harness.runs.length > 1) return resolve(session.cli("silent"));
+      const ended = Promise.withResolvers<void>();
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          unread.push(text);
+          await ended.promise;
+          throw new Error("ended before reading the input");
+        },
+      });
+      void session.cli("send", String(group.id), "working on it");
+      finish = () => {
+        ended.resolve();
+        resolve(session.cli("silent"));
+      };
+    });
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.bridge.sent.length === 1);
+  harness.bridge.message(group, alice, "how fast on a GPU?", {
+    reply_to_message: harness.bridge.sent[0] as TelegramMessage,
+  });
+  await until(() => unread.length === 1);
+  finish();
+  await until(() => harness.runs.length === 2);
+  expect(harness.runs[1]?.prompt).toContain("how fast on a GPU?");
+  await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
+});
+
 test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
   harness = new AgentHarness(new FakeBridge());
   const steered: string[] = [];
