@@ -2,10 +2,10 @@ import type { AgentEvent, AgentJob, AgentJobFallbackContext } from "../shared/ty
 import { type AgentTokenUsage, addAgentTokenUsage } from "../shared/usage.ts";
 import {
   AgentCancelledError,
-  AgentLimitError,
   type AgentProvider,
   type AgentRun,
   type AgentRunResult,
+  AgentUnavailableError,
   type SteerControl,
 } from "./agent-run.ts";
 import type { StagedAttachment } from "./attachments.ts";
@@ -54,7 +54,7 @@ export type CooldownOptions = {
   maxCooldownMs?: number;
 };
 
-// In-memory worker cooldown: after a provider hits a rate limit, subsequent jobs route straight to
+// In-memory worker cooldown: after a provider hits a limit or loses its login, subsequent jobs route straight to
 // the next provider until the reset timestamp (bounded) elapses, then probe primary again.
 export class ProviderLimitCooldown {
   private readonly until = new Map<AgentProvider, number>();
@@ -182,7 +182,7 @@ export async function executeJobWithFallback(
   options: ExecuteJobOptions,
 ): Promise<ExecuteJobResult> {
   const { config, job, stagedAttachments, signal, environment, cooldown, runners } = options;
-  // A thread stays with the provider that created it unless that provider hits a limit.
+  // A thread stays with the provider that created it unless that provider is unavailable.
   const initialThread: ThreadState =
     job.resumeThreadId === null
       ? { provider: config.provider }
@@ -257,9 +257,10 @@ export async function executeJobWithFallback(
       };
     } catch (error) {
       accumulatedUsage = combineUsage(accumulatedUsage, attemptUsage);
-      if (error instanceof AgentLimitError && activities.length > 0) {
-        (error as AgentLimitError & { interruptedActivities?: string[] }).interruptedActivities =
-          activities;
+      if (error instanceof AgentUnavailableError && activities.length > 0) {
+        (
+          error as AgentUnavailableError & { interruptedActivities?: string[] }
+        ).interruptedActivities = activities;
       }
       throw error;
     }
@@ -274,7 +275,7 @@ export async function executeJobWithFallback(
       if (!pendingFallback) {
         pendingFallback = {
           from: candidate,
-          reason: `${providerLabel(candidate)} limit cooldown active`,
+          reason: `${providerLabel(candidate)} cooldown active`,
           resumed: job.resumeThreadId !== null,
           skippedPrimary: candidate === startProvider,
           resetsAtMs: null,
@@ -318,11 +319,11 @@ export async function executeJobWithFallback(
       return { result: completed.result, provider: candidate, usage: completed.usage };
     } catch (error) {
       if (error instanceof AgentCancelledError) throw error;
-      if (error instanceof AgentLimitError && hasNext) {
+      if (error instanceof AgentUnavailableError && hasNext) {
         const cooldownUntilMs = cooldown.recordLimit(candidate, error.resetsAtMs);
         const added =
-          (error as AgentLimitError & { interruptedActivities?: string[] }).interruptedActivities ??
-          [];
+          (error as AgentUnavailableError & { interruptedActivities?: string[] })
+            .interruptedActivities ?? [];
         for (const item of added) {
           if (interruptedActivities.length < maxInterruptedActivities) {
             interruptedActivities.push(item);

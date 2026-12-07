@@ -82,7 +82,7 @@ const job2794 = [
   "status: Команда завершилась с ошибкой",
   "status: Команда завершена с кодом 1",
   "command: cat > ~/laylo_reply.md <<'EOF' Лейло, моё самое раннее «лейло»",
-  "status: Лимит Claude — переключаюсь на Codex",
+  "status: Claude Code недоступен — переключаюсь на Codex",
 ];
 
 describe("activityLines", () => {

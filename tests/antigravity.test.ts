@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AgentCancelledError, AgentLimitError, type AgentRun } from "../src/agent/agent-run.ts";
+import {
+  AgentCancelledError,
+  type AgentRun,
+  AgentUnavailableError,
+} from "../src/agent/agent-run.ts";
 import { isAntigravityLimitMessage, runAntigravity } from "../src/agent/antigravity.ts";
 import type { AgentConfig } from "../src/agent/config.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
@@ -133,19 +137,19 @@ test("terminates active Antigravity subprocess on cancellation", async () => {
   });
 });
 
-test("classifies Antigravity rate/quota errors as AgentLimitError and leaves others plain", async () => {
+test("classifies Antigravity rate/quota errors as AgentUnavailableError and leaves others plain", async () => {
   await withConfig({}, async (config) => {
     const limitErr = await runAntigravity(config, run({ prompt: "limit fail" })).catch(
       (err: unknown) => err,
     );
-    expect(limitErr).toBeInstanceOf(AgentLimitError);
-    expect((limitErr as AgentLimitError).provider).toBe("antigravity");
+    expect(limitErr).toBeInstanceOf(AgentUnavailableError);
+    expect((limitErr as AgentUnavailableError).provider).toBe("antigravity");
 
     const plainErr = await runAntigravity(config, run({ prompt: "plain fail" })).catch(
       (err: unknown) => err,
     );
     expect(plainErr).toBeInstanceOf(Error);
-    expect(plainErr).not.toBeInstanceOf(AgentLimitError);
+    expect(plainErr).not.toBeInstanceOf(AgentUnavailableError);
     expect((plainErr as Error).message).toBe("invalid argument: bad schema");
   });
 

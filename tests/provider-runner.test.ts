@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AgentCancelledError,
-  AgentLimitError,
   type AgentProvider,
   type AgentRun,
+  AgentUnavailableError,
 } from "../src/agent/agent-run.ts";
 import { loadAgentConfig } from "../src/agent/config.ts";
 import { agentInstructions } from "../src/agent/prompt.ts";
@@ -165,7 +165,7 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
         await run.onEvent({ kind: "status", text: "Начинаю работу", threadId: "claude-temp-1" });
         if (claudeShouldLimit) {
           await run.onUsage(usage(100, 0), "claude-temp-1");
-          throw new AgentLimitError(
+          throw new AgentUnavailableError(
             "claude",
             "Claude Code turn failed: You've hit your limit",
             now + 120_000,
@@ -295,7 +295,7 @@ test("resumed Claude thread transfers full context, prior turns, and interrupted
       claude: async (_config, run) => {
         claudeRuns.push(run);
         await run.onEvent({ kind: "command", text: "git status", threadId: "claude-session-1" });
-        throw new AgentLimitError("claude", "Claude Code turn failed: Rate limit reached");
+        throw new AgentUnavailableError("claude", "Claude Code turn failed: Rate limit reached");
       },
       codex: async (_config, run) => {
         codexRuns.push(run);
@@ -450,7 +450,7 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
     const runners: Record<AgentProvider, ProviderRunner> = {
       claude: async (_config, run) => {
         await run.onEvent({ kind: "status", text: "Начинаю работу", threadId: "claude-dead" });
-        throw new AgentLimitError("claude", "Claude Code turn failed: You've hit your limit");
+        throw new AgentUnavailableError("claude", "Claude Code turn failed: You've hit your limit");
       },
       codex: async () => {
         throw new Error("Codex app-server exited with 1");

@@ -104,6 +104,14 @@ elif request == "rate limit warning":
     emit(dict(type="rate_limit_event", session_id=session,
               rate_limit_info=dict(status="allowed_warning", resetsAt=1800000000)))
     result("still allowed")
+elif request == "expired login":
+    emit(dict(type="assistant", parent_tool_use_id=None, session_id=session,
+              error="authentication_failed",
+              message=dict(content=[dict(type="text", text="Failed to authenticate")])))
+    emit(dict(type="result", subtype="success", is_error=True, api_error_status=None,
+              result="Failed to authenticate: OAuth session expired and could not be refreshed",
+              session_id=session))
+    sys.exit(1)
 elif request == "non limit fail":
     result(error="prompt is too long")
     sys.exit(1)

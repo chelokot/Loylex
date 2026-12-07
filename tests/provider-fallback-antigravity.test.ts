@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentLimitError, type AgentProvider } from "../src/agent/agent-run.ts";
+import { type AgentProvider, AgentUnavailableError } from "../src/agent/agent-run.ts";
 import {
   executeJobWithFallback,
   type FallbackNotice,
@@ -53,11 +53,15 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
     const runners: Record<AgentProvider, ProviderRunner> = {
       claude: async () => {
         calls.push("claude");
-        throw new AgentLimitError("claude", "Claude Code turn failed: weekly limit", now + 200_000);
+        throw new AgentUnavailableError(
+          "claude",
+          "Claude Code turn failed: weekly limit",
+          now + 200_000,
+        );
       },
       codex: async () => {
         calls.push("codex");
-        throw new AgentLimitError("codex", "Codex usage limit", now + 100_000);
+        throw new AgentUnavailableError("codex", "Codex usage limit", now + 100_000);
       },
       antigravity: async () => {
         calls.push("antigravity");
