@@ -31,6 +31,8 @@ export type AgentConfig = {
   pollIntervalMs: number;
   maxConcurrentJobs: number;
   heartbeatIntervalMs: number;
+  packerGameUrl: string;
+  packerGameKeyPath: string;
 };
 
 function secret(): string {
@@ -105,5 +107,10 @@ export function loadAgentConfig(): AgentConfig {
     pollIntervalMs: Number.parseInt(process.env.LOYLEX_POLL_INTERVAL_MS ?? "1000", 10),
     maxConcurrentJobs: Number.parseInt(process.env.LOYLEX_MAX_CONCURRENT_JOBS ?? "50", 10),
     heartbeatIntervalMs: 20_000,
+    packerGameUrl:
+      process.env.LOYLEX_PACKER_GAME_URL ??
+      "https://loylex-productive-packer.berry-candy-5281.chatgpt.site",
+    packerGameKeyPath:
+      process.env.LOYLEX_PACKER_GAME_KEY_PATH ?? "/home/loylex/state/packer-game.pkcs8",
   };
 }

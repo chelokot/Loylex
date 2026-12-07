@@ -16,6 +16,7 @@ import {
 import { feedbackAcknowledgement, isOperatorDislikeReaction } from "./feedback.ts";
 import { createMessageActivity } from "./message-activity.ts";
 import { responseOptions } from "./message-options.ts";
+import type { PackerGame } from "./packer-game.ts";
 import { stopResultMessage } from "./presentation.ts";
 import { RequestRouter } from "./requests.ts";
 import { parseQuizCallbackData } from "./triggers.ts";
@@ -38,6 +39,7 @@ export class Router {
     private readonly state: StateDatabase,
     private readonly telegram: Telegram,
     bot: BotIdentity,
+    private readonly packer: PackerGame,
   ) {
     this.#mines = new MinesGame(state.connection, telegram);
     this.#mode = new LeylobucksMode(
@@ -158,6 +160,7 @@ export class Router {
   async #callback(update: TelegramUpdate): Promise<void> {
     const callback = update.callback_query;
     if (!callback || /^(approve|cancel):/.test(callback.data ?? "")) return;
+    if (await this.packer.callback(callback)) return;
     if (await this.#mines.callback(update)) return;
     await this.telegram.answerCallbackQuery(callback.id);
     const answer = parseQuizCallbackData(callback.data);
