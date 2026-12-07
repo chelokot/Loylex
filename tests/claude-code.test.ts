@@ -60,7 +60,10 @@ test("steers the running turn and reports its work and usage on the resumed sess
           usages.push(usage);
         },
         onReady: (control) => {
-          if (control) void control.send("steered answer", "telegram-1");
+          if (control)
+            void control.send("steered answer", "telegram-1").then(() => {
+              events.push({ kind: "status", text: "steer read", threadId: control.threadId });
+            });
         },
       }),
     );
@@ -83,6 +86,7 @@ test("steers the running turn and reports its work and usage on the resumed sess
       { kind: "commentary", text: "working", threadId },
       { kind: "command", text: "echo example", threadId },
       { kind: "status", text: "Команда завершена", threadId },
+      { kind: "status", text: "steer read", threadId },
       { kind: "tool", text: "Searched for 'Loylex'", threadId, toolCallId: "search-1" },
     ]);
   });
@@ -101,6 +105,27 @@ test("answers input that arrives after the last tool call as a further turn of t
     );
     expect(result.answer).toBe("first answer\n\nlate answer");
     expect(result.usage?.totalTokens).toBe(84);
+  });
+});
+
+test("rejects steering input that Claude Code never read before it died", async () => {
+  await withConfig({}, async (config) => {
+    let sent: Promise<string> | undefined;
+    const turn = runClaudeCode(
+      config,
+      run({
+        prompt: "die with steer",
+        onReady: (control) => {
+          if (control)
+            sent ??= control.send("lost question", "telegram-3").then(
+              () => "read",
+              (error: Error) => error.message,
+            );
+        },
+      }),
+    );
+    await expect(turn).rejects.toThrow("Claude Code exited with 137");
+    expect(await sent).toBe("Claude Code ended before reading the input");
   });
 });
 

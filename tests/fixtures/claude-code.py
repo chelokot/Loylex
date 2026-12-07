@@ -18,6 +18,7 @@ assert option("--permission-mode") == "bypassPermissions"
 assert option("--setting-sources") == "project"
 assert option("--append-system-prompt") == "standing instructions"
 assert "AskUserQuestion" in option("--disallowedTools").split(",")
+assert "--replay-user-messages" in arguments
 session = option("--resume") or option("--session-id")
 assert session
 
@@ -34,6 +35,11 @@ def messages():
 def assistant(*content):
     emit(dict(type="assistant", parent_tool_use_id=None, session_id=session,
               message=dict(content=list(content))))
+
+
+def replay(message):
+    emit(dict(type="user", isReplay=True, uuid=message["uuid"], parent_tool_use_id=None,
+              session_id=session, message=dict(content=message["message"]["content"])))
 
 
 def result(text=None, error=None, queued=0):
@@ -57,13 +63,19 @@ if request == "steer me":
     steer = next(incoming)
     emit(dict(type="user", parent_tool_use_id=None, session_id=session,
               message=dict(content=[dict(type="tool_result", tool_use_id="bash-1")])))
+    replay(steer)
     assistant(dict(type="tool_use", id="search-1", name="WebSearch", input=dict(query="Loylex")))
     assistant(dict(type="text", text=steer["message"]["content"]))
     result(steer["message"]["content"])
 elif request == "queue me":
     queued = next(incoming)
     result("first answer", queued=1)
+    replay(queued)
     result(queued["message"]["content"])
+elif request == "die with steer":
+    assistant(dict(type="tool_use", id="bash-1", name="Bash", input=dict(command="sleep 600")))
+    next(incoming)
+    sys.exit(137)
 elif request == "interrupt me":
     assistant(dict(type="tool_use", id="bash-1", name="Bash", input=dict(command="sleep 60")))
     control = next(incoming)
