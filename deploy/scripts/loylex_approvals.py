@@ -34,6 +34,10 @@ def footer(state: str, exit_code: int | None, output: str) -> str:
             "rejected": f"❌ {kinds.escaped(output)}"}[state]
 
 
+def notice_content(message: dict[str, Any]) -> str:
+    return json.dumps([message.get("rich_message"), message.get("reply_markup")], sort_keys=True)
+
+
 class Approvals(T3Notices):
     def __init__(self, root: Path) -> None:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -48,6 +52,7 @@ class Approvals(T3Notices):
             thread_id INTEGER, created INTEGER NOT NULL, kind TEXT NOT NULL, snapshot TEXT NOT NULL,
             text TEXT NOT NULL, state TEXT NOT NULL, message_id INTEGER, exit_code INTEGER, output TEXT
         )""")
+        self.database.execute("CREATE TABLE IF NOT EXISTS notices (approval_id TEXT PRIMARY KEY, content TEXT NOT NULL)")
         self.database.execute(
             "UPDATE approvals SET state='failed', output='Interrupted by a supervisor restart; "
             "inspect the result before resubmitting' WHERE state='executing'"
@@ -134,6 +139,7 @@ class Approvals(T3Notices):
             raise ApprovalError(str(error)) from error
         with self.lock:
             self.database.execute("UPDATE approvals SET message_id=? WHERE id=?", (message["message_id"], identifier))
+            self.database.execute("INSERT INTO notices (approval_id,content) VALUES (?,?)", (identifier, notice_content(message)))
             self.database.commit()
         return self.status(identifier)
 
@@ -183,8 +189,6 @@ class Approvals(T3Notices):
             or type(sender.get("id")) is not int
             or sender["id"] != OPERATOR_ID
             or sender.get("is_bot") is not False
-            or "edit_date" in message
-            or message.get("date", 0) == 0
         ):
             return {"accepted": False}
         identifier = match[2]
@@ -194,6 +198,10 @@ class Approvals(T3Notices):
             except ApprovalError:
                 return {"accepted": False}
             if message.get("chat", {}).get("id") != row["chat_id"] or message.get("message_id") != row["message_id"]:
+                return {"accepted": False}
+            # The agent can edit any message of the bot, and a reaction sets edit_date too, so only the content tells.
+            notice = self.database.execute("SELECT content FROM notices WHERE approval_id=?", (identifier,)).fetchone()
+            if notice is None or notice["content"] != notice_content(message):
                 return {"accepted": False}
             if row["state"] != "pending":
                 return {"accepted": False, "state": row["state"]}

@@ -40,10 +40,11 @@ matched against `main`'s `.github/protected-paths`.
 
 ## Rules
 
-- Only a live callback from user 426043802, not a bot, on the original unedited chat and message
-  of a pending, unexpired request decides it. A callback whose `message` is an
-  `InaccessibleMessage` (`date` 0) or that carries only `inline_message_id` is refused: neither
-  shows whether the notice was edited.
+- Only a live callback from user 426043802, not a bot, on the original chat and message of a
+  pending, unexpired request decides it. The agent can edit any message of the bot, so the notice
+  in the callback must have the text and buttons Telegram returned when it was sent. `edit_date`
+  is ignored: a reaction sets it too. A callback whose `message` is an `InaccessibleMessage` or
+  that carries only `inline_message_id` is refused: neither shows the notice.
 - `pending -> executing` is committed before the single attempt. An execution interrupted by a
   restart is marked failed and never replayed.
 - At most three active requests per chat, ten in total and thirty created per hour.

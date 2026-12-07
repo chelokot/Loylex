@@ -192,16 +192,27 @@ class ApprovalBoundaryTest(ApprovalTestCase):
                 self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": operation})
         self.assertEqual(self.telegram.calls, [])
 
-    def test_only_the_live_operator_on_the_unedited_original_message_decides(self) -> None:
+    def test_a_reaction_on_the_notice_does_not_block_the_operator(self) -> None:
+        for action, state in (("cancel", "rejected"), ("approve", "done")):
+            with self.subTest(action=action):
+                identifier = self.submit(command("true"))
+                self.assertTrue(self.callback(identifier, action=action, changes={"edit_date": 1_800_000_011})["accepted"])
+                self.assertEqual(self.wait_execution(identifier)["state"], state)
+
+    def test_only_the_live_operator_on_the_original_notice_decides(self) -> None:
         identifier = self.submit(command("true"))
+        harmless = {"blocks": [{"type": "paragraph", "text": "harmless"}]}
+        swapped = {"inline_keyboard": [[{"text": "Reject", "callback_data": f"approve:{identifier}"}]]}
         for refused in (
-            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"edited": True}, {"inaccessible": True},
+            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"inaccessible": True},
+            {"changes": {"rich_message": harmless}}, {"changes": {"reply_markup": swapped}},
+            {"changes": {"rich_message": harmless, "edit_date": 1_800_000_011}},
         ):
             with self.subTest(refused=refused):
                 self.assertFalse(self.callback(identifier, **refused)["accepted"])
         self.assertFalse(self.approvals.callback({
             "from": {"id": broker.OPERATOR_ID, "is_bot": True},
-            "message": {"message_id": self.message_id(identifier), "chat": {"id": -100}, "date": 1_800_000_000},
+            "message": self.telegram.messages[self.message_id(identifier)],
             "data": f"approve:{identifier}",
         })["accepted"])
         self.assertFalse(self.approvals.callback({
