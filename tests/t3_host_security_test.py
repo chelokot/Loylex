@@ -29,6 +29,23 @@ class T3HostSecurityTests(unittest.TestCase):
                     host.t3_https('home.example').connect()
                 connect.assert_not_called()
 
+    def test_tailnet_name_connects_to_its_peer_address_without_dns(self):
+        status = {'CurrentTailnet': {'MagicDNSSuffix': 'tail1234.ts.net'}, 'Peer': {
+            'key-pc': {'DNSName': 'fedora-pc-odesa.tail1234.ts.net.', 'TailscaleIPs': ['fd7a:115c:a1e0::1', '100.86.173.1']},
+            'key-laptop': {'DNSName': 'fedora-laptop.tail1234.ts.net.', 'TailscaleIPs': ['100.66.51.65']}}}
+        with mock.patch.object(host, 'command', return_value=json.dumps(status).encode()), mock.patch('socket.getaddrinfo') as dns, mock.patch('socket.create_connection') as connect, mock.patch('ssl.create_default_context') as tls:
+            self.assertEqual(host.t3_tailnet_origin('fedora-pc-odesa'), 'https://fedora-pc-odesa.tail1234.ts.net')
+            host.t3_https('fedora-pc-odesa.tail1234.ts.net').connect()
+            dns.assert_not_called()
+            connect.assert_called_once_with(('100.86.173.1', 443), timeout=30)
+            tls.return_value.wrap_socket.assert_called_once_with(connect.return_value, server_hostname='fedora-pc-odesa.tail1234.ts.net')
+        for name in ['unknown.tail1234.ts.net', 'fedora-pc-odesa.other.ts.net']:
+            with self.subTest(name=name), mock.patch.object(host, 'command', return_value=json.dumps(status).encode()), mock.patch('socket.getaddrinfo') as dns, mock.patch('socket.create_connection') as connect:
+                with self.assertRaises(host.ApprovalError):
+                    host.t3_https(name).connect()
+                dns.assert_not_called()
+                connect.assert_not_called()
+
     def test_config_symlinks_and_world_readable_credentials_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(Path, 'home', return_value=Path(temporary)):
             host.t3_write('t3-credentials.json', {'secret': 'not-readable'})

@@ -5,6 +5,8 @@ import type { ApprovalRequest, ApprovalStatus } from "../shared/protocol.ts";
 export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   device-connect MACHINE EXACT_T3_COMPUTER_NAME
   connect MACHINE HTTPS_MCP_URL
+  pair MACHINE TAILNET_COMPUTER
+  confirm-pair MACHINE REDIRECT_URL
   connection MACHINE
   capabilities MACHINE
   projects MACHINE [CURSOR]
@@ -22,6 +24,7 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
 Every operation except connection/status needs its own live operator approval.
 Connect: approve → open T3 Connect login link → confirm device code → done.
+Pair (tailnet): approve → operator approves on the computer's T3 page → confirm-pair with the 127.0.0.1 address.
 No domain, callback setup, SSH or local command is needed.
 T3 access lasts up to 30 days. Reconnect after expiry/revocation.
 Export starts a task for one non-secret project file up to 32 KiB. Approve read
@@ -41,6 +44,8 @@ export function t3Request(args: string[]): ApprovalRequest {
   const arity: Record<string, [number, number]> = {
     connect: [1, 1],
     "device-connect": [1, 1],
+    pair: [1, 1],
+    "confirm-pair": [1, 1],
     connection: [0, 0],
     capabilities: [0, 0],
     projects: [0, 1],
@@ -71,6 +76,12 @@ export function t3Request(args: string[]): ApprovalRequest {
       break;
     case "connect":
       arguments_ = { endpoint: first };
+      break;
+    case "pair":
+      arguments_ = { peer: first };
+      break;
+    case "confirm-pair":
+      arguments_ = { redirect: first };
       break;
     case "projects":
       arguments_ = { cursor: integer(first, 0), limit: 20 };
