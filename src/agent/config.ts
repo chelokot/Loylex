@@ -15,6 +15,7 @@ export type AgentConfig = {
   claudeEffort: string;
   claudeComplexEffort: string;
   claudeFollowUpEffort: string;
+  claudeOauthToken: string | null;
   claudeProxy: string | null;
   antigravityBinary: string;
   antigravityModel: string;
@@ -39,6 +40,11 @@ function secret(): string {
     throw new Error("LOYLEX_BRIDGE_TOKEN_FILE or LOYLEX_BRIDGE_TOKEN is required");
   }
   return value;
+}
+
+function claudeOauthToken(): string | null {
+  const path = process.env.CLAUDE_OAUTH_TOKEN_FILE;
+  return path ? readFileSync(path, "utf8").trim() : null;
 }
 
 function provider(): AgentProvider {
@@ -82,6 +88,7 @@ export function loadAgentConfig(): AgentConfig {
     // A resumed session already holds its context; max effort makes each step think for minutes.
     claudeComplexEffort: process.env.CLAUDE_COMPLEX_EFFORT ?? "high",
     claudeFollowUpEffort: process.env.CLAUDE_FOLLOWUP_EFFORT ?? "high",
+    claudeOauthToken: claudeOauthToken(),
     claudeProxy: process.env.CLAUDE_HTTPS_PROXY ?? null,
     antigravityBinary: process.env.ANTIGRAVITY_BINARY ?? "agy",
     antigravityModel: process.env.ANTIGRAVITY_MODEL ?? "gemini-4-neon-medium",

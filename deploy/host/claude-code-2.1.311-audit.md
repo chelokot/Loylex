@@ -55,10 +55,22 @@ Only the Claude child gets `HTTPS_PROXY=http://host.containers.internal:3128`
 are unchanged, and commands Claude runs inherit the proxy. The host proxy is
 versioned in [`squid.conf`](squid.conf) and installed by `install-host.sh`.
 
-Claude Code keeps its login in `~/.claude/.credentials.json` on the persistent
-agent home volume, created once with `claude auth login`, exactly like Codex's
-`auth.json`. The agent can read it, the same exposure Codex credentials already
-have.
+## Login
+
+Claude Code signs in with the one-year token of `claude setup-token`, scoped to
+`user:inference`. The host keeps it in `~loylex/.config/loylex/claude-oauth-token`
+and as the Podman secret `loylex-claude-oauth-token`. Only the Claude child gets it,
+as `CLAUDE_CODE_OAUTH_TOKEN`. The agent can read the secret, the same exposure
+Codex credentials already have.
+
+A `claude auth login` session is not enough: it ends on a fixed date that use does
+not extend. The one of 2026-11-09 ended on 2026-12-07 and every Claude job failed
+with "OAuth session expired and could not be refreshed".
+
+The current token was issued on 2026-12-07. To renew it before 2027-12-07, run
+`claude setup-token` in the agent container, replace the host file, then as `loylex`
+run `podman secret create --replace loylex-claude-oauth-token <file>` and roll the
+agent, because a container keeps the secret it was created with.
 
 The login is the operator's own subscription. Anthropic's published terms reserve
 subscription OAuth for ordinary individual use and direct products that serve other
@@ -89,7 +101,7 @@ installation and deployment.
 
 1. Run `install-host.sh` for squid and the Compose variables.
 2. Deploy the agent image with `LOYLEX_AGENT_PROVIDER` still `codex`.
-3. Log in once with `claude auth login` inside the agent container.
+3. Create the [login](#login) token and its Podman secret.
 4. Switch `LOYLEX_AGENT_PROVIDER` to `claude`.
 
 A thread always resumes on the provider that created it; only new threads follow

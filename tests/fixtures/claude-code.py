@@ -83,7 +83,8 @@ elif request == "fail":
     result(error="You've hit your limit")
     sys.exit(1)
 elif request == "environment":
-    result(json.dumps(dict(proxy=os.environ.get("HTTPS_PROXY"), session=session)))
+    result(json.dumps(dict(proxy=os.environ.get("HTTPS_PROXY"), session=session,
+                           token=os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))))
 elif request == "effort":
     result(option("--effort"))
 elif request == "rate limit event":

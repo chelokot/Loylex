@@ -15,6 +15,7 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     claudeEffort: "medium",
     claudeComplexEffort: "high",
     claudeFollowUpEffort: "high",
+    claudeOauthToken: null,
     claudeProxy: null,
     antigravityBinary: "agy",
     antigravityModel: "test-agy-model",
