@@ -39,6 +39,6 @@ COPY/import path by which it enters the built image.
 Once the operator has explicitly approved this policy, the agent may perform a routine,
 reversible update of an already-pinned critical dependency without another conversational
 confirmation when every gate above passes. This standing permission never authorizes changes
-to the immutable constitution, operator authentication, protected trust boundaries, canonical
+to the security constitution, operator authentication, protected trust boundaries, canonical
 remotes, credentials, deployment ownership, or destructive/foundational migrations; those
 still require the applicable fresh operator request and must fail closed when uncertain.
