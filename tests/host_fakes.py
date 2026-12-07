@@ -70,6 +70,7 @@ class FakeTelegram(FakeServer):
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.next_message = 100
+        self.messages: dict[int, dict[str, Any]] = {}
         self.failing: set[str] = set()
         super().__init__(self.respond)
 
@@ -81,7 +82,13 @@ class FakeTelegram(FakeServer):
             return 400, {"ok": False, "error_code": 400, "description": "Bad Request"}
         if method.startswith("send"):
             self.next_message += 1
-            return 200, {"ok": True, "result": {"message_id": self.next_message, "chat": {"id": payload["chat_id"]}}}
+            message = {"message_id": self.next_message, "date": 1_800_000_000, "chat": {"id": payload["chat_id"]}}
+            if "rich_message" in payload:
+                message["rich_message"] = {"blocks": [{"type": "paragraph", "text": payload["rich_message"]["markdown"]}]}
+            if "reply_markup" in payload:
+                message["reply_markup"] = payload["reply_markup"]
+            self.messages[self.next_message] = message
+            return 200, {"ok": True, "result": message}
         return 200, {"ok": True, "result": True}
 
     def sent(self, method: str) -> list[dict[str, Any]]:
