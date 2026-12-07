@@ -3,6 +3,7 @@ import { BridgeClient } from "./bridge.ts";
 import type { AgentConfig } from "./config.ts";
 import { EventStream, type EventStreamEnd } from "./events.ts";
 import type { ProviderRunner } from "./provider-runner.ts";
+import { loadOrCreateSigningKey, PackerGame } from "./router/packer-game.ts";
 import { Router } from "./router/router.ts";
 import { JobRunner } from "./session/runner.ts";
 import { startSessionSocket } from "./session/socket.ts";
@@ -32,7 +33,12 @@ export async function startAgent(
   const telegram = new Telegram(bridge, null);
   const bot = await telegram.getMe();
   await telegram.setCommands();
-  const router = new Router(state, telegram, bot);
+  const packer = new PackerGame(
+    telegram,
+    config.packerGameUrl,
+    await loadOrCreateSigningKey(config.packerGameKeyPath),
+  );
+  const router = new Router(state, telegram, bot, packer);
   const runner = new JobRunner({
     config,
     state,
@@ -55,9 +61,11 @@ export async function startAgent(
     handle: (event) => router.handle(event),
   });
   const jobs = runner.run();
+  const stopScoreSync = packer.start();
   const stopRequested = Promise.withResolvers<void>();
   const finished = events.run().then(async (end) => {
     console.log(JSON.stringify({ level: "info", event: "event_stream_ended", end, generation }));
+    stopScoreSync();
     runner.stopClaiming();
     await jobs;
     socket.stop();

@@ -99,6 +99,7 @@ export type TelegramCallbackQuery = {
   message?: TelegramMessage;
   chat_instance: string;
   data?: string;
+  game_short_name?: string;
 };
 
 type TelegramMessageGenerationStopped = {

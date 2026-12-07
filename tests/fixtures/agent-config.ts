@@ -32,6 +32,8 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     pollIntervalMs: 1000,
     maxConcurrentJobs: 1,
     heartbeatIntervalMs: 20_000,
+    packerGameUrl: "http://127.0.0.1:1",
+    packerGameKeyPath: `${home}/packer-game.pkcs8`,
     ...overrides,
   };
 }
