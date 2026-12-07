@@ -245,6 +245,23 @@ def t3_endpoint(endpoint: str) -> str:
         raise ApprovalError('Use the public HTTPS MCP URL from T3 Settings → Environments') from None
 
 
+def t3_tailnet_peers() -> dict[str, str]:
+    # MagicDNS names come from this node's own peer list, never from DNS, so a name can only
+    # reach a peer the tailnet policy lets this host see.
+    import ipaddress
+    status = json.loads(command(['tailscale', 'status', '--json'], timeout=10))
+    suffix = status['CurrentTailnet']['MagicDNSSuffix']
+    return {peer['DNSName'].rstrip('.'): next(address for address in peer['TailscaleIPs'] if ipaddress.ip_address(address).version == 4)
+            for peer in (status['Peer'] or {}).values() if suffix and peer['DNSName'].rstrip('.').endswith('.' + suffix)}
+
+
+def t3_tailnet_origin(peer: str) -> str:
+    names = [name for name in t3_tailnet_peers() if name.split('.', 1)[0] == peer]
+    if len(names) != 1:
+        raise ApprovalError('T3 tailnet computer must be exactly one peer of this host')
+    return 'https://' + names[0]
+
+
 def t3_https(host: str, timeout: int = 30) -> http.client.HTTPSConnection:
     # Resolve once, reject the entire mixed answer, connect to the validated IP;
     # TLS still verifies the original hostname. No DNS rebinding or proxy envs.
@@ -253,10 +270,16 @@ def t3_https(host: str, timeout: int = 30) -> http.client.HTTPSConnection:
     import ssl
     class PublicHTTPS(http.client.HTTPSConnection):
         def connect(self) -> None:
-            answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-            if not answers or len(answers) > 32 or any(not (ipaddress.ip_address(row[4][0]).is_global and not ipaddress.ip_address(row[4][0]).is_multicast and not ipaddress.ip_address(row[4][0]).is_reserved) for row in answers):
-                raise ApprovalError('T3 address must resolve only to public internet addresses')
-            raw = socket.create_connection((answers[0][4][0], 443), timeout=timeout)
+            if host.endswith('.ts.net'):
+                address = t3_tailnet_peers().get(host)
+                if address is None:
+                    raise ApprovalError('T3 tailnet computer must be exactly one peer of this host')
+            else:
+                answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+                if not answers or len(answers) > 32 or any(not (ipaddress.ip_address(row[4][0]).is_global and not ipaddress.ip_address(row[4][0]).is_multicast and not ipaddress.ip_address(row[4][0]).is_reserved) for row in answers):
+                    raise ApprovalError('T3 address must resolve only to public internet addresses')
+                address = answers[0][4][0]
+            raw = socket.create_connection((address, 443), timeout=timeout)
             try:
                 self.sock = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
             except BaseException:

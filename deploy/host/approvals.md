@@ -38,6 +38,18 @@ Telegram: a push or a retarget after the request makes Approve fail. The paths c
 trees of the merge base and the shown head, so they cannot change after the notice, and they are
 matched against `main`'s `.github/protected-paths`.
 
+## T3 over the tailnet
+
+A computer on the tailnet pairs without T3 Connect. `t3 pair MACHINE PEER` (approved) registers an
+MCP client on `https://PEER.<MagicDNS suffix>`, keeps the PKCE verifier and state on the host for
+10 minutes and sends the authorization link. The operator approves Full access on that computer's
+T3 page and replies with the `http://127.0.0.1/t3-native-enrollment?…` address it redirects to;
+`t3 confirm-pair MACHINE ADDRESS` (approved) consumes the attempt once, checks issuer and state and
+exchanges the code with the host's verifier, so the code is useless on its own. The grant is stored
+like a T3 Connect grant and every later operation still needs its own approval. A `*.ts.net` name
+is resolved from the peer list of `tailscale status --json` under the tailnet's MagicDNS suffix,
+never from DNS, and the tailnet policy must grant this host `tcp:443` on that computer.
+
 ## Rules
 
 - Only a live callback from user 426043802, not a bot, on the original unedited chat and message

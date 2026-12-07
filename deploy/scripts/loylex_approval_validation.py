@@ -25,6 +25,8 @@ FIELDS = {
     "export": ({"projectId", "path"}, set()),
     "connect": (set(), {"endpoint", "environmentName"}),
     "confirm-connect": ({"attemptId"}, set()),
+    "pair": ({"peer"}, set()),
+    "confirm-pair": ({"redirect"}, set()),
     "register": ({"projectId", "workspaceRoot"}, set()),
     "disconnect": (set(), set()),
     "list": ({"projectId"}, {"cursor", "limit"}),
@@ -55,7 +57,7 @@ def validate_t3(operation: dict) -> None:
             if type(value) is not int or not minimum <= value <= maximum:
                 raise ApprovalError("Invalid T3 pagination")
         elif not isinstance(value, str) or not value.strip() or len(value) > (
-            120000 if key == "message" else 4096 if key == "workspaceRoot" else 512 if key in {"title", "endpoint"} else 256
+            120000 if key == "message" else 4096 if key in {"workspaceRoot", "redirect"} else 512 if key in {"title", "endpoint"} else 256
         ) or any(ord(c) < 32 for c in value if key not in {"message", "title"}):
             raise ApprovalError("Invalid T3 text argument")
     if action == 'export':
@@ -67,6 +69,8 @@ def validate_t3(operation: dict) -> None:
             raise ApprovalError("Choose exactly one T3 endpoint or environment name")
         if "endpoint" in args:
             t3_endpoint(args["endpoint"])
+    if action == "pair" and not NAME.fullmatch(args["peer"]):
+        raise ApprovalError("Invalid tailnet computer name")
     if "textOffset" in args and "itemId" not in args:
         raise ApprovalError("Text continuation requires itemId")
 
@@ -100,6 +104,8 @@ def snapshot_t3(operation: dict) -> dict:
     if operation['action'] == 'confirm-connect':
         from loylex_supervisor_http import T3_OAUTH
         return {**operation, 'confirmation': T3_OAUTH.confirmation(operation['machine'], operation['arguments']['attemptId'])}
+    if operation['action'] in {'pair', 'confirm-pair'}:
+        return {**operation, 'oldDigest': hashlib.sha256(encoded(t3_read('t3-machines.json', {}).get(operation['machine']))).hexdigest()}
     if operation['action'] == 'connect':
         from loylex_supervisor_http import T3_OAUTH
         flow = T3_OAUTH.configuration()
@@ -157,6 +163,8 @@ def execute_t3(saved: dict, notify: Any = None) -> dict:
     if operation['action'] == 'confirm-connect':
         from loylex_supervisor_http import T3_OAUTH
         return T3_OAUTH.complete(operation['machine'], saved['confirmation'])
+    if operation['action'] in {'pair', 'confirm-pair'}:
+        return pair_t3(operation, saved['oldDigest'])
     if operation['action'] == 'connect':
         from loylex_supervisor_http import T3_OAUTH
         with T3_OAUTH.lock:
@@ -227,6 +235,34 @@ def execute_t3(saved: dict, notify: Any = None) -> dict:
         args["stop"] = True
     value = call_t3(entry, TOOLS[action], args)
     return receipt(value) if action in {"launch", "send", "interrupt", "export"} else value
+
+
+def pair_t3(operation: dict, old_digest: str) -> dict:
+    # A tailnet computer has no relay: its own OAuth page approves the grant in the operator's
+    # browser, and the PKCE verifier never leaves this host, so the returned code is useless alone.
+    from urllib.parse import urlencode
+    from loylex_approval_execution import t3_mcp_authorization, t3_mcp_token, t3_store_grant
+    from loylex_approval_host import t3_tailnet_origin
+    from loylex_supervisor_http import T3_OAUTH
+    machine = operation['machine']
+    with T3_OAUTH.lock:
+        if hashlib.sha256(encoded(t3_read('t3-machines.json', {}).get(machine))).hexdigest() != old_digest:
+            raise ApprovalError('T3 connection target changed; submit a new request')
+        pairing = t3_read('t3-pairing.json', {})
+        if operation['action'] == 'pair':
+            origin = t3_tailnet_origin(operation['arguments']['peer'])
+            authorization = t3_mcp_authorization(T3_OAUTH, origin)
+            pairing[machine] = {'origin': origin, 'authorization': authorization, 'expiresAt': int(time.time()) + 600}
+            t3_write('t3-pairing.json', pairing)
+            return {'machine': machine, 'state': 'awaiting_approval',
+                    'authorizationUrl': origin + '/oauth/mcp/authorize?' + urlencode(authorization['request'])}
+        pending = pairing.pop(machine, None)
+        t3_write('t3-pairing.json', pairing)
+        if pending is None or pending['expiresAt'] <= time.time():
+            raise ApprovalError('T3 pairing expired or was already used; start it again')
+        token, expires = t3_mcp_token(T3_OAUTH, pending['origin'], pending['authorization'], operation['arguments']['redirect'])
+        t3_store_grant(machine, pending['origin'], token, expires)
+        return {'machine': machine, 'state': 'connected'}
 
 
 def t3_status(payload: dict) -> dict:

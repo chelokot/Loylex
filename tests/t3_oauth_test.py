@@ -173,6 +173,66 @@ class EnrollmentTests(NativeFixture):
         self.assertFalse(any(c[0].startswith('http:') for c in calls))
 
 
+class TailnetPairingTests(NativeFixture):
+    ORIGIN = 'https://fedora-pc-odesa.tail1234.ts.net'
+
+    def operation(self, action, arguments):
+        return {'kind': 't3', 'machine': 'odesa', 'action': action, 'arguments': arguments}
+
+    def t3_request(self, origin, path, payload=None, **kwargs):
+        self.assertEqual(origin, self.ORIGIN)
+        self.assertNotIn('key', kwargs)
+        if path == '/oauth/mcp/register':
+            return {'client_id': 'public-client'}
+        if path == '/oauth/mcp/token':
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(payload['code_verifier'].encode()).digest()).decode().rstrip('=')
+            self.assertEqual(challenge, self.challenge)
+            self.assertEqual(payload['code'], 'one-time-code')
+            return {'token_type': 'Bearer', 'access_token': 'private-mcp-token', 'expires_in': 2592000, 'scope': ' '.join(http.T3OAuth.SCOPES)}
+        raise AssertionError(path)
+
+    def pair(self):
+        from urllib.parse import parse_qs, urlsplit
+        with mock.patch.object(host, 't3_tailnet_peers', return_value={'fedora-pc-odesa.tail1234.ts.net': '100.86.173.1'}), mock.patch.object(http.T3_OAUTH, 'request', side_effect=self.t3_request):
+            result = policy.execute_t3(policy.snapshot_t3(self.operation('pair', {'peer': 'fedora-pc-odesa'})))
+        url = urlsplit(result['authorizationUrl'])
+        self.assertEqual(url.scheme + '://' + url.hostname + url.path, self.ORIGIN + '/oauth/mcp/authorize')
+        query = {key: value[0] for key, value in parse_qs(url.query).items()}
+        self.assertNotIn('code_verifier', query)
+        self.challenge = query['code_challenge']
+        return query
+
+    def confirm(self, redirect):
+        with mock.patch.object(http.T3_OAUTH, 'request', side_effect=self.t3_request):
+            return policy.execute_t3(policy.snapshot_t3(self.operation('confirm-pair', {'redirect': redirect})))
+
+    def test_operator_browser_approval_completes_with_the_verifier_kept_on_the_host(self):
+        query = self.pair()
+        redirect = http.T3OAuth.CALLBACK + '?' + urlencode({'iss': self.ORIGIN, 'state': query['state'], 'code': 'one-time-code'})
+        self.assertEqual(self.confirm(redirect), {'machine': 'odesa', 'state': 'connected'})
+        self.assertEqual(host.t3_read('t3-credentials.json')['odesa']['accessToken'], 'private-mcp-token')
+        self.assertEqual(policy.connection('odesa')['endpoint'], self.ORIGIN + '/mcp')
+        self.assertNotIn('private', json.dumps(host.t3_read('t3-machines.json')))
+        with self.assertRaises(host.ApprovalError):
+            self.confirm(redirect)
+
+    def test_forged_state_or_issuer_consumes_the_attempt_without_a_token_request(self):
+        query = self.pair()
+        for redirect in [http.T3OAuth.CALLBACK + '?' + urlencode({'iss': self.ORIGIN, 'state': 'forged', 'code': 'one-time-code'}),
+                         http.T3OAuth.CALLBACK + '?' + urlencode({'iss': 'https://evil.example', 'state': query['state'], 'code': 'one-time-code'})]:
+            with self.subTest(redirect=redirect), self.assertRaises(host.ApprovalError):
+                self.confirm(redirect)
+            self.pair()
+        self.assertIsNone(host.t3_read('t3-machines.json'))
+
+    def test_unknown_peer_is_refused_before_any_request(self):
+        with mock.patch.object(host, 't3_tailnet_peers', return_value={'fedora-laptop.tail1234.ts.net': '100.66.51.65'}), mock.patch.object(http.T3_OAUTH, 'request', side_effect=AssertionError('no request')):
+            with self.assertRaises(host.ApprovalError):
+                policy.execute_t3(policy.snapshot_t3(self.operation('pair', {'peer': 'fedora-pc-odesa'})))
+        with self.assertRaises(host.ApprovalError):
+            policy.validate_t3(self.operation('pair', {'peer': '../odesa'}))
+
+
 class ConnectBrokerTests(ApprovalTestCase):
     def test_live_button_starts_login_but_never_automatically_confirms_target(self):
         oauth = mock.Mock(ready=True)

@@ -9,12 +9,19 @@ from loylex_http import HttpError
 class T3Notices:
     def _t3_result_notice(self, row: sqlite3.Row, snapshot: dict[str, Any], result: dict[str, Any]) -> None:
         try:
-            if snapshot['action'] == 'confirm-connect':
+            if snapshot['action'] in {'confirm-connect', 'confirm-pair'}:
                 self._telegram('sendMessage', {'chat_id': row['chat_id'], 'text': 'T3 подключён. Можно выбирать проект и запускать задачи.', 'reply_parameters': {'message_id': row['reply_id']}})
             if snapshot['action'] == 'connect':
                 self._telegram('sendMessage', {
                     'chat_id': row['chat_id'],
                     'text': 'Открой ссылку T3 Connect и подтверди код: ' + str(result.get('userCode', '')) + '. Затем здесь появится кнопка подтверждения конкретного компьютера.',
+                    'reply_parameters': {'message_id': row['reply_id']},
+                    **({'message_thread_id': row['thread_id']} if row['thread_id'] is not None else {}),
+                    'reply_markup': {'inline_keyboard': [[{'text': 'Подключить T3', 'url': result['authorizationUrl']}]]}})
+            if snapshot['action'] == 'pair':
+                self._telegram('sendMessage', {
+                    'chat_id': row['chat_id'],
+                    'text': 'Открой ссылку с устройства в тейлнете, выбери Full access и подтверди. Браузер уйдёт на 127.0.0.1 и не откроется: скопируй этот адрес и пришли его реплаем. Без ключа с хоста код в нём бесполезен. Ссылка живёт 10 минут.',
                     'reply_parameters': {'message_id': row['reply_id']},
                     **({'message_thread_id': row['thread_id']} if row['thread_id'] is not None else {}),
                     'reply_markup': {'inline_keyboard': [[{'text': 'Подключить T3', 'url': result['authorizationUrl']}]]}})
@@ -35,13 +42,9 @@ class T3Notices:
 
 
 def complete_t3_enrollment(self: Any, machine: str, record: dict, account: str) -> None:
-    import base64
-    import hashlib
     import re
-    import secrets
-    import time
-    from urllib.parse import parse_qs, quote, urlsplit
-    from loylex_approval_host import T3ProofKey, t3_endpoint, t3_read, t3_write
+    from urllib.parse import quote
+    from loylex_approval_host import T3ProofKey, t3_endpoint
     # Account login is temporary: it is never persisted. Find exactly the
     # approved computer; duplicate labels or changed endpoints fail closed.
     environments = self.request(self.RELAY, '/v1/environments', token=account).get('environments')
@@ -85,38 +88,64 @@ def complete_t3_enrollment(self: Any, machine: str, record: dict, account: str) 
     # credential is downgraded/reinterpreted or passed to the MCP endpoint.
     pairing = self.request(origin, '/api/auth/pairing-token', {'label': 'Loylex MCP', 'scopes': self.SCOPES},
                            token=session['access_token'], key=key)
-    client = self.request(origin, '/oauth/mcp/register', {
-        'client_name': 'Loylex · approved Telegram tasks', 'redirect_uris': [self.CALLBACK],
+    token, expires = t3_mcp_grant(self, origin, pairing['credential'])
+    with self.lock:
+        self.lease(machine, record)
+        t3_store_grant(machine, origin, token, expires)
+
+
+def t3_mcp_authorization(oauth: Any, origin: str) -> dict:
+    import base64
+    import hashlib
+    import secrets
+    client = oauth.request(origin, '/oauth/mcp/register', {
+        'client_name': 'Loylex · approved Telegram tasks', 'redirect_uris': [oauth.CALLBACK],
         'grant_types': ['authorization_code'], 'response_types': ['code'], 'token_endpoint_auth_method': 'none'})
     verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('=')
-    authorization = {'client_id': client['client_id'], 'redirect_uri': self.CALLBACK, 'response_type': 'code',
-                     'code_challenge_method': 'S256', 'code_challenge': challenge, 'state': state, 'resource': origin + '/mcp'}
-    decision = self.request(origin, '/oauth/mcp/decision', {
-        'authorization': authorization, 'decision': {'_tag': 'pairing-code', 'access': 'full-access', 'code': pairing['credential']}})
-    redirect = urlsplit(decision['redirectTo'])
+    return {'verifier': verifier, 'request': {
+        'client_id': client['client_id'], 'redirect_uri': oauth.CALLBACK, 'response_type': 'code',
+        'code_challenge_method': 'S256', 'code_challenge': challenge, 'state': state, 'resource': origin + '/mcp'}}
+
+
+def t3_mcp_token(oauth: Any, origin: str, authorization: dict, redirect_to: str) -> tuple[str, int]:
+    from urllib.parse import parse_qs, urlsplit
+    redirect = urlsplit(redirect_to)
     query = parse_qs(redirect.query, keep_blank_values=True, max_num_fields=8)
-    if (redirect._replace(query='').geturl() != self.CALLBACK or set(query) != {'iss', 'state', 'code'}
-            or any(len(v) != 1 for v in query.values()) or query['iss'][0] != origin or not hmac.compare_digest(query['state'][0], state)):
+    if (redirect._replace(query='').geturl() != oauth.CALLBACK or set(query) != {'iss', 'state', 'code'}
+            or any(len(v) != 1 for v in query.values()) or query['iss'][0] != origin
+            or not hmac.compare_digest(query['state'][0], authorization['request']['state'])):
         raise ApprovalError('Invalid T3 enrollment response')
-    result = self.request(origin, '/oauth/mcp/token', {
-        'grant_type': 'authorization_code', 'code': query['code'][0], 'client_id': client['client_id'],
-        'redirect_uri': self.CALLBACK, 'code_verifier': verifier, 'resource': origin + '/mcp'}, form=True)
+    result = oauth.request(origin, '/oauth/mcp/token', {
+        'grant_type': 'authorization_code', 'code': query['code'][0], 'client_id': authorization['request']['client_id'],
+        'redirect_uri': oauth.CALLBACK, 'code_verifier': authorization['verifier'], 'resource': origin + '/mcp'}, form=True)
     token, expires = result.get('access_token'), result.get('expires_in')
     if (result.get('token_type', '').lower() != 'bearer' or not isinstance(token, str) or not 1 <= len(token) <= 8192
             or any(ord(c) <= 32 or ord(c) >= 127 for c in token) or type(expires) is not int or not 60 <= expires <= 31 * 86400
-            or set(result.get('scope', '').split()) != set(self.SCOPES)):
+            or set(result.get('scope', '').split()) != set(oauth.SCOPES)):
         raise ApprovalError('T3 did not grant the requested full-access MCP session')
-    with self.lock:
-        self.lease(machine, record)
-        registry = t3_read('t3-machines.json', {})
-        if len(registry) >= 20 and machine not in registry:
-            raise ApprovalError('T3 computer limit reached')
-        old = registry.get(machine)
-        grant = secrets.token_hex(16)
-        credentials = t3_read('t3-credentials.json', {})
-        credentials[machine] = {'accessToken': token, 'expiresAt': int(time.time()) + expires, 'grantId': grant}
-        t3_write('t3-credentials.json', credentials)
-        registry[machine] = {'endpoint': origin + '/mcp', 'grantId': grant,
-                             'projects': old['projects'] if old and old['endpoint'] == origin + '/mcp' else {}}
-        t3_write('t3-machines.json', registry)
+    return token, expires
+
+
+def t3_mcp_grant(oauth: Any, origin: str, code: str) -> tuple[str, int]:
+    authorization = t3_mcp_authorization(oauth, origin)
+    decision = oauth.request(origin, '/oauth/mcp/decision', {
+        'authorization': authorization['request'], 'decision': {'_tag': 'pairing-code', 'access': 'full-access', 'code': code}})
+    return t3_mcp_token(oauth, origin, authorization, decision['redirectTo'])
+
+
+def t3_store_grant(machine: str, origin: str, token: str, expires: int) -> None:
+    import secrets
+    import time
+    from loylex_approval_host import t3_write
+    registry = t3_read('t3-machines.json', {})
+    if len(registry) >= 20 and machine not in registry:
+        raise ApprovalError('T3 computer limit reached')
+    old = registry.get(machine)
+    grant = secrets.token_hex(16)
+    credentials = t3_read('t3-credentials.json', {})
+    credentials[machine] = {'accessToken': token, 'expiresAt': int(time.time()) + expires, 'grantId': grant}
+    t3_write('t3-credentials.json', credentials)
+    registry[machine] = {'endpoint': origin + '/mcp', 'grantId': grant,
+                         'projects': old['projects'] if old and old['endpoint'] == origin + '/mcp' else {}}
+    t3_write('t3-machines.json', registry)

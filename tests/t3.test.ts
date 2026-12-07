@@ -45,6 +45,20 @@ describe("T3 CLI approval routing", () => {
       threadId: "mcp:t",
     });
     expect(t3Request(["connection", "home"])).toEqual({ kind: "t3-connection", machine: "home" });
+    expect(t3Request(["pair", "odesa", "fedora-pc-odesa"])).toEqual({
+      kind: "t3",
+      machine: "odesa",
+      action: "pair",
+      arguments: { peer: "fedora-pc-odesa" },
+    });
+    expect(
+      t3Request(["confirm-pair", "odesa", "http://127.0.0.1/t3-native-enrollment?code=c"]),
+    ).toEqual({
+      kind: "t3",
+      machine: "odesa",
+      action: "confirm-pair",
+      arguments: { redirect: "http://127.0.0.1/t3-native-enrollment?code=c" },
+    });
   });
   test("messages and paths remain literal data", () => {
     const message = "Don't run this locally: $(echo example)\n`literal`";
