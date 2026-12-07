@@ -170,6 +170,7 @@ export async function runClaudeCode(
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         DISABLE_AUTOUPDATER: "1",
         LOYLEX_MEMORY_PATH: config.memoryPath,
+        ...(config.claudeOauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: config.claudeOauthToken } : {}),
         ...(config.claudeProxy
           ? {
               HTTPS_PROXY: config.claudeProxy,
