@@ -3,9 +3,9 @@ import type { AgentEvent } from "../shared/types.ts";
 import { type AgentTokenUsage, addAgentTokenUsage } from "../shared/usage.ts";
 import {
   AgentCancelledError,
-  AgentLimitError,
   type AgentRun,
   type AgentRunResult,
+  AgentUnavailableError,
 } from "./agent-run.ts";
 import { effortForRun } from "./complexity.ts";
 import type { AgentConfig } from "./config.ts";
@@ -82,14 +82,14 @@ function tokenUsage(usage: ResultUsage): AgentTokenUsage {
   };
 }
 
-const limitErrorCodes = new Set(["rate_limit", "billing_error"]);
+const unavailableErrorCodes = new Set(["rate_limit", "billing_error", "authentication_failed"]);
 const limitApiErrorTypes = new Set(["rate_limit_error", "billing_error"]);
 const limitApiErrors = new Set(["usage_limit_reached", "extra_usage_out_of_credits"]);
 
-function isStructuredLimitError(message: StructuredApiError): boolean {
+function isProviderUnavailable(message: StructuredApiError): boolean {
   return (
     message.api_error_status === 429 ||
-    (typeof message.error === "string" && limitErrorCodes.has(message.error)) ||
+    (typeof message.error === "string" && unavailableErrorCodes.has(message.error)) ||
     (typeof message.api_error_type === "string" &&
       limitApiErrorTypes.has(message.api_error_type)) ||
     (typeof message.api_error === "string" && limitApiErrors.has(message.api_error))
@@ -192,7 +192,7 @@ export async function runClaudeCode(
   let answer = "";
   let failure: string | null = null;
   let rateLimitRejected = false;
-  let apiLimitError = false;
+  let providerUnavailable = false;
   let resetsAtMs: number | null = null;
   let pendingMessage = "";
   let usage: AgentTokenUsage | undefined;
@@ -268,7 +268,7 @@ export async function runClaudeCode(
       });
     } else if (message.type === "assistant") {
       recordRateLimitInfo(message.api_error_params?.rate_limit_info);
-      if (isStructuredLimitError(message)) apiLimitError = true;
+      if (isProviderUnavailable(message)) providerUnavailable = true;
       if (Array.isArray(message.message.content) && !message.error) {
         const subagent = message.parent_tool_use_id !== null;
         for (const block of message.message.content) {
@@ -309,9 +309,9 @@ export async function runClaudeCode(
         // Input that arrives after the last tool call runs as a further turn of the same job.
         answer = [answer, message.result ?? ""].filter((text) => text.trim()).join("\n\n");
         failure = null;
-        apiLimitError = false;
+        providerUnavailable = false;
       } else {
-        if (isStructuredLimitError(message)) apiLimitError = true;
+        if (isProviderUnavailable(message)) providerUnavailable = true;
         failure = [message.result, ...(message.errors ?? [])].filter(Boolean).join("\n");
       }
       if ((message.queued_turn_count ?? 0) === 0) finishInput();
@@ -342,19 +342,19 @@ export async function runClaudeCode(
       const detail = failure || "unknown error";
       const message = `Claude Code turn failed: ${detail}`;
       if (
-        apiLimitError ||
+        providerUnavailable ||
         rateLimitRejected ||
         isClaudeLimitMessage(detail) ||
         isClaudeLimitMessage(stderr)
       ) {
-        throw new AgentLimitError("claude", message, resetsAtMs);
+        throw new AgentUnavailableError("claude", message, resetsAtMs);
       }
       throw new Error(message);
     }
     if (code !== 0) {
       const message = `Claude Code exited with ${code}${stderr ? `: ${stderr}` : ""}`;
-      if (apiLimitError || rateLimitRejected || isClaudeLimitMessage(stderr)) {
-        throw new AgentLimitError("claude", message, resetsAtMs);
+      if (providerUnavailable || rateLimitRejected || isClaudeLimitMessage(stderr)) {
+        throw new AgentUnavailableError("claude", message, resetsAtMs);
       }
       throw new Error(message);
     }

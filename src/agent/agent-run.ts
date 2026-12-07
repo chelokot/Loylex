@@ -33,13 +33,13 @@ export class AgentCancelledError extends Error {
   }
 }
 
-export class AgentLimitError extends Error {
+export class AgentUnavailableError extends Error {
   readonly provider: AgentProvider;
   readonly resetsAtMs: number | null;
 
   constructor(provider: AgentProvider, message: string, resetsAtMs: number | null = null) {
     super(message);
-    this.name = "AgentLimitError";
+    this.name = "AgentUnavailableError";
     this.provider = provider;
     this.resetsAtMs = resetsAtMs;
   }

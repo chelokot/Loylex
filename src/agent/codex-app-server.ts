@@ -3,9 +3,9 @@ import type { AgentEvent } from "../shared/types.ts";
 import { type AgentTokenUsage, isAgentTokenUsage } from "../shared/usage.ts";
 import {
   AgentCancelledError,
-  AgentLimitError,
   type AgentRun,
   type AgentRunResult,
+  AgentUnavailableError,
 } from "./agent-run.ts";
 import {
   isCodexLimitError,
@@ -235,7 +235,7 @@ async function runCodexAppServerAttempt(
         const message = turn.error?.message ?? "Codex turn failed";
         rejectDone(
           isCodexLimitError(turn.error, message)
-            ? new AgentLimitError("codex", message)
+            ? new AgentUnavailableError("codex", message)
             : new Error(message),
         );
       }
@@ -268,7 +268,7 @@ async function runCodexAppServerAttempt(
             const errMsg = message.error.message;
             call?.reject(
               isCodexLimitMessage(errMsg)
-                ? new AgentLimitError("codex", errMsg)
+                ? new AgentUnavailableError("codex", errMsg)
                 : new Error(errMsg),
             );
           } else call?.resolve(message.result ?? {});

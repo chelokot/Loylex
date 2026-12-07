@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AgentCancelledError, AgentLimitError, type AgentRun } from "../src/agent/agent-run.ts";
+import {
+  AgentCancelledError,
+  type AgentRun,
+  AgentUnavailableError,
+} from "../src/agent/agent-run.ts";
 import { isClaudeLimitMessage, runClaudeCode } from "../src/agent/claude-code.ts";
 import { type AgentConfig, loadAgentConfig } from "../src/agent/config.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
@@ -188,7 +192,7 @@ test("fails closed on interactive requests and reports failed turns", async () =
   });
 });
 
-test("classifies structured and textual Claude Code rate/usage limits as AgentLimitError", async () => {
+test("classifies Claude Code limits and login failures as AgentUnavailableError", async () => {
   await withConfig({}, async (config) => {
     const events: AgentEvent[] = [];
     const limitError = await runClaudeCode(
@@ -200,11 +204,19 @@ test("classifies structured and textual Claude Code rate/usage limits as AgentLi
         },
       }),
     ).catch((error: unknown) => error);
-    expect(limitError).toBeInstanceOf(AgentLimitError);
-    expect((limitError as AgentLimitError).provider).toBe("claude");
-    expect((limitError as AgentLimitError).resetsAtMs).toBe(1_800_000_000_000);
+    expect(limitError).toBeInstanceOf(AgentUnavailableError);
+    expect((limitError as AgentUnavailableError).provider).toBe("claude");
+    expect((limitError as AgentUnavailableError).resetsAtMs).toBe(1_800_000_000_000);
     // API error text on assistant messages must not leak into Telegram commentary.
     expect(events.filter((event) => event.kind === "commentary")).toEqual([]);
+
+    const expiredLogin = await runClaudeCode(config, run({ prompt: "expired login" })).catch(
+      (error: unknown) => error,
+    );
+    expect(expiredLogin).toBeInstanceOf(AgentUnavailableError);
+    expect((expiredLogin as Error).message).toBe(
+      "Claude Code turn failed: Failed to authenticate: OAuth session expired and could not be refreshed",
+    );
 
     const warningResult = await runClaudeCode(config, run({ prompt: "rate limit warning" }));
     expect(warningResult.answer).toBe("still allowed");
@@ -213,7 +225,7 @@ test("classifies structured and textual Claude Code rate/usage limits as AgentLi
       (error: unknown) => error,
     );
     expect(nonLimit).toBeInstanceOf(Error);
-    expect(nonLimit).not.toBeInstanceOf(AgentLimitError);
+    expect(nonLimit).not.toBeInstanceOf(AgentUnavailableError);
     expect((nonLimit as Error).message).toBe("Claude Code turn failed: prompt is too long");
   });
 

@@ -3,9 +3,9 @@ import type { AgentEvent } from "../shared/types.ts";
 import { type AgentTokenUsage, addAgentTokenUsage } from "../shared/usage.ts";
 import {
   AgentCancelledError,
-  AgentLimitError,
   type AgentRun,
   type AgentRunResult,
+  AgentUnavailableError,
 } from "./agent-run.ts";
 import type { AgentConfig } from "./config.ts";
 
@@ -319,7 +319,7 @@ export async function runAntigravity(
             const detail =
               result.error?.trim() || `Antigravity turn failed (${result.status ?? "unknown"})`;
             terminalError = isAntigravityLimitMessage(detail)
-              ? new AgentLimitError("antigravity", detail)
+              ? new AgentUnavailableError("antigravity", detail)
               : new Error(detail);
             completed = true;
             onReady(null);
@@ -348,7 +348,7 @@ export async function runAntigravity(
       const detail = stderr.trim();
       const message = `Antigravity exited with ${exitCode}${detail ? `: ${detail}` : ""}`;
       if (isAntigravityLimitMessage(message)) {
-        throw new AgentLimitError("antigravity", message);
+        throw new AgentUnavailableError("antigravity", message);
       }
       throw new Error(message);
     }

@@ -170,11 +170,15 @@ export class JobRunner {
         onThreadId: (observedThreadId) => {
           threadId = observedThreadId;
         },
-        onFallback: (notice) =>
-          observe({
+        onFallback: (notice) => {
+          console.error(
+            JSON.stringify({ level: "warn", jobId: job.id, event: "provider_fallback", ...notice }),
+          );
+          return observe({
             kind: "status",
-            text: `Лимит ${providerLabel(notice.from)} — переключаюсь на ${providerLabel(notice.to)}`,
-          }),
+            text: `${providerLabel(notice.from)} недоступен — переключаюсь на ${providerLabel(notice.to)}`,
+          });
+        },
       });
       await steers.settle();
       threadId = executed.result.threadId;

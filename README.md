@@ -165,8 +165,8 @@ Then:
 
 On first start the agent imports its v1 tables through `/v1/legacy/export`.
 
-Jobs run on Claude Code by default and fall back to Codex on usage limits; a thread otherwise
-resumes on the provider that created it. Claude Code goes through the host proxy in
+Jobs run on Claude Code by default and fall back to Codex when it hits a usage limit or its login
+fails; a thread otherwise resumes on the provider that created it. Claude Code goes through the host proxy in
 [deploy/host/squid.conf](deploy/host/squid.conf). Never commit Telegram, GitHub or provider credentials.
 
 ## Backfilling a chat
