@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AgentCancelledError, AgentLimitError, type AgentRun } from "../src/agent/agent-run.ts";
 import { isClaudeLimitMessage, runClaudeCode } from "../src/agent/claude-code.ts";
-import type { AgentConfig } from "../src/agent/config.ts";
+import { type AgentConfig, loadAgentConfig } from "../src/agent/config.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
 import { testAgentConfig } from "./fixtures/agent-config.ts";
@@ -106,6 +106,7 @@ test("starts a new session under an ID chosen before the model answers", async (
     expect(JSON.parse(result.answer)).toEqual({
       proxy: "http://host.containers.internal:3128",
       session: result.threadId,
+      token: null,
     });
     expect(result.threadId).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -120,6 +121,26 @@ test("starts a new session under an ID chosen before the model answers", async (
   } finally {
     if (inheritedProxy !== undefined) process.env.HTTPS_PROXY = inheritedProxy;
   }
+});
+
+test("signs in with the long-lived token from the mounted secret", async () => {
+  await withConfig({}, async (config) => {
+    const tokenFile = join(config.memoryPath, "claude-oauth-token");
+    await Bun.write(tokenFile, "long-lived-token\n");
+    process.env.LOYLEX_BRIDGE_TOKEN = "test-token";
+    process.env.CLAUDE_OAUTH_TOKEN_FILE = tokenFile;
+    try {
+      const { claudeOauthToken } = loadAgentConfig();
+      const result = await runClaudeCode(
+        { ...config, claudeOauthToken },
+        run({ prompt: "environment" }),
+      );
+      expect(JSON.parse(result.answer).token).toBe("long-lived-token");
+    } finally {
+      Reflect.deleteProperty(process.env, "LOYLEX_BRIDGE_TOKEN");
+      Reflect.deleteProperty(process.env, "CLAUDE_OAUTH_TOKEN_FILE");
+    }
+  });
 });
 
 test("interrupts the active turn when the job is cancelled", async () => {

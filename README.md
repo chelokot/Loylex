@@ -140,7 +140,9 @@ and [deploy/host/approvals.md](deploy/host/approvals.md).
 On Fedora 43/44 or the Rocky Linux host, create root-readable files with the Telegram token, a
 random bridge secret and the OpenAI API key. Put the GitHub App key and the two dreamdb keys in
 `/home/loylex/.config/loylex/` as `github-app-key.pem`, `dreamdb-write-key` and `dreamdb-read-key`
-([deploy-on-merge.md](deploy/host/deploy-on-merge.md), [dreamdb](deploy/dreamdb/README.md)).
+([deploy-on-merge.md](deploy/host/deploy-on-merge.md), [dreamdb](deploy/dreamdb/README.md)), and
+the one-year token printed by `claude setup-token` as `claude-oauth-token`
+([renewal](deploy/host/claude-code-2.1.311-audit.md#login)).
 From a `main` checkout whose images exist run:
 
 ```bash
@@ -158,8 +160,8 @@ Then:
    [deploy/host/deploy-on-merge.md](deploy/host/deploy-on-merge.md).
 2. The operator token as the Podman secret `loylex-github-token` for approvals.
 3. Enabling dreamdb and the count comparison: [deploy/dreamdb/README.md](deploy/dreamdb/README.md).
-4. Provider logins in the agent home: Codex (`codex login --device-auth`), Claude Code
-   (`claude auth login`) and Antigravity (`agy` or `GEMINI_API_KEY`).
+4. Provider logins in the agent home: Codex (`codex login --device-auth`) and Antigravity (`agy`
+   or `GEMINI_API_KEY`).
 
 On first start the agent imports its v1 tables through `/v1/legacy/export`.
 

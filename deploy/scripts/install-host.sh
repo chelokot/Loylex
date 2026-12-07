@@ -18,6 +18,7 @@ secret_files=(
   "loylex-telegram-token=$(realpath -m "$1")"
   "loylex-bridge-token=$(realpath -m "$2")"
   "loylex-openai-api-key=$(realpath -m "$3")"
+  "loylex-claude-oauth-token=$operator_directory/claude-oauth-token"
   "loylex-github-app-key=$operator_directory/github-app-key.pem"
   "loylex-dreamdb-write-key=$operator_directory/dreamdb-write-key"
   "loylex-dreamdb-read-key=$operator_directory/dreamdb-read-key"

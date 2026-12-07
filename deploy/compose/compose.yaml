@@ -173,6 +173,10 @@ services:
         uid: "1000"
         gid: "1000"
         mode: "0400"
+      - source: loylex-claude-oauth-token
+        uid: "1000"
+        gid: "1000"
+        mode: "0400"
       - source: loylex-dreamdb-read-key
         uid: "1000"
         gid: "1000"
@@ -195,6 +199,7 @@ services:
       CODEX_MODEL: gpt-6.2-sol
       CODEX_REASONING_EFFORT: low
       CODEX_SERVICE_TIER: priority
+      CLAUDE_OAUTH_TOKEN_FILE: /run/secrets/loylex-claude-oauth-token
       CLAUDE_HTTPS_PROXY: http://host.containers.internal:3128
       CLAUDE_MODEL: claude-opus-5-5
       CLAUDE_EFFORT: medium
@@ -236,6 +241,10 @@ services:
         uid: "1000"
         gid: "1000"
         mode: "0400"
+      - source: loylex-claude-oauth-token
+        uid: "1000"
+        gid: "1000"
+        mode: "0400"
       - source: loylex-dreamdb-read-key
         uid: "1000"
         gid: "1000"
@@ -258,6 +267,7 @@ services:
       CODEX_MODEL: gpt-6.2-sol
       CODEX_REASONING_EFFORT: low
       CODEX_SERVICE_TIER: priority
+      CLAUDE_OAUTH_TOKEN_FILE: /run/secrets/loylex-claude-oauth-token
       CLAUDE_HTTPS_PROXY: http://host.containers.internal:3128
       CLAUDE_MODEL: claude-opus-5-5
       CLAUDE_EFFORT: medium
@@ -321,6 +331,8 @@ secrets:
   loylex-bridge-supervisor-ca:
     external: true
   loylex-openai-api-key:
+    external: true
+  loylex-claude-oauth-token:
     external: true
   loylex-dreamdb-write-key:
     external: true
