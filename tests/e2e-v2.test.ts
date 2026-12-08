@@ -151,14 +151,25 @@ test("trigger commands change which names start a session in every chat", async 
 test("with progress turned on, a group status lists only concrete actions, literally and in one shape, from its first render to its final one", async () => {
   stack = await startStack();
   const steps = [
-    ["sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40", "Команда завершена"],
     [
-      "cd ~; C=-1001756869879; date -u -d @1709060091 && echo '[$C]'",
-      "Команда завершилась с ошибкой",
+      "sed -n 1,200p /workspace/Loylex/skills/telegram/SKILL.md | head -40",
+      "Команда завершена",
+      "Read",
+      "/workspace/Loylex/skills/telegram/SKILL.md",
     ],
-    ["cat > ~/laylo_reply.md <<'EOF' Лейло *27* #tag /start", "Команда завершена с кодом 0"],
+    [
+      "cd ~; C=-1001756869879; grep -rn '*27* #tag [$C] /start' ~/laylo && echo ok",
+      "Команда завершилась с ошибкой",
+      "Searched files for",
+      "*27* #tag [$C] /start",
+    ],
+    [
+      "cat > ~/laylo_reply.md <<'EOF'\nЛейло *27* #tag /start\nEOF",
+      "Команда завершена с кодом 0",
+      "Wrote",
+      "~/laylo_reply.md",
+    ],
   ] as const;
-  const commands = steps.map(([command]) => command);
   const events: AgentEvent[] = steps.flatMap(([command, outcome]) => [
     { kind: "commentary", text: "Сначала проверю **архив** группы." },
     { kind: "command", text: command },
@@ -197,7 +208,7 @@ test("with progress turned on, a group status lists only concrete actions, liter
       const rich = call.params.rich_message as { markdown: string; skip_entity_detection: boolean };
       return richDetails(rich.markdown, rich.skip_entity_detection);
     });
-  const history = commands.map((command) => workAction("Run", command));
+  const history = steps.map(([, , verb, detail]) => workAction(verb, detail));
   await eventually(
     () => expect(states().at(-1)).toEqual({ summary: "Ход работы", blocks: history }),
     10_000,
@@ -208,8 +219,8 @@ test("with progress turned on, a group status lists only concrete actions, liter
   });
   expect(states()).toEqual([
     { summary: "Ход работы", blocks: [" "] },
-    ...commands.map((command, index) => ({
-      summary: `Run '${command}'`,
+    ...steps.map(([, , verb, detail], index) => ({
+      summary: `${verb} '${detail}'`,
       blocks: history.slice(0, index + 1),
     })),
     { summary: "Ход работы", blocks: history },
@@ -223,7 +234,7 @@ test("by default, a group status shows the work while it runs and keeps only the
       .callsOf("editMessageText")
       .map((call) => (call.params.rich_message as { markdown: string }).markdown);
   stack.script = async (run, session) => {
-    await run.onEvent({ kind: "command", text: "ls", threadId: session.threadId });
+    await run.onEvent({ kind: "command", text: "uptime", threadId: session.threadId });
     await until(() => statusEdits().length === 1);
     await session.cli("send", String(group.id), "только ответ");
   };
@@ -235,9 +246,9 @@ test("by default, a group status shows the work while it runs and keeps only the
     expect.stringContaining("Ход работы"),
     "только ответ",
   ]);
-  expect(statusEdits()[0]).toContain("<code>ls</code>");
+  expect(statusEdits()[0]).toContain("<code>uptime</code>");
   expect(statusEdits()[1]).toContain("Лейлобаксы");
-  expect(statusEdits()[1]).not.toContain("<code>ls</code>");
+  expect(statusEdits()[1]).not.toContain("<code>uptime</code>");
 }, 15_000);
 
 test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {

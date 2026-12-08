@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { commandActivity } from "../src/agent/command-activity.ts";
 import {
   activityLines,
   failedDocument,
@@ -15,6 +16,7 @@ import {
   workDocument,
 } from "../src/agent/router/presentation.ts";
 import { eventStatusLine } from "../src/agent/session/event-status.ts";
+import { visibleTerminalCommand } from "../src/shared/terminal-command.ts";
 import { richDetails, workAction } from "./support/rich-markdown.ts";
 
 function normalizeWorkSummary(value: string): string {
@@ -70,8 +72,6 @@ function hostileCommands(count: number): string[] {
   );
 }
 
-const visibleCommand = (command: string) => command.replaceAll(/\s+/g, " ").trim();
-
 const job2794 = [
   "status: Начинаю работу",
   "commentary: Сначала проверю заметки про архив.",
@@ -94,8 +94,8 @@ describe("activityLines", () => {
     ].join("\n\n");
 
     expect(activityLines(status)).toEqual([
-      "Run 'find skills -maxdepth 2 -name SKILL.md -print'",
-      "Run 'free -h; df -h /; uptime'",
+      "Found files 'skills/**/SKILL.md'",
+      "Checked system 'free'",
     ]);
   });
 
@@ -109,9 +109,9 @@ describe("activityLines", () => {
     ].join("\n\n");
 
     expect(activityLines(status)).toEqual([
-      "Run 'uname -a'",
+      "Checked system 'uname'",
       "Used 'view_image'",
-      "Run 'git status --short'",
+      "Checked git 'status'",
     ]);
   });
 
@@ -124,10 +124,10 @@ describe("activityLines", () => {
     ].join("\n\n");
 
     expect(activityLines(status)).toEqual([
-      "Run 'uname -a'",
-      "Run 'git status --short'",
-      "Run 'whoami'",
-      "Run 'git diff --stat'",
+      "Checked system 'uname'",
+      "Checked git 'status'",
+      "Checked system 'whoami'",
+      "Checked git 'diff'",
     ]);
   });
 
@@ -158,7 +158,7 @@ describe("workDocument", () => {
 
   test("keeps a work summary when it contains one visible item", () => {
     expect(normalizeWorkSummary(workDocument("command: ls\n\nstatus: Готово"))).toBe(
-      "<details><summary>WORK</summary>\n\n- **Run** <code>ls</code>\n\n</details>",
+      "<details><summary>WORK</summary>\n\n- **Listed files** <code>\\.</code>\n\n</details>",
     );
   });
 });
@@ -181,33 +181,43 @@ describe("live work status", () => {
       expect(() => rendered(workDocument(log, true))).not.toThrow();
   });
 
-  test("shell redirections stay literal in the command and in the summary", () => {
-    const command = "cat > ~/laylo_reply.md <<'EOF' a && b";
-    const markdown = workDocument(`command: ${command}`, true);
+  test("a heredoc redirection shows the file being written, live and final", () => {
+    const command =
+      "cat > ~/laylo_reply.md <<'EOF'\n  Лейло & <b> | ; `x`\n\nEOF\nwc -c ~/laylo_reply.md";
+    const log = eventStatusLine({ kind: "command", text: command });
 
-    expect(rendered(markdown)).toEqual({
-      summary: `Run '${command}'`,
-      blocks: [workAction("Run", command)],
+    expect(rendered(workDocument(log, true))).toEqual({
+      summary: "Wrote '~/laylo_reply.md'",
+      blocks: [workAction("Wrote", "~/laylo_reply.md")],
     });
-    expect(rendered(workDocument(`command: ${command}`)).blocks).toEqual([
-      workAction("Run", command),
-    ]);
+    expect(rendered(workDocument(log)).blocks).toEqual([workAction("Wrote", "~/laylo_reply.md")]);
   });
 
-  test("arbitrary commands render literally in live and final states", () => {
+  test("arbitrary commands render their activity literally in live and final states", () => {
     const commands = hostileCommands(400);
-    for (const [index, command] of commands.entries()) {
+    for (const index of commands.keys()) {
       const recent = commands.slice(Math.max(0, index - 7), index + 1);
-      const log = recent.map((text) => eventStatusLine({ kind: "command", text })).join("\n\n");
-      const expected = recent.map((entry) =>
-        workAction("Run", visibleCommand(entry) || "terminal command"),
+      const lines = recent.map((text) => eventStatusLine({ kind: "command", text }));
+      const activities = lines.map((line) => {
+        const text = visibleTerminalCommand(line.slice("command: ".length));
+        const { verb, detail } = commandActivity(text) ?? {
+          verb: "Run",
+          detail: text || "terminal command",
+        };
+        return { verb, detail: detail?.replaceAll(/\s+/g, " ").trim() || null };
+      });
+      const expected = activities.map(({ verb, detail }) =>
+        detail === null ? [{ type: "bold", text: verb }] : workAction(verb, detail),
       );
-      const live = rendered(workDocument(log, true));
-      const final = rendered(workDocument(log));
+      const live = rendered(workDocument(lines.join("\n\n"), true));
+      const final = rendered(workDocument(lines.join("\n\n")));
+      const latest = activities.at(-1);
 
       expect(live.blocks).toEqual(expected);
       expect(final).toEqual({ summary: "Ход работы", blocks: expected });
-      expect(live.summary).toBe(`Run '${visibleCommand(command) || "terminal command"}'`);
+      expect(live.summary).toBe(
+        latest?.detail === null ? latest.verb : `${latest?.verb} '${latest?.detail}'`,
+      );
     }
   });
 });
@@ -227,7 +237,7 @@ test("renders concrete tool activity in the work dropdown", () => {
       workAction("Searched for", "latest Codex release"),
       workAction("Used", "image_gen"),
       workAction("Loaded tools", "WebSearch, WebFetch"),
-      workAction("Run", "rg -n presentation src tests"),
+      workAction("Searched files for", "presentation"),
     ],
   });
   expect(workDocument(status)).not.toContain("Использованные инструменты");
@@ -243,18 +253,16 @@ test("uses the latest visible activity as the live title", () => {
 
   expect(title(status)).toBe("Used 'apply_patch'");
   expect(title(`${status}\n\ncommentary: Проверяю код`)).toBe("Used 'apply_patch'");
-  expect(title(`${status}\n\ncommand:   grep   '<код>' & tests  `)).toBe(
-    "Run 'grep '<код>' & tests'",
+  expect(title(`${status}\n\ncommand:   grep -rn  '<код>' src  `)).toBe(
+    "Searched files for '<код>'",
   );
-  expect(title(`${status}\n\ncommand: echo ${"🙂".repeat(90)}`)).toBe(
-    `Run 'echo ${"🙂".repeat(69)}…`,
-  );
+  expect(title(`${status}\n\ncommand: ${"🙂".repeat(90)}`)).toBe(`Ran '${"🙂".repeat(74)}…`);
 });
 
 test("removes shell quoting from a command with quoted arguments", () => {
-  const status = `command: ${String.raw`/bin/bash -lc 'printf '\''%s'\'' hello'`}`;
+  const status = `command: ${String.raw`/bin/bash -lc 'grep -rn '\''a b'\'' src'`}`;
 
-  expect(rendered(workDocument(status)).blocks).toEqual([workAction("Run", "printf '%s' hello")]);
+  expect(rendered(workDocument(status)).blocks).toEqual([workAction("Searched files for", "a b")]);
 });
 
 test("leaves narrative out of the history next to concrete actions", () => {
@@ -268,7 +276,7 @@ test("leaves narrative out of the history next to concrete actions", () => {
       ].join("\n\n"),
     ),
   ).toBe(
-    "<details><summary>Ход работы</summary>\n\n- **Run** <code>git diff \\-\\- src/agent/router/presentation\\.ts</code>\n- **Used** <code>apply\\_patch</code>\n\n</details>",
+    "<details><summary>Ход работы</summary>\n\n- **Checked git** <code>diff src/agent/router/presentation\\.ts</code>\n- **Used** <code>apply\\_patch</code>\n\n</details>",
   );
 });
 
@@ -463,7 +471,7 @@ test("keeps the work history in a failure document", () => {
   );
 
   expect(message).toContain("<summary>Ход работы</summary>");
-  expect(message).toContain("- **Run** <code>loylex archive</code>");
+  expect(message).toContain("- **Used loylex** <code>archive</code>");
   expect(message).toContain("Не получилось завершить задачу.");
   expect(message).toContain("The socket connection was closed unexpectedly");
 });
