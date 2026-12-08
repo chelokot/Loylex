@@ -1,4 +1,5 @@
 import { basename } from "../shell-syntax.ts";
+import { archiveQueryActivity } from "./archive-query.ts";
 import { displayUrl, listed, optionValue, positional, preview } from "./arguments.ts";
 import {
   type Candidate,
@@ -65,11 +66,11 @@ export function loylexActivity(args: string[]): Candidate {
             publishing,
           );
     case "query":
-      return candidate("Queried archive", rest[0] ?? null, inspection);
+      return archiveQueryActivity(rest[0], rest[1], rest[2]);
     case "memory":
       return rest[0] === "search"
         ? candidate("Searched memory for", rest[1] ?? null, inspection)
-        : candidate("Queried memory", null, inspection);
+        : candidate("Queried memory", rest[1] ?? null, inspection);
     case "media":
       return candidate("Downloaded media", null, mutation);
     default:

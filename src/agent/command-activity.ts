@@ -14,6 +14,8 @@ export type { Activity } from "./command-activity/weights.ts";
 const pipedPenalty = 30;
 const nestedPenalty = 30;
 
+type Loop = { variable: RegExp; values: string; count: number } | null;
+
 const keywords = new Set(["do", "then", "else", "elif", "if", "!", "{", "time"]);
 const closers = new Set(["done", "fi", "esac", "}"]);
 
@@ -24,7 +26,7 @@ function withoutKeywords(words: string[]): string[] {
 
 class Classifier {
   readonly candidates: Candidate[] = [];
-  #loops: (number | null)[] = [];
+  #loops: Loop[] = [];
   #waiting: Candidate | null = null;
 
   constructor(private readonly penalty: number) {}
@@ -42,7 +44,17 @@ class Classifier {
     }
     if (first === "for" || first === "select") {
       const items = words.indexOf("in");
-      this.#loops.push(items === -1 ? null : words.length - items - 1);
+      const variable = words[1] ?? "";
+      const values = words.slice(items + 1);
+      this.#loops.push(
+        items === -1 || !/^[A-Za-z_]\w*$/.test(variable)
+          ? null
+          : {
+              variable: new RegExp(`\\$(?:${variable}\\b|\\{${variable}\\})`, "g"),
+              values: values.length === 1 ? values.join("") : `{${values.join(",")}}`,
+              count: values.length,
+            },
+      );
       return;
     }
     if (first === "while" || first === "until") {
@@ -55,8 +67,21 @@ class Classifier {
       );
       return;
     }
-    const classified = this.#classify(command, words);
-    if (classified) this.candidates.push(this.#repeated(classified));
+    const loops = this.#loops.filter((loop) => loop !== null);
+    const expanded = loops.filter((loop) =>
+      words.some((word) => word.search(loop.variable) !== -1),
+    );
+    const classified = this.#classify(
+      command,
+      words.map((word) =>
+        expanded.reduce(
+          (text, { variable, values }) => text.replaceAll(variable, () => values),
+          word,
+        ),
+      ),
+    );
+    const repeated = loops.find((loop) => !expanded.includes(loop) && loop.count > 1);
+    if (classified) this.candidates.push(this.#repeated(classified, repeated?.count));
   }
 
   #closeLoop(): void {
@@ -67,9 +92,8 @@ class Classifier {
     }
   }
 
-  #repeated(classified: Candidate): Candidate {
-    const count = this.#loops.find((loop) => loop !== null && loop > 1);
-    if (count === undefined || count === null) return classified;
+  #repeated(classified: Candidate, count: number | undefined): Candidate {
+    if (count === undefined) return classified;
     return {
       ...classified,
       detail: `${classified.detail ?? classified.verb.toLowerCase()} ×${count}`,

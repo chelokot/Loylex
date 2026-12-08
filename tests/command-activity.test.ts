@@ -31,7 +31,7 @@ test("prefers the command that matters over the reads, listings and cleanup arou
     ),
   ).toBe("Fetched 'thunderstore.io/c/valheim/api/v1/package'");
   expect(label("loylex query messages search '{}' > ~/q.json; rm -f ~/q.json")).toBe(
-    "Queried archive 'messages'",
+    "Searched archive 'messages'",
   );
   expect(
     label(
@@ -107,10 +107,38 @@ test("calls out requests that change something remotely", () => {
   );
 });
 
+test("shows what an archive or memory query asks for", () => {
+  expect(
+    label(
+      `cd /workspace/Loylex; for w in vorp pord ворп; do echo "== $w"; loylex query messages search "{\\"filter\\": {\\"and\\": [{\\"terms\\": {\\"field\\": \\"chat_id\\", \\"values\\": [-1001756869879]}}, {\\"text\\": {\\"field\\": \\"text\\", \\"query\\": \\"$w\\"}}]}, \\"limit\\": 8}" 2>&1 | head -20; done`,
+    ),
+  ).toBe(`Searched archive 'messages chat_id=-1001756869879 text~"{vorp,pord,ворп}"'`);
+  expect(
+    label(
+      `loylex query messages query '{"filter": {"or": [{"range": {"field": "message_id", "min": 5000}}, {"not": {"exists": {"field": "text"}}}]}, "limit": 200}'`,
+    ),
+  ).toBe(`Queried archive 'messages (message_id≥5000 or not has text)'`);
+  expect(
+    label(
+      `loylex query events aggregate '{"filter": {"range": {"field": "at", "min": "2026-12-01", "max": "2026-12-08"}}, "aggs": {}}'`,
+    ),
+  ).toBe(`Aggregated archive 'events 2026-12-01≤at≤2026-12-08'`);
+  expect(label(`loylex query messages documents '{"ids": ["-100:1", "-100:2"]}'`)).toBe(
+    "Read archive 'messages -100:1 +1'",
+  );
+  expect(label("loylex query messages search @/tmp/q.json")).toBe(
+    "Searched archive 'messages q.json'",
+  );
+  expect(label(`loylex memory query "select text from turns where seq > ?" '[5]'`)).toBe(
+    "Queried memory 'select text from turns where seq > ?'",
+  );
+});
+
 test("summarizes loops and waits", () => {
   expect(label('for p in a b c; do curl -s "https://thunderstore.io/api/package/$p/"; done')).toBe(
-    "Fetched 'thunderstore.io/api/package/$p ×3'",
+    "Fetched 'thunderstore.io/api/package/{a,b,c}'",
   );
+  expect(label("for i in 1 2; do curl -s https://x.org/api; done")).toBe("Fetched 'x.org/api ×2'");
   expect(
     label('until ! pgrep -f "bun run check" >/dev/null; do sleep 3; done; tail -15 out.log'),
   ).toBe("Waited for 'bun run check'");
