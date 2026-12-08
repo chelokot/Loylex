@@ -41,6 +41,7 @@ test("the agent publishes its command menu through the bridge at startup", async
         { command: "stop", description: "Остановить работу" },
         { command: "steer", description: "Уточнить активную задачу" },
         { command: "mines", description: "Сапёр: одинаковое поле для друзей" },
+        { command: "packer", description: "Productive Packer: игра с рекордами чата" },
         { command: "progress", description: "Оставлять ход работы после ответа или удалять" },
         { command: "triggers", description: "Слова, на которые я отзываюсь" },
         { command: "add_trigger", description: "Добавить слово-триггер" },
