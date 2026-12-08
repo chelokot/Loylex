@@ -1,4 +1,4 @@
-import { basename } from "../../shared/shell-syntax.ts";
+import { basename } from "../shell-syntax.ts";
 
 export function positional(args: string[], valued: Set<string> = new Set()): string[] {
   const values: string[] = [];

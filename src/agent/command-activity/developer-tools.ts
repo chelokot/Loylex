@@ -1,4 +1,4 @@
-import { basename } from "../../shared/shell-syntax.ts";
+import { basename } from "../shell-syntax.ts";
 import { displayUrl, listed, optionValue, positional, preview } from "./arguments.ts";
 import {
   type Candidate,

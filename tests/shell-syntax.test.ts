@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseShell } from "../src/shared/shell-syntax.ts";
+import { parseShell } from "../src/agent/shell-syntax.ts";
 
 const words = (source: string) =>
   parseShell(source).commands.map((command) => command.words.map((word) => word.text));

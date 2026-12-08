@@ -1,4 +1,4 @@
-import { basename, type ShellCommand } from "../../shared/shell-syntax.ts";
+import { basename, type ShellCommand } from "../shell-syntax.ts";
 import { listed, optionValue, positional, preview } from "./arguments.ts";
 import {
   gitActivity,
