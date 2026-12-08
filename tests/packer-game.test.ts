@@ -150,3 +150,25 @@ test("a sync that fails midway acknowledges what it published and retries the re
   expect(calls.map((call) => call.params.user_id)).toEqual([1, 2, 2]);
   expect(site.acks.map((acks) => acks.map((ack) => ack.user))).toEqual([[], [1], [2]]);
 });
+
+test("/packer posts the game card into the asker's thread, other commands pass through", async () => {
+  const { game, calls } = await setup();
+  const chat = { id: -1001756869879, type: "supergroup" } as const;
+  const command = (text: string) =>
+    game.command({ message_id: 5, message_thread_id: 3, date: 0, chat, text }, "loylex_bot");
+  expect(await command("/packer@Loylex_Bot")).toBe(true);
+  expect(await command("/packer@other_bot")).toBe(false);
+  expect(await command("/packers")).toBe(false);
+  expect(await command("/mines")).toBe(false);
+  expect(calls).toEqual([
+    {
+      method: "sendGame",
+      params: {
+        chat_id: chat.id,
+        game_short_name: "packer",
+        reply_parameters: { message_id: 5 },
+        message_thread_id: 3,
+      },
+    },
+  ]);
+});
