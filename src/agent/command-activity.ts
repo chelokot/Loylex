@@ -1,4 +1,3 @@
-import { basename, parseShell, type ShellCommand, shellNames } from "../shared/shell-syntax.ts";
 import { optionValue, stripWrappers } from "./command-activity/arguments.ts";
 import { programActivity } from "./command-activity/programs.ts";
 import {
@@ -8,6 +7,7 @@ import {
   execution,
   inspection,
 } from "./command-activity/weights.ts";
+import { basename, parseShell, type ShellCommand, shellNames } from "./shell-syntax.ts";
 
 export type { Activity } from "./command-activity/weights.ts";
 
