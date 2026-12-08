@@ -106,7 +106,7 @@ test("send posts sendRichMessage with reply and thread through the session socke
   const output = await succeeds(
     "send",
     "-100",
-    "first\\nsecond",
+    "first\\nsecond\\n$$G_{\\mu\\nu} \\neq 0$$",
     "--thread",
     "--reply-to",
     "--reply-to",
@@ -119,7 +119,7 @@ test("send posts sendRichMessage with reply and thread through the session socke
       method: "sendRichMessage",
       params: {
         chat_id: -100,
-        rich_message: { markdown: "first\nsecond --thread --reply-to" },
+        rich_message: { markdown: "first\nsecond\n$$G_{\\mu\\nu} \\neq 0$$ --thread --reply-to" },
         reply_parameters: { message_id: 42, allow_sending_without_reply: true },
         message_thread_id: 5,
       },

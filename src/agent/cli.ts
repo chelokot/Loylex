@@ -53,12 +53,19 @@ async function telegram(arguments_: string[]): Promise<unknown> {
   return telegramCall(method, params, files);
 }
 
+function expandNewlinesOutsideFormulas(markdown: string): string {
+  return markdown
+    .split(/(\$\$[\s\S]*?\$\$)/)
+    .map((part, index) => (index % 2 === 0 ? part.replaceAll("\\n", "\n") : part))
+    .join("");
+}
+
 function send(arguments_: string[]): Promise<unknown> {
   const usage = "Usage: loylex send CHAT_ID MARKDOWN [--reply-to MESSAGE_ID] [--thread THREAD_ID]";
   const { positional, values } = splitTrailingFlags(arguments_, deliveryFlags);
   const [rawChatId, ...markdown] = positional;
   if (markdown.length === 0) throw new Error(usage);
-  const embedded = embedLocalMedia(markdown.join(" ").replaceAll("\\n", "\n"));
+  const embedded = embedLocalMedia(expandNewlinesOutsideFormulas(markdown.join(" ")));
   return telegramCall(
     "sendRichMessage",
     {
