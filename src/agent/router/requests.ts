@@ -178,6 +178,7 @@ export class RequestRouter {
   ): Promise<boolean> {
     const { bot, state } = this;
     if (await this.router.mines.command(message, bot.username)) return true;
+    if (await this.router.packer.command(message, bot.username)) return true;
     this.activity.acknowledgeNameMistake(message);
     const reply = (markdown: string) => this.router.reply(message, markdown);
     if (await handleProgressCommand(state, updateId, message, bot.username, userId, reply)) {

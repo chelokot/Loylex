@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import type { TelegramCallbackQuery } from "../../shared/types.ts";
+import type { TelegramCallbackQuery, TelegramMessage } from "../../shared/types.ts";
 import { type Telegram, TelegramApiError } from "../telegram.ts";
 
 export const packerGameShortName = "packer";
@@ -53,6 +53,18 @@ export class PackerGame {
     const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
     const signature = await crypto.subtle.sign("Ed25519", this.signingKey, Buffer.from(body));
     return `${body}.${Buffer.from(signature).toString("base64url")}`;
+  }
+
+  async command(message: TelegramMessage, username: string): Promise<boolean> {
+    const match = message.text?.match(/^\/packer(?:@(\w+))?\s*$/i);
+    if (!match || (match[1] && match[1].toLowerCase() !== username.toLowerCase())) return false;
+    await this.telegram.call("sendGame", {
+      chat_id: message.chat.id,
+      game_short_name: packerGameShortName,
+      reply_parameters: { message_id: message.message_id },
+      ...(message.message_thread_id ? { message_thread_id: message.message_thread_id } : {}),
+    });
+    return true;
   }
 
   async callback(callback: TelegramCallbackQuery): Promise<boolean> {

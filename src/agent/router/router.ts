@@ -39,7 +39,7 @@ export class Router {
     private readonly state: StateDatabase,
     private readonly telegram: Telegram,
     bot: BotIdentity,
-    private readonly packer: PackerGame,
+    readonly packer: PackerGame,
   ) {
     this.#mines = new MinesGame(state.connection, telegram);
     this.#mode = new LeylobucksMode(
