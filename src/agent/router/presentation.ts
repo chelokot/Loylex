@@ -41,12 +41,16 @@ function stripToolCallMarker(text: string): string {
   return markerStart >= 0 && text.endsWith("]") ? text.slice(0, markerStart).trim() : text.trim();
 }
 
+const activityLabel = "([A-Z][a-z]+(?: [a-z]+)*) '";
+const labeledActivityStart = new RegExp(`^${activityLabel}`);
+const labeledActivity = new RegExp(`^${activityLabel}([\\s\\S]*)'$`);
+
 function toolActivity(text: string): string {
   const visible = compactActivityText(stripToolCallMarker(text), maxToolActivityCharacters);
   if (!visible) {
     return "Used 'unknown'";
   }
-  if (/^(Searched for|Used) '/.test(visible)) {
+  if (labeledActivityStart.test(visible)) {
     return visible;
   }
   return `Used '${visible}'`;
@@ -95,7 +99,7 @@ function formattedActivityLine(entry: ActivityEntry): string {
   if (entry.kind === "command") {
     return `- **Run** ${inlineCode(entry.text)}`;
   }
-  const match = entry.text.match(/^(Searched for|Used) '([\s\S]*)'$/);
+  const match = entry.text.match(labeledActivity);
   if (match) {
     return `- **${match[1] ?? "Used"}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
   }

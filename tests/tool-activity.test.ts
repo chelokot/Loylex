@@ -39,6 +39,26 @@ test("renders Claude Code tool calls with the same activity wording", () => {
     toolActivity({ type: "tool_use", name: "WebSearch", input: { query: "Loylex status" } }),
   ).toBe("Searched for 'Loylex status'");
   expect(toolActivity({ type: "tool_use", name: "Read", input: { file_path: "/tmp/a" } })).toBe(
-    "Used 'Read'",
+    "Read '/tmp/a'",
   );
+});
+
+test("describes regular Claude Code tools by what they did", () => {
+  const claudeTool = (name: string, input: Record<string, unknown>) =>
+    toolActivity({ type: "tool_use", name, input });
+  expect(claudeTool("WebFetch", { url: "https://example.com/a", prompt: "x" })).toBe(
+    "Opened 'https://example.com/a'",
+  );
+  expect(claudeTool("ToolSearch", { query: "select:WebSearch,WebFetch" })).toBe(
+    "Loaded tools 'WebSearch, WebFetch'",
+  );
+  expect(claudeTool("ToolSearch", { query: "notebook jupyter" })).toBe(
+    "Looked up tools 'notebook jupyter'",
+  );
+  expect(claudeTool("Grep", { pattern: "it's" })).toBe("Searched files for 'it\\'s'");
+  expect(claudeTool("Agent", { description: "Audit replies", prompt: "x" })).toBe(
+    "Started agent 'Audit replies'",
+  );
+  expect(claudeTool("Write", {})).toBe("Used 'Write'");
+  expect(claudeTool("constructor", {})).toBe("Used 'constructor'");
 });
