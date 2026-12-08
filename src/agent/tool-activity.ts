@@ -184,6 +184,34 @@ function isSearchTool(item: ToolItem, name: string): boolean {
   );
 }
 
+function inputText(item: ToolItem, key: string): string | null {
+  return stringValue(record(item.input)?.[key]);
+}
+
+function toolSearchActivity(item: ToolItem): [string, string | null] {
+  const query = inputText(item, "query");
+  if (query?.startsWith("select:")) {
+    return ["Loaded tools", query.slice("select:".length).replaceAll(",", ", ")];
+  }
+  return ["Looked up tools", query];
+}
+
+const labeledTools = new Map<string, (item: ToolItem) => [string, string | null]>([
+  ["Read", (item) => ["Read", inputText(item, "file_path")]],
+  ["Write", (item) => ["Wrote", inputText(item, "file_path")]],
+  ["Edit", (item) => ["Edited", inputText(item, "file_path")]],
+  ["NotebookEdit", (item) => ["Edited", inputText(item, "notebook_path")]],
+  ["Grep", (item) => ["Searched files for", inputText(item, "pattern")]],
+  ["Glob", (item) => ["Listed files", inputText(item, "pattern")]],
+  ["WebFetch", (item) => ["Opened", inputText(item, "url")]],
+  ["ToolSearch", toolSearchActivity],
+  ["Skill", (item) => ["Used skill", inputText(item, "skill")]],
+  ["Agent", (item) => ["Started agent", inputText(item, "description")]],
+  ["SendMessage", (item) => ["Messaged agent", inputText(item, "to")]],
+  ["Monitor", (item) => ["Watched", inputText(item, "description")]],
+  ["TaskStop", () => ["Stopped", "background task"]],
+]);
+
 function quoteActivityText(value: string): string {
   return value.replaceAll("'", "\\'");
 }
@@ -192,6 +220,10 @@ export function toolActivity(item: ToolItem | undefined): string | null {
   const name = item ? itemToolName(item) : null;
   if (!item || !name) {
     return null;
+  }
+  const label = labeledTools.get(name)?.(item);
+  if (label?.[1]) {
+    return `${label[0]} '${quoteActivityText(compactToolText(label[1]))}'`;
   }
   if (isSearchTool(item, name)) {
     const query = searchQueryFromValue(item);

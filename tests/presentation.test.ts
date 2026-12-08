@@ -216,6 +216,7 @@ test("renders concrete tool activity in the work dropdown", () => {
   const status = [
     "tool: Searched for 'latest Codex release' [tool-call:one]",
     "tool: Used 'image_gen' [tool-call:two]",
+    "tool: Loaded tools 'WebSearch, WebFetch' [tool-call:three]",
     "command: /bin/bash -lc 'rg -n presentation src tests'",
     "status: Готово",
   ].join("\n\n");
@@ -225,6 +226,7 @@ test("renders concrete tool activity in the work dropdown", () => {
     blocks: [
       workAction("Searched for", "latest Codex release"),
       workAction("Used", "image_gen"),
+      workAction("Loaded tools", "WebSearch, WebFetch"),
       workAction("Run", "rg -n presentation src tests"),
     ],
   });
