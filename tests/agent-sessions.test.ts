@@ -73,7 +73,9 @@ test("the live status is created with a lease, streamed and removed at the end",
   const status = harness.bridge.statuses.get("1");
   expect(status?.leaseSeconds).toBe(120);
   expect(status?.replyTo).toBe(request.message_id);
-  expect(richDetails(String(status?.markdown), true).blocks).toEqual([workAction("Run", "ls -la")]);
+  expect(richDetails(String(status?.markdown), true).blocks).toEqual([
+    workAction("Listed files", "."),
+  ]);
   expect(status?.finished?.keep).toBe(true);
 });
 

@@ -1,4 +1,5 @@
 import { visibleTerminalCommand } from "../../shared/terminal-command.ts";
+import { type Activity, commandActivity } from "../command-activity.ts";
 
 export * from "../economy/economy-presentation.ts";
 
@@ -10,8 +11,7 @@ function literalMarkdown(value: string): string {
   return escapeHtml(value).replaceAll(/[!#$()*+\-.=>[\\\]_`{|}~]/g, "\\$&");
 }
 
-const maxCommandActivityCharacters = 160;
-const maxToolActivityCharacters = 160;
+const maxActivityDetailCharacters = 160;
 const maxWorkTitleCharacters = 80;
 const workTitle = "Ход работы";
 const noActivityYet = "&#160;";
@@ -30,84 +30,64 @@ function compactActivityText(value: string, limit = 600): string {
         .trimEnd()}…`;
 }
 
-function commandActivity(command: string): string {
-  const visible = compactActivityText(command, maxCommandActivityCharacters);
-  return visible ? `Run '${visible}'` : "Run 'terminal command'";
-}
-
 function stripToolCallMarker(text: string): string {
   const marker = " [tool-call:";
   const markerStart = text.lastIndexOf(marker);
   return markerStart >= 0 && text.endsWith("]") ? text.slice(0, markerStart).trim() : text.trim();
 }
 
-const activityLabel = "([A-Z][a-z]+(?: [a-z]+)*) '";
-const labeledActivityStart = new RegExp(`^${activityLabel}`);
-const labeledActivity = new RegExp(`^${activityLabel}([\\s\\S]*)'$`);
+const labeledTool = /^([A-Z][a-z]+(?: [a-z]+)*) '([\s\S]*)'$/;
 
-function toolActivity(text: string): string {
-  const visible = compactActivityText(stripToolCallMarker(text), maxToolActivityCharacters);
-  if (!visible) {
-    return "Used 'unknown'";
+function toolEntry(text: string): Activity {
+  const visible = stripToolCallMarker(text);
+  const match = visible.match(labeledTool);
+  if (match) {
+    return { verb: match[1] ?? "Used", detail: match[2]?.replaceAll("\\'", "'") ?? null };
   }
-  if (labeledActivityStart.test(visible)) {
-    return visible;
-  }
-  return `Used '${visible}'`;
+  return { verb: "Used", detail: visible || "unknown" };
 }
 
-type ActivityEntry = {
-  kind: "command" | "tool";
-  text: string;
-};
+function commandEntry(text: string): Activity {
+  const command = visibleTerminalCommand(text);
+  return commandActivity(command) ?? { verb: "Run", detail: command || "terminal command" };
+}
 
-function activityEntries(status: string): ActivityEntry[] {
-  const entries: ActivityEntry[] = [];
+function compactEntry({ verb, detail }: Activity): Activity {
+  const compact = detail === null ? "" : compactActivityText(detail, maxActivityDetailCharacters);
+  return { verb, detail: compact || null };
+}
+
+function activityEntries(status: string): Activity[] {
+  const entries: { kind: string; text: string }[] = [];
   for (const entry of status.split("\n\n")) {
     const separator = entry.indexOf(":");
     const kind = separator === -1 ? "status" : entry.slice(0, separator);
-    const text = (separator === -1 ? entry : entry.slice(separator + 1)).trim();
-    if (kind === "command") {
-      const compact = compactActivityText(
-        visibleTerminalCommand(text),
-        maxCommandActivityCharacters,
-      );
-      entries.push({ kind: "command", text: compact || "terminal command" });
-    } else if (kind === "tool") {
-      entries.push({ kind: "tool", text: toolActivity(text) });
+    if (kind === "command" || kind === "tool") {
+      entries.push({ kind, text: entry.slice(separator + 1).trim() });
     }
   }
-  return entries;
+  return entries
+    .slice(-8)
+    .map(({ kind, text }) =>
+      compactEntry(kind === "command" ? commandEntry(text) : toolEntry(text)),
+    );
 }
 
-function activityText(entry: ActivityEntry): string {
-  if (entry.kind === "command") {
-    return commandActivity(entry.text);
-  }
-  return entry.text;
+function activityText({ verb, detail }: Activity): string {
+  return detail === null ? verb : `${verb} '${detail}'`;
 }
 
 function inlineCode(value: string): string {
   return `<code>${literalMarkdown(value)}</code>`;
 }
 
-function unquoteActivityText(value: string): string {
-  return value.replaceAll("\\'", "'");
-}
-
-function formattedActivityLine(entry: ActivityEntry): string {
-  if (entry.kind === "command") {
-    return `- **Run** ${inlineCode(entry.text)}`;
-  }
-  const match = entry.text.match(labeledActivity);
-  if (match) {
-    return `- **${match[1] ?? "Used"}** ${inlineCode(unquoteActivityText(match[2] ?? ""))}`;
-  }
-  return `- ${literalMarkdown(entry.text)}`;
+function formattedActivityLine({ verb, detail }: Activity): string {
+  const action = `- **${literalMarkdown(verb)}**`;
+  return detail === null ? action : `${action} ${inlineCode(detail)}`;
 }
 
 export function workDocument(status: string, live = false): string {
-  const activity = visibleActivityEntries(status);
+  const activity = activityEntries(status);
   const latest = activity.at(-1);
   if (!latest && !live) {
     return "";
@@ -118,12 +98,8 @@ export function workDocument(status: string, live = false): string {
   return `<details><summary>${literalMarkdown(title)}</summary>\n\n${history}\n\n</details>`;
 }
 
-function visibleActivityEntries(status: string): ActivityEntry[] {
-  return activityEntries(status).slice(-8);
-}
-
 export function activityLines(status: string): string[] {
-  return visibleActivityEntries(status).map(activityText);
+  return activityEntries(status).map(activityText);
 }
 
 export function failureMessage(error: string): string {
