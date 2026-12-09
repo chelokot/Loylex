@@ -19,6 +19,7 @@ import { responseOptions } from "./message-options.ts";
 import type { PackerGame } from "./packer-game.ts";
 import { stopResultMessage } from "./presentation.ts";
 import { RequestRouter } from "./requests.ts";
+import { TaskList } from "./tasks.ts";
 import { parseQuizCallbackData } from "./triggers.ts";
 
 const messageRetentionCheckEvery = 500;
@@ -34,6 +35,7 @@ export class Router {
   readonly #economy: LeylobucksCommands;
   readonly #activity: ReturnType<typeof createMessageActivity>;
   readonly #requests: RequestRouter;
+  readonly #tasks: TaskList;
 
   constructor(
     private readonly state: StateDatabase,
@@ -53,7 +55,14 @@ export class Router {
       this.reply(message, markdown),
     );
     this.#activity = createMessageActivity(telegram);
-    this.#requests = new RequestRouter(this, state, telegram, bot, this.#activity);
+    this.#requests = new RequestRouter(this, state, bot, this.#activity);
+    this.#tasks = new TaskList(state, telegram, (updateId, seq, message, resumeThreadId) =>
+      this.#requests.resume(updateId, seq, message, resumeThreadId),
+    );
+  }
+
+  get tasks(): TaskList {
+    return this.#tasks;
   }
 
   get mines(): MinesGame {
@@ -131,7 +140,7 @@ export class Router {
 
   async #update(update: TelegramUpdate, seq: number): Promise<void> {
     if (update.callback_query) {
-      await this.#callback(update);
+      await this.#callback(update, seq);
       return;
     }
     if (update.message_reaction) {
@@ -157,10 +166,11 @@ export class Router {
     if (update.message) await this.#requests.handle(update.update_id, seq, update.message);
   }
 
-  async #callback(update: TelegramUpdate): Promise<void> {
+  async #callback(update: TelegramUpdate, seq: number): Promise<void> {
     const callback = update.callback_query;
     if (!callback || /^(approve|cancel):/.test(callback.data ?? "")) return;
     if (await this.packer.callback(callback)) return;
+    if (await this.#tasks.callback(callback, update.update_id, seq)) return;
     if (await this.#mines.callback(update)) return;
     await this.telegram.answerCallbackQuery(callback.id);
     const answer = parseQuizCallbackData(callback.data);

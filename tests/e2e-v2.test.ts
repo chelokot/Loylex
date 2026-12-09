@@ -121,6 +121,70 @@ test("an edit of the trigger steers the turn and a /stop reply to its group stat
   expect(richTexts(stack, group.id).some((text) => text.includes(missingReplyNotice))).toBe(false);
 });
 
+test("/tasks buttons stop a running task and resume it from the same list", async () => {
+  stack = await startStack();
+  let aborted = false;
+  stack.script = (run, session) =>
+    stack.runs.length === 1
+      ? new Promise((_resolve, reject) => {
+          run.onReady({ threadId: session.threadId, send: async () => {} });
+          run.signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("cancelled"));
+          });
+        })
+      : session.cli("send", String(group.id), "продолжил");
+  await stack.start();
+  const request = trigger("loylex долгая работа");
+  await until(() => stack.runs.length === 1);
+
+  stack.bridge.telegram.push({ message: groupMessage(alice, "/tasks") });
+  const list = await archivedMessage(
+    stack,
+    (document) => document.source === "sent" && String(document.text).startsWith("**Задачи**"),
+  );
+  const press = (label: string) => {
+    const markdown = [
+      ...stack.bridge.telegram.callsOf("sendRichMessage"),
+      ...stack.bridge.telegram.callsOf("editMessageText"),
+    ]
+      .map((call) => (call.params.rich_message as { markdown: string }).markdown)
+      .findLast((text) => text.startsWith("**Задачи**"));
+    const data = markdown?.match(new RegExp(`data="([^"]+)">${label}<`))?.[1];
+    expect(data).toBeDefined();
+    stack.bridge.telegram.push({
+      callback_query: { id: label, chat_instance: "group", from: bob, message: list, data },
+    });
+  };
+
+  press("Остановить");
+  await until(() => aborted);
+  await eventually(() =>
+    expect(
+      stack.bridge.telegram
+        .callsOf("editMessageText")
+        .map((call) => (call.params.rich_message as { markdown: string }).markdown)
+        .at(-1),
+    ).toContain("остановлено за"),
+  );
+
+  press("Продолжить");
+  await eventually(() => expect(richTexts(stack, group.id)).toContain("продолжил"), 10_000);
+  expect(stack.runs[1]?.resumeThreadId).toBe("thread-1");
+  const state = new Database(stack.config.stateDatabasePath, { readonly: true });
+  try {
+    expect(state.query("SELECT message_id, user_id FROM jobs WHERE id = 2").get()).toEqual({
+      message_id: request.message_id,
+      user_id: bob.id,
+    });
+  } finally {
+    state.close();
+  }
+  expect(
+    stack.bridge.telegram.callsOf("answerCallbackQuery").map((call) => call.params.text),
+  ).toEqual(["Остановил", "Продолжаю"]);
+});
+
 test("trigger commands change which names start a session in every chat", async () => {
   stack = await startStack();
   stack.script = (_run, session) => session.cli("send", String(group.id), "ответ");

@@ -1,7 +1,7 @@
 import type { AgentContextMode, TelegramMessage } from "../../shared/types.ts";
 import type { StateDatabase } from "../state/database.ts";
 import { botChainLimit } from "../state/types.ts";
-import type { BotIdentity, Telegram } from "../telegram.ts";
+import type { BotIdentity } from "../telegram.ts";
 import type { createMessageActivity } from "./message-activity.ts";
 import {
   helpMessage,
@@ -12,7 +12,6 @@ import {
 import { handleProgressCommand } from "./progress-command.ts";
 import type { Router } from "./router.ts";
 import { handleSteerCommand, queueOwnReplySteer } from "./steering.ts";
-import { sendTasks } from "./tasks.ts";
 import { handleTriggerCommand } from "./trigger-commands.ts";
 import {
   blindTrigger,
@@ -42,7 +41,6 @@ export class RequestRouter {
   constructor(
     private readonly router: Router,
     private readonly state: StateDatabase,
-    private readonly telegram: Telegram,
     private readonly bot: BotIdentity,
     private readonly activity: ReturnType<typeof createMessageActivity>,
   ) {}
@@ -61,19 +59,7 @@ export class RequestRouter {
         await this.router.reply(message, resumeUnavailableMessage());
         return;
       }
-      const prompt = promptWithQuote(
-        message,
-        "Продолжи предыдущую задачу с того места, где она остановилась.",
-      );
-      await this.#enqueue({
-        updateId,
-        seq,
-        message,
-        prompt,
-        resumeThreadId,
-        contextMode: null,
-        botExchanges: 0,
-      });
+      await this.resume(updateId, seq, message, resumeThreadId);
       return;
     }
     if (message.chat.type === "private" && isNewChatCommand(message)) {
@@ -135,6 +121,26 @@ export class RequestRouter {
       resumeThreadId: this.#resumeThread(message),
       contextMode: null,
       botExchanges,
+    });
+  }
+
+  resume(
+    updateId: number,
+    seq: number,
+    message: TelegramMessage,
+    resumeThreadId: string,
+  ): Promise<boolean> {
+    return this.#enqueue({
+      updateId,
+      seq,
+      message,
+      prompt: promptWithQuote(
+        message,
+        "Продолжи предыдущую задачу с того места, где она остановилась.",
+      ),
+      resumeThreadId,
+      contextMode: null,
+      botExchanges: 0,
     });
   }
 
@@ -211,7 +217,7 @@ export class RequestRouter {
       return true;
     }
     if (isTasksCommand(message, bot.username)) {
-      await sendTasks(state, this.telegram, message);
+      await this.router.tasks.send(message);
       return true;
     }
     if (isHelpCommand(message, bot.username)) {
