@@ -168,6 +168,38 @@ test("approvals are forwarded to the supervisor and their callbacks are answered
   await router.waitFor((event) => event.kind === "update" && "callback_query" in event.payload);
 });
 
+test("machine commands and machine queries reach the supervisor as typed requests", async () => {
+  bridge = await new TestBridge().start();
+  const submit = (request: unknown) =>
+    bridge.fetch("/v1/approvals", {
+      method: "POST",
+      body: JSON.stringify({ chatId: -100, replyTo: 9, messageThreadId: null, request }),
+    });
+  const accepted = [
+    { kind: "machine", machine: "fedora-pc-odesa", command: "rocm-smi", timeoutSeconds: 60 },
+    { kind: "machine-status", machine: "fedora-pc-odesa" },
+    { kind: "machine-key" },
+  ];
+  for (const request of accepted) expect((await submit(request)).status).toBe(202);
+  for (const request of [
+    { kind: "machine", machine: "fedora-pc-odesa", timeoutSeconds: 60 },
+    { kind: "machine", command: "ls", timeoutSeconds: 60 },
+    { kind: "machine-status" },
+  ])
+    expect((await submit(request)).status).toBe(400);
+  expect(bridge.supervisor.submitted.map((submission) => submission.request)).toEqual([
+    {
+      kind: "machine",
+      machine: "fedora-pc-odesa",
+      command: "rocm-smi",
+      cwd: null,
+      timeoutSeconds: 60,
+    },
+    { kind: "machine-status", machine: "fedora-pc-odesa" },
+    { kind: "machine-key" },
+  ]);
+});
+
 test("the legacy export reads the v1 tables that move to the agent from a read-only mount", async () => {
   const mount = mkdtempSync(join(tmpdir(), "loylex-legacy-"));
   const path = join(mount, "loylex.sqlite");

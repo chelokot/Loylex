@@ -11,7 +11,7 @@ bridge as `loylex-bridge-supervisor-ca`. Every route needs `Authorization: Beare
 
 | Route | Result |
 | --- | --- |
-| `POST /v1/approvals/submit {chatId, replyId, threadId, operation}` | `ApprovalStatus`, after the Telegram notice is sent; for `t3-status` and `t3-connection`, the T3 state at once |
+| `POST /v1/approvals/submit {chatId, replyId, threadId, operation}` | `ApprovalStatus`, after the Telegram notice is sent; for `t3-status`, `t3-connection`, `machine-status` and `machine-key`, the answer at once |
 | `GET /v1/approvals/<id>` | `ApprovalStatus` |
 | `POST /v1/approvals/callback <Telegram callback query>` | `{accepted, state}` |
 | `POST /v1/bridge/rollback-agent` | `{ok: true, slot}`: the previous agent slot is live again |
@@ -27,6 +27,7 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 | --- | --- | --- | --- |
 | `merge {pr}` | Title, link, author, head, base (only `main` is accepted), the number of protected paths changed, and the changed paths in `<details>`, protected first, 100 shown | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
 | `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd (`~` when `null`), timeout (1 to 3600 s) | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
+| `machine {machine, command, cwd, timeoutSeconds}` | The machine, cwd, timeout (1 to 3600 s) and the exact command in a code block | The command signed and sent to that computer; result is its exit code and the last 64 KiB of output | 1 hour |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
@@ -49,6 +50,29 @@ exchanges the code with the host's verifier, so the code is useless on its own. 
 like a T3 Connect grant and every later operation still needs its own approval. A `*.ts.net` name
 is resolved from the peer list of `tailscale status --json` under the tailnet's MagicDNS suffix,
 never from DNS, and the tailnet policy must grant this host `tcp:443` on that computer.
+
+## Computers over the tailnet
+
+Each of the operator's computers runs `machine serve` from
+[chelokot/machine](https://github.com/chelokot/machine) on port 7477 of its tailnet address. It
+accepts only requests signed with the host's P-256 key, `~/.config/loylex/machine-key.json`
+(created on first use, never mounted into a container); its public key, from `machine-key`, is
+configured on the computers. The agent container can reach the tailnet itself, so the signature,
+not the source address, keeps it from running anything without an approval. Every request is
+`POST`, the body is `{"stamp": {address, issuedAt, nonce}, ...}` and the header
+`Loylex-Signature` is the base64url raw ECDSA signature of `PATH\nBODY`. A computer refuses a
+stamp for another address, older than its own start, more than 60 s off its clock, or a nonce it
+has seen.
+
+- `machine` (approved) posts `/run {command, cwd, timeoutSeconds}`. The computer runs
+  `bash -lc` in its `dev` container under `timeout`, so a timed-out command exits 124.
+- `machine-status {machine}` (no approval, 20 a minute) posts `/status` and returns
+  `{machine, status}`: system, CPU, memory, disks, GPUs, batteries, top processes and the dev
+  container.
+- `machine-key` (no approval) returns `{publicKey, port}`.
+
+The machine name is a peer of `tailscale status --json`, as for T3, and the tailnet policy must
+grant this host `tcp:7477` on that computer.
 
 ## Rules
 

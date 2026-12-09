@@ -12,6 +12,7 @@ from typing import Any
 
 import loylex_deploy as deploy
 import loylex_github as github
+import loylex_machines as machines
 from loylex_approval_host import ApprovalError
 
 
@@ -51,12 +52,15 @@ def tail(text: str) -> str:
 def validate(request: dict[str, Any]) -> None:
     kind = request["kind"]
     fields = {"merge": {"kind", "pr"}, "command": {"kind", "command", "cwd", "timeoutSeconds"},
+              "machine": {"kind", "machine", "command", "cwd", "timeoutSeconds"},
               "github": {"kind", "method", "path", "body"}}[kind]
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
     if kind == "merge" and (type(request["pr"]) is not int or request["pr"] <= 0):
         raise ApprovalError("pr must be a positive pull request number")
-    if kind == "command":
+    if kind == "machine" and (not isinstance(request["machine"], str) or not machines.NAME.fullmatch(request["machine"])):
+        raise ApprovalError("machine must be the tailnet name of a computer")
+    if kind in {"command", "machine"}:
         command, cwd, timeout = request["command"], request["cwd"], request["timeoutSeconds"]
         if not isinstance(command, str) or not command.strip() or len(command) > SHOWN_TEXT_LIMIT:
             raise ApprovalError(f"command must be non-empty text of at most {SHOWN_TEXT_LIMIT} characters")
@@ -129,6 +133,13 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
             + details("bash -lc", code_block("bash", request["command"]))
         )
         return request, markdown
+    if kind == "machine":
+        cwd = request["cwd"] if request["cwd"] is not None else "~"
+        markdown = (
+            f"**Run on {escaped(request['machine'])}**\n\nWorking directory: {escaped(cwd)} · timeout {request['timeoutSeconds']} s\n\n"
+            + code_block("bash", request["command"])
+        )
+        return {**request, "address": machines.address(request["machine"])}, markdown
     body = json.dumps(request["body"], ensure_ascii=False, indent=2)
     markdown = (
         f"**GitHub API call as the operator**\n\n{escaped(request['method'])} {escaped(request['path'])}\n\n"
@@ -158,6 +169,9 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
     if kind == "github":
         status, data = github.operator(snapshot["method"], snapshot["path"], snapshot["body"])
         return Outcome(200 <= status < 300, None, tail(f"HTTP {status}\n{data.decode(errors='replace')}"))
+    if kind == "machine":
+        exit_code, output = machines.run(snapshot)
+        return Outcome(exit_code == 0, exit_code, tail(output))
     return run_command(snapshot["command"], Path(snapshot["cwd"]) if snapshot["cwd"] is not None else Path.home(),
                        snapshot["timeoutSeconds"])
 

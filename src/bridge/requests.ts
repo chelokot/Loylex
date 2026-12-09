@@ -90,6 +90,21 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
         ? { kind: "command", command: request.command, cwd, timeoutSeconds: request.timeoutSeconds }
         : null;
     }
+    case "machine": {
+      const cwd = request.cwd ?? null;
+      return isText(request.machine) &&
+        isText(request.command) &&
+        (cwd === null || isText(cwd)) &&
+        isPositive(request.timeoutSeconds)
+        ? {
+            kind: "machine",
+            machine: request.machine,
+            command: request.command,
+            cwd,
+            timeoutSeconds: request.timeoutSeconds,
+          }
+        : null;
+    }
     case "github":
       return (request.method === "POST" ||
         request.method === "PUT" ||
@@ -113,6 +128,10 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
         : null;
     case "t3-connection":
       return isText(request.machine) ? { kind: "t3-connection", machine: request.machine } : null;
+    case "machine-status":
+      return isText(request.machine) ? { kind: "machine-status", machine: request.machine } : null;
+    case "machine-key":
+      return { kind: "machine-key" };
     default:
       return null;
   }
