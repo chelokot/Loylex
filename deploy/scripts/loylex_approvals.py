@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import loylex_approval_kinds as kinds
+import loylex_machines as machines
 from loylex_approval_execution import T3Notices
 from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
@@ -19,8 +20,10 @@ OPERATOR_ID = 426043802
 TELEGRAM_API = "https://api.telegram.org"
 RICH_MESSAGE_LIMIT = 32_768
 POLL_SECONDS = 30
-LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "github": 3600, "t3": 3600}
-SUBMITTED_KINDS = {*LIFETIME_SECONDS, "t3-status", "t3-connection"}
+LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "t3": 3600}
+QUERIES = {"t3-status": t3_status, "t3-connection": t3_connection_status,
+           "machine-status": machines.status, "machine-key": machines.gateway_key}
+SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES}
 ACTIVE_STATES = ("pending", "approved", "executing")
 
 
@@ -93,12 +96,10 @@ class Approvals(T3Notices):
             raise ApprovalError("Invalid Telegram thread")
         operation = payload["operation"]
         if not isinstance(operation, dict) or operation.get("kind") not in SUBMITTED_KINDS:
-            raise ApprovalError("operation.kind must be merge, command, github or t3")
+            raise ApprovalError(f"operation.kind must be one of {', '.join(sorted(SUBMITTED_KINDS))}")
         kind = operation["kind"]
-        if kind == "t3-status":
-            return t3_status({key: value for key, value in operation.items() if key != "kind"})
-        if kind == "t3-connection":
-            return t3_connection_status({key: value for key, value in operation.items() if key != "kind"})
+        if kind in QUERIES:
+            return QUERIES[kind]({key: value for key, value in operation.items() if key != "kind"})
         if kind == "t3":
             snapshot = snapshot_t3(operation)
             text = self._t3_text(snapshot)

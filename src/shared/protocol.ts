@@ -68,12 +68,22 @@ type T3Query =
   | { kind: "t3-status"; machine: string; threadId: string }
   | { kind: "t3-connection"; machine: string };
 
+type MachineQuery = { kind: "machine-status"; machine: string } | { kind: "machine-key" };
+
 export type ApprovalRequest =
   | { kind: "merge"; pr: number }
   | { kind: "command"; command: string; cwd: string | null; timeoutSeconds: number }
+  | {
+      kind: "machine";
+      machine: string;
+      command: string;
+      cwd: string | null;
+      timeoutSeconds: number;
+    }
   | { kind: "github"; method: "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body: unknown }
   | { kind: "t3"; machine: string; action: string; arguments: unknown }
-  | T3Query;
+  | T3Query
+  | MachineQuery;
 
 export type ApprovalSubmission = {
   chatId: number;
@@ -122,9 +132,17 @@ export type T3ConnectionStatus =
     }
   | { machine: string; state: "failed"; expiresAt: number; error?: string };
 
+export type MachineStatus = { machine: string; status: Record<string, unknown> };
+
+export type MachineKey = { publicKey: string; port: number };
+
 export type ApprovalSubmitted<Kind extends ApprovalRequest["kind"] = ApprovalRequest["kind"]> =
   Kind extends "t3-status"
     ? T3ThreadStatus
     : Kind extends "t3-connection"
       ? T3ConnectionStatus
-      : ApprovalStatus;
+      : Kind extends "machine-status"
+        ? MachineStatus
+        : Kind extends "machine-key"
+          ? MachineKey
+          : ApprovalStatus;
