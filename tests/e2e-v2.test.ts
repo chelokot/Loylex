@@ -165,7 +165,7 @@ test("/tasks buttons stop a running task and resume it from the same list", asyn
         .callsOf("editMessageText")
         .map((call) => (call.params.rich_message as { markdown: string }).markdown)
         .at(-1),
-    ).toContain("остановлено за"),
+    ).toContain('data="tasks:r:'),
   );
 
   press("Продолжить");

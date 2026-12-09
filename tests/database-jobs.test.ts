@@ -43,6 +43,20 @@ describe("StateDatabase jobs", () => {
     claim(database);
     database.complete(done, generation, "thread-123", null);
     const pending = queued(request(database, message(2, "Лойлекс, подожди"), "подожди"));
+    for (const [messageId, chatId] of [
+      [70, -10042],
+      [71, -10042],
+      [72, 426],
+    ]) {
+      database.appendSessionLog({
+        jobId: done,
+        threadId: null,
+        provider: null,
+        kind: "sent",
+        text: "ответ",
+        raw: { message_id: messageId, date: 0, chat: { id: chatId, type: "supergroup" } },
+      });
+    }
 
     expect(database.listRecentJobs(-10042)).toEqual([
       {
@@ -54,6 +68,7 @@ describe("StateDatabase jobs", () => {
         state: "pending",
         createdAt: expect.any(Number),
         completedAt: null,
+        answerMessageId: null,
         canResume: false,
       },
       {
@@ -65,6 +80,7 @@ describe("StateDatabase jobs", () => {
         state: "completed",
         createdAt: expect.any(Number),
         completedAt: expect.any(Number),
+        answerMessageId: 71,
         canResume: false,
       },
     ]);

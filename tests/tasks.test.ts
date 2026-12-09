@@ -14,6 +14,7 @@ function task(overrides: Partial<JobSummary> = {}): JobSummary {
     state: "running",
     createdAt,
     completedAt: null,
+    answerMessageId: null,
     canResume: false,
     ...overrides,
   };
@@ -32,33 +33,34 @@ function buttons(document: string) {
   );
 }
 
-test("an active task is expanded with its full request, link, and a stop button", () => {
-  const document = page([task({ prompt: "проверь *сервер*\nи <логи>" })], 1, 2);
-
-  expect(document).toContain("<details open><summary>");
-  expect(document).toContain("проверь \\*сервер\\* и &lt;логи&gt;");
-  expect(document).toContain("> проверь \\*сервер\\*\n> и &lt;логи&gt;");
-  expect(document).toContain("[К сообщению](https://t.me/c/123/10)");
-  expect(document).toContain(`<tg-time unix="${createdAt / 1_000}" format="r">`);
-  expect(buttons(document)[0]).toEqual({
-    label: "Остановить",
-    action: { kind: "cancel", messageId: 10, page: 1 },
-  });
-});
-
-test("finished tasks stay collapsed with their duration and offer resume only when possible", () => {
-  const finished = page([
-    task({ state: "completed", completedAt: createdAt + 5 * 60_000 }),
-    task({ messageId: 11, state: "cancelled", completedAt: createdAt + 3_000, canResume: true }),
-    task({ messageId: 12, state: "failed", completedAt: createdAt + 2 * 3_600_000 }),
+test("a collapsed task shows its title and keeps the request text, age, request and answer links inside", () => {
+  const document = page([
+    task({ prompt: "проверь *сервер*\nи <логи>", state: "completed", answerMessageId: 15 }),
   ]);
 
-  expect(finished).not.toContain("<details open>");
-  expect(finished).toContain("готово за 5 мин");
-  expect(finished).toContain("остановлено за 3 с");
-  expect(finished).toContain("упала за 2 ч 0 мин");
-  expect(buttons(finished)).toEqual([
-    { label: "Продолжить", action: { kind: "resume", messageId: 11, page: 0 } },
+  expect(document).toContain(
+    '<details><summary><tg-emoji emoji-id="5825794181183836432">✅</tg-emoji> проверь \\*сервер\\* и &lt;логи&gt;</summary>\n\n' +
+      "> проверь \\*сервер\\*\n> и &lt;логи&gt;\n\n" +
+      `<tg-time unix="${createdAt / 1_000}" format="r">2026-08-30 00:00</tg-time> · [Запрос](https://t.me/c/123/10) · [Ответ](https://t.me/c/123/15)\n\n</details>`,
+  );
+  expect(page([task({ state: "completed" })])).not.toContain("[Ответ]");
+});
+
+test("every task starts collapsed; active ones offer stop and interrupted ones resume", () => {
+  const document = page(
+    [
+      task(),
+      task({ messageId: 11, state: "cancelled", canResume: true }),
+      task({ messageId: 12, state: "failed" }),
+    ],
+    1,
+    2,
+  );
+
+  expect(document).not.toContain("<details open>");
+  expect(buttons(document).slice(0, 2)).toEqual([
+    { label: "Остановить", action: { kind: "cancel", messageId: 10, page: 1 } },
+    { label: "Продолжить", action: { kind: "resume", messageId: 11, page: 1 } },
   ]);
 });
 

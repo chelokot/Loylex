@@ -112,7 +112,16 @@ export abstract class StateJobs extends StateLeylobucks {
     return this.connection
       .query<JobSummaryRow, [number, number, number]>(`
         SELECT id, chat_id, chat_type, message_id, prompt, state,
-               created_at, completed_at, codex_thread_id, resume_thread_id
+               created_at, completed_at, codex_thread_id, resume_thread_id,
+               (
+                 SELECT json_extract(log.raw, '$.message_id')
+                 FROM session_log AS log
+                 WHERE log.job_id = jobs.id
+                   AND log.kind = 'sent'
+                   AND json_extract(log.raw, '$.chat.id') = jobs.chat_id
+                 ORDER BY log.seq DESC
+                 LIMIT 1
+               ) AS answer_message_id
         FROM jobs
         WHERE chat_id = ?
         ORDER BY created_at DESC, id DESC
@@ -128,6 +137,7 @@ export abstract class StateJobs extends StateLeylobucks {
         state: row.state,
         createdAt: row.created_at,
         completedAt: row.completed_at,
+        answerMessageId: row.answer_message_id,
         canResume:
           (row.state === "failed" || row.state === "cancelled") &&
           (row.codex_thread_id !== null || row.resume_thread_id !== null),
