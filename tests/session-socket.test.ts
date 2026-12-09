@@ -195,6 +195,25 @@ test("marks the session silent and refuses silent without a known session", asyn
   expect(bridge.calls).toEqual([]);
 });
 
+test("a successful reaction from a session answers its job without a message", async () => {
+  bridge.telegramResponder = (telegramCall) =>
+    telegramCall.method === "setMessageReaction" && telegramCall.params.message_id === 2
+      ? { ok: false, error_code: 400, description: "Bad Request: message not found" }
+      : null;
+  const reaction = (messageId: number, token: string | null) =>
+    postJson(
+      "/v1/telegram/setMessageReaction",
+      { chat_id: -100, message_id: messageId, reaction: [{ type: "emoji", emoji: "👍" }] },
+      token,
+    );
+  await reaction(1, null);
+  await reaction(2, "session-7");
+  expect(silenced).toEqual([]);
+  await reaction(1, "session-7");
+  expect(silenced).toEqual([7]);
+  expect(recorded).toEqual([]);
+});
+
 test("proxies other bridge routes with the bridge token", async () => {
   const media = await call("/v1/media?file_id=AgAD", {}, "session-7");
   expect(await media.text()).toBe("media:AgAD");

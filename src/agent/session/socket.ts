@@ -148,6 +148,7 @@ export function startSessionSocket(options: {
     }
     const responseBody = await response.arrayBuffer();
     if (response.ok) {
+      if (url.pathname === "/v1/telegram/setMessageReaction") sessions.markSilent(jobId);
       await recordSent(
         sessions,
         jobId,
