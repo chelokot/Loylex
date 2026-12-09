@@ -83,6 +83,7 @@ export type JobSummary = {
   state: JobState;
   createdAt: number;
   completedAt: number | null;
+  answerMessageId: number | null;
   canResume: boolean;
 };
 
@@ -212,6 +213,7 @@ export type JobSummaryRow = {
   completed_at: number | null;
   codex_thread_id: string | null;
   resume_thread_id: string | null;
+  answer_message_id: number | null;
 };
 
 export type UsageAggregateRow = {

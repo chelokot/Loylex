@@ -30,14 +30,6 @@ const stateEmojis = {
   cancelled: { id: "6269316311172518259", fallback: "❌" },
 } satisfies Record<JobSummary["state"], { id: string; fallback: string }>;
 
-const stateLabels = {
-  pending: "в очереди",
-  running: "в работе",
-  completed: "готово",
-  failed: "упала",
-  cancelled: "остановлено",
-} satisfies Record<JobSummary["state"], string>;
-
 const actionCodes = { page: "p", cancel: "c", resume: "r" } as const;
 const taskActionPattern = /^tasks:(?:([cr]):(\d+):)?(\d+)$/;
 
@@ -60,24 +52,16 @@ function clip(value: string, length: number): string {
   return characters.length <= length ? value : `${characters.slice(0, length).join("").trimEnd()}…`;
 }
 
-function messageLink(task: JobSummary): string {
-  const chatId = String(task.chatId);
-  return chatId.startsWith("-100")
-    ? `https://t.me/c/${chatId.slice(4)}/${task.messageId}`
-    : `tg://openmessage?chat_id=${chatId}&message_id=${task.messageId}`;
+function messageLink(chatId: number, messageId: number): string {
+  const chat = String(chatId);
+  return chat.startsWith("-100")
+    ? `https://t.me/c/${chat.slice(4)}/${messageId}`
+    : `tg://openmessage?chat_id=${chat}&message_id=${messageId}`;
 }
 
-function time(timestamp: number, format: "r" | "wdt"): string {
+function relativeTime(timestamp: number): string {
   const fallback = new Date(timestamp).toISOString().slice(0, 16).replace("T", " ");
-  return `<tg-time unix="${Math.floor(timestamp / 1_000)}" format="${format}">${fallback}</tg-time>`;
-}
-
-function duration(milliseconds: number): string {
-  const seconds = Math.max(Math.round(milliseconds / 1_000), 1);
-  if (seconds < 60) return `${seconds} с`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} мин`;
-  return `${Math.floor(minutes / 60)} ч ${minutes % 60} мин`;
+  return `<tg-time unix="${Math.floor(timestamp / 1_000)}" format="r">${fallback}</tg-time>`;
 }
 
 function button(label: string, action: TaskAction | null, style?: "danger" | "primary"): string {
@@ -98,26 +82,28 @@ function taskControl(task: JobSummary, page: number): string | null {
 }
 
 function taskDetails(task: JobSummary, page: number): string {
-  const active = task.state === "pending" || task.state === "running";
   const emoji = stateEmojis[task.state];
   const label = literalMarkdown(
     clip(task.prompt.replaceAll(/\s+/g, " ").trim(), summaryLabelLength),
   );
-  const outcome =
-    task.completedAt === null
-      ? stateLabels[task.state]
-      : `${stateLabels[task.state]} за ${duration(task.completedAt - task.createdAt)}`;
+  const links = [
+    relativeTime(task.createdAt),
+    `[Запрос](${messageLink(task.chatId, task.messageId)})`,
+    ...(task.answerMessageId === null
+      ? []
+      : [`[Ответ](${messageLink(task.chatId, task.answerMessageId)})`]),
+  ];
   const quote = literalMarkdown(clip(task.prompt.trim(), promptPreviewLength))
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n");
   const control = taskControl(task, page);
   return [
-    `<details${active ? " open" : ""}><summary><tg-emoji emoji-id="${emoji.id}">${emoji.fallback}</tg-emoji> ${label || "Без текста"} · ${time(task.createdAt, "r")}</summary>`,
+    `<details><summary><tg-emoji emoji-id="${emoji.id}">${emoji.fallback}</tg-emoji> ${label || "Без текста"}</summary>`,
     "",
     quote,
     "",
-    `[К сообщению](${messageLink(task)}) · ${time(task.createdAt, "wdt")} · ${outcome}`,
+    links.join(" · "),
     ...(control === null ? [] : ["", control]),
     "",
     "</details>",
