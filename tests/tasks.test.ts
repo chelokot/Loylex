@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { formatTasksDocument } from "../src/agent/router/tasks.ts";
+import { formatTasksDocument, parseTaskAction } from "../src/agent/router/tasks.ts";
 import type { JobSummary } from "../src/agent/state/types.ts";
+
+const createdAt = Date.parse("2026-08-30T00:00:00Z");
 
 function task(overrides: Partial<JobSummary> = {}): JobSummary {
   return {
@@ -10,33 +12,77 @@ function task(overrides: Partial<JobSummary> = {}): JobSummary {
     messageId: 10,
     prompt: "проверь сервер",
     state: "running",
-    createdAt: Date.parse("2026-08-30T00:00:00Z"),
+    createdAt,
     completedAt: null,
     canResume: false,
     ...overrides,
   };
 }
 
-test("formats recent tasks with status, safe labels, dates, and message links", () => {
-  const document = formatTasksDocument([
-    task({
-      prompt: "<проверь> сервер",
-      state: "completed",
-      completedAt: Date.parse("2026-08-30T00:05:00Z"),
-    }),
-  ]);
+function page(tasks: JobSummary[], index = 0, pageCount = 1) {
+  return formatTasksDocument({ tasks, page: index, pageCount, total: tasks.length * pageCount });
+}
 
-  expect(document).toBe(
-    '<tg-emoji emoji-id="5825794181183836432">✅</tg-emoji> <a href="https://t.me/c/123/10">&lt;проверь&gt; сервер</a>  \n2026-08-30 00:00 - 2026-08-30 00:05',
+function buttons(document: string) {
+  return [...document.matchAll(/<tg-button type="(\w+)"[^>]*?(?: data="([^"]+)")?>([^<]+)</g)].map(
+    ([, type, data, label]) => ({
+      label,
+      action: type === "disabled" ? null : parseTaskAction(data),
+    }),
   );
+}
+
+test("an active task is expanded with its full request, link, and a stop button", () => {
+  const document = page([task({ prompt: "проверь *сервер*\nи <логи>" })], 1, 2);
+
+  expect(document).toContain("<details open><summary>");
+  expect(document).toContain("проверь \\*сервер\\* и &lt;логи&gt;");
+  expect(document).toContain("> проверь \\*сервер\\*\n> и &lt;логи&gt;");
+  expect(document).toContain("[К сообщению](https://t.me/c/123/10)");
+  expect(document).toContain(`<tg-time unix="${createdAt / 1_000}" format="r">`);
+  expect(buttons(document)[0]).toEqual({
+    label: "Остановить",
+    action: { kind: "cancel", messageId: 10, page: 1 },
+  });
 });
 
-test("keeps task controls below the date line", () => {
-  expect(formatTasksDocument([task()])).toBe(
-    '<tg-emoji emoji-id="6113685078825505075">⏳</tg-emoji> <a href="https://t.me/c/123/10">проверь сервер</a>  \n2026-08-30 00:00  \n/cancel_10',
-  );
+test("finished tasks stay collapsed with their duration and offer resume only when possible", () => {
+  const finished = page([
+    task({ state: "completed", completedAt: createdAt + 5 * 60_000 }),
+    task({ messageId: 11, state: "cancelled", completedAt: createdAt + 3_000, canResume: true }),
+    task({ messageId: 12, state: "failed", completedAt: createdAt + 2 * 3_600_000 }),
+  ]);
+
+  expect(finished).not.toContain("<details open>");
+  expect(finished).toContain("готово за 5 мин");
+  expect(finished).toContain("остановлено за 3 с");
+  expect(finished).toContain("упала за 2 ч 0 мин");
+  expect(buttons(finished)).toEqual([
+    { label: "Продолжить", action: { kind: "resume", messageId: 11, page: 0 } },
+  ]);
+});
+
+test("pagination disables the missing direction and the counter refreshes the page", () => {
+  expect(buttons(page([task({ state: "completed" })], 0, 3))).toEqual([
+    { label: "‹", action: null },
+    { label: "1 / 3", action: { kind: "page", page: 0 } },
+    { label: "›", action: { kind: "page", page: 1 } },
+  ]);
+  expect(buttons(page([task({ state: "completed" })], 2, 3)).at(-1)).toEqual({
+    label: "›",
+    action: null,
+  });
+  expect(page([task({ state: "completed" })])).not.toContain("tg-button-row");
+});
+
+test("only task callbacks are claimed", () => {
+  expect(parseTaskAction("quiz:A")).toBeNull();
+  expect(parseTaskAction("cancel:10")).toBeNull();
+  expect(parseTaskAction(undefined)).toBeNull();
 });
 
 test("reports an empty task list", () => {
-  expect(formatTasksDocument([])).toBe("Задач пока нет.");
+  expect(formatTasksDocument({ tasks: [], page: 0, pageCount: 1, total: 0 })).toBe(
+    "Задач пока нет.",
+  );
 });

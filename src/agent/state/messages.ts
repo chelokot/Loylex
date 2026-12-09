@@ -82,6 +82,15 @@ export abstract class StateMessages extends StateSchema {
       );
   }
 
+  cachedMessage(chatId: number, messageId: number): TelegramMessage | null {
+    const row = this.connection
+      .query<{ raw_json: string }, [number, number]>(
+        "SELECT raw_json FROM messages WHERE chat_id = ? AND message_id = ?",
+      )
+      .get(chatId, messageId);
+    return row ? (JSON.parse(row.raw_json) as TelegramMessage) : null;
+  }
+
   prune(now: number): void {
     this.connection
       .query("DELETE FROM messages WHERE date < ?")

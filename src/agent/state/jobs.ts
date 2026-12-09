@@ -100,17 +100,25 @@ export abstract class StateJobs extends StateLeylobucks {
     return transaction.immediate();
   }
 
-  listRecentJobs(chatId: number, limit = 5): JobSummary[] {
+  countJobs(chatId: number): number {
+    const row = this.connection
+      .query<{ count: number }, [number]>("SELECT count(*) AS count FROM jobs WHERE chat_id = ?")
+      .get(chatId);
+    if (!row) throw new Error("count(*) returned no row");
+    return row.count;
+  }
+
+  listRecentJobs(chatId: number, limit = 5, offset = 0): JobSummary[] {
     return this.connection
-      .query<JobSummaryRow, [number, number]>(`
+      .query<JobSummaryRow, [number, number, number]>(`
         SELECT id, chat_id, chat_type, message_id, prompt, state,
                created_at, completed_at, codex_thread_id, resume_thread_id
         FROM jobs
         WHERE chat_id = ?
         ORDER BY created_at DESC, id DESC
-        LIMIT ?
+        LIMIT ? OFFSET ?
       `)
-      .all(chatId, limit)
+      .all(chatId, limit, offset)
       .map((row) => ({
         id: row.id,
         chatId: row.chat_id,

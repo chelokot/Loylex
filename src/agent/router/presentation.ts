@@ -7,7 +7,7 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function literalMarkdown(value: string): string {
+export function literalMarkdown(value: string): string {
   return escapeHtml(value).replaceAll(/[!#$()*+\-.=>[\\\]_`{|}~]/g, "\\$&");
 }
 
@@ -139,7 +139,7 @@ export function helpMessage(leylobucksEnabled = true): string {
     "| `/progress` | Оставлять ли ход работы после ответа на твои запросы во всех чатах; по умолчанию он удаляется. |",
     "| `/triggers` | Показывает слова, с которых можно начать сообщение, чтобы я ответил. |",
     "| `/add_trigger слово`, `/remove_trigger слово` | Добавляет или убирает такое слово для всех чатов. |",
-    "| `/tasks` | Показывает последние задачи; активный draft в ЛС можно остановить кнопкой Stop. |",
+    "| `/tasks` | Задачи чата: раскрываются, листаются, останавливаются и продолжаются кнопками. |",
     "| `/steer текст` | Передаёт уточнение в активную задачу ответом на сообщение бота или на свой запрос. |",
     "| `/stop` | Без reply останавливает вашу последнюю активную задачу в этом чате; с reply — задачу рабочего ответа. |",
     "| `/cancel_ID` | Останавливает задачу по ID сообщения. |",
