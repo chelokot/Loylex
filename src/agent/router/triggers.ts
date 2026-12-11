@@ -33,16 +33,21 @@ export type TriggerDecision = {
 };
 
 const triggerDelimiters = "[\\s:;,—–-]";
+const leyloVariants = "л(?:[еоу]й|ои)(?:л[оая]|д[оа]|[лд][еи]кс)|л(?:ай|яр)дря[ую]|дуйло";
 const emptyPrompt = "Ответь на это сообщение.";
 
 function escapeRegExp(value: string): string {
   return value.replaceAll(/[\\^$.*+?()[\]{}|/]/gu, "\\$&");
 }
 
+function triggerNamePattern(name: string): string {
+  return name === "лейло" ? leyloVariants : escapeRegExp(name);
+}
+
 function triggerPrefix(text: string, triggerNames: readonly string[]): RegExpExecArray | null {
   if (triggerNames.length === 0) return null;
   return new RegExp(
-    `^\\s*(?:${triggerNames.map(escapeRegExp).join("|")})(?=$|${triggerDelimiters})${triggerDelimiters}*`,
+    `^\\s*(?:${triggerNames.map(triggerNamePattern).join("|")})(?=$|${triggerDelimiters})${triggerDelimiters}*`,
     "iu",
   ).exec(text);
 }

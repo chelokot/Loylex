@@ -66,6 +66,41 @@ describe("detectTrigger", () => {
     expect(detectTrigger(message("Лейлон это правда?"), bot, defaultTriggerNames)).toBeNull();
   });
 
+  test.each([
+    "лейло",
+    "лойдекс",
+    "лойлекс",
+    "лярдряю",
+    "лоидекс",
+    "луйло",
+    "дуйло",
+    "лойда",
+    "лойля",
+    "лейдо",
+    "лайдряу",
+    "лойло",
+    "лейля",
+    "лейла",
+  ])("recognizes %s when лейло is enabled", (name) => {
+    expect(detectTrigger(message(`  ${name.toUpperCase()}, привет`), bot, ["лейло"])).toEqual({
+      kind: "prefix",
+      prompt: "привет",
+    });
+  });
+
+  test.each([
+    "Лейлон привет",
+    "лейлобаксы",
+    "лойдексом привет",
+    "привет лейло",
+    "люди привет",
+  ])("does not recognize %s as a лейло variant", (input) =>
+    expect(detectTrigger(message(input), bot, ["лейло"])).toBeNull());
+
+  test("recognizes лейло variants only while лейло is a trigger", () => {
+    expect(detectTrigger(message("лойда, привет"), bot, ["loylex"])).toBeNull();
+  });
+
   test("takes trigger names as data and matches them literally", () => {
     expect(detectTrigger(message("Лейло, привет"), bot, ["лейло"])).toEqual({
       kind: "prefix",
