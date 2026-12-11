@@ -106,6 +106,8 @@ describe("detectTrigger", () => {
     "лойлек",
     "лейлогей",
     "лейлосось",
+    "лейлоконь",
+    "лайдроконь",
   ])("recognizes %s when лейло is enabled", (name) => {
     expect(detectTrigger(message(`  ${name.toUpperCase()}, привет`), bot, ["лейло"])).toEqual({
       kind: "prefix",
@@ -116,6 +118,7 @@ describe("detectTrigger", () => {
   test.each([
     "Лейлон привет",
     "лейлобаксы",
+    "лейлобаксов привет",
     "лойдексом привет",
     "привет лейло",
     "люди привет",
