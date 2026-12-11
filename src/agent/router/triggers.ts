@@ -46,19 +46,21 @@ function triggerNamePattern(name: string): string {
   return name === "лейло" ? leyloVariants : escapeRegExp(name);
 }
 
-function triggerPrefix(text: string, triggerNames: readonly string[]): RegExpExecArray | null {
-  if (triggerNames.length === 0) return null;
-  return new RegExp(
-    `^\\s*(?:${triggerNames.map(triggerNamePattern).join("|")})(?=$|${triggerDelimiters})${triggerDelimiters}*`,
-    "iu",
-  ).exec(text);
+function startsWithTrigger(text: string, triggerNames: readonly string[]): boolean {
+  return (
+    triggerNames.length > 0 &&
+    new RegExp(
+      `^\\s*(?:${triggerNames.map(triggerNamePattern).join("|")})(?=$|${triggerDelimiters})`,
+      "iu",
+    ).test(text)
+  );
 }
 
-function mentionPattern(username: string): RegExp {
+function mentionsBot(text: string, username: string): boolean {
   return new RegExp(
-    `(?<![\\p{L}\\p{N}_@])@${escapeRegExp(username)}(?![\\p{L}\\p{N}_])${triggerDelimiters}*`,
-    "giu",
-  );
+    `(?<![\\p{L}\\p{N}_@])@${escapeRegExp(username)}(?![\\p{L}\\p{N}_])`,
+    "iu",
+  ).test(text);
 }
 
 export function promptWithQuote(message: TelegramMessage, prompt: string): string {
@@ -299,15 +301,12 @@ export function detectTrigger(
   if (isSlashCommand(message)) {
     return null;
   }
-  const prefix = triggerPrefix(text, triggerNames);
-  if (prefix) {
-    const prompt = text.slice(prefix[0].length).trim();
-    return { kind: "prefix", prompt: prompt || emptyPrompt };
+  if (startsWithTrigger(text, triggerNames)) {
+    return { kind: "prefix", prompt: text.trim() };
   }
 
-  const withoutMention = text.replace(mentionPattern(bot.username), "");
-  if (withoutMention !== text) {
-    return { kind: "mention", prompt: withoutMention.trim() || emptyPrompt };
+  if (mentionsBot(text, bot.username)) {
+    return { kind: "mention", prompt: text.trim() };
   }
 
   if (message.reply_to_message?.from?.id === bot.id) {

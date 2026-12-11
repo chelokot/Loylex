@@ -34,23 +34,23 @@ function message(
 
 describe("detectTrigger", () => {
   test.each([
-    ["loylex status", "status"],
-    ["LOYLEX: status", "status"],
-    ["Лойлекс — проверь сервер", "проверь сервер"],
-    ["Лойликс — проверь сервер", "проверь сервер"],
-    ["  лОйЛеКс, привет", "привет"],
-    ["Чмох, проверь сервер", "проверь сервер"],
-    ["ЧИПА: привет", "привет"],
-    ["Сипа — продолжай", "продолжай"],
-    ["  ЛИЛС статус", "статус"],
-    ["Лейлоекс найди это", "найди это"],
-    ["Лейлодекс найди это", "найди это"],
-    ["Лойдекс найди это", "найди это"],
-    ["Лейдекс найди это", "найди это"],
-  ])("accepts case-insensitive prefix %s", (input, expected) => {
+    "loylex status",
+    "LOYLEX: status",
+    "Лойлекс — проверь сервер",
+    "Лойликс — проверь сервер",
+    "  лОйЛеКс, привет",
+    "Чмох, проверь сервер",
+    "ЧИПА: привет",
+    "Сипа — продолжай",
+    "  ЛИЛС статус",
+    "Лейлоекс найди это",
+    "Лейлодекс найди это",
+    "Лойдекс найди это",
+    "Лейдекс найди это",
+  ])("accepts case-insensitive prefix %s and keeps it in the prompt", (input) => {
     expect(detectTrigger(message(input), bot, defaultTriggerNames)).toEqual({
       kind: "prefix",
-      prompt: expected,
+      prompt: input.trim(),
     });
   });
 
@@ -106,7 +106,7 @@ describe("detectTrigger", () => {
   ])("recognizes %s when лейло is enabled", (name) => {
     expect(detectTrigger(message(`  ${name.toUpperCase()}, привет`), bot, ["лейло"])).toEqual({
       kind: "prefix",
-      prompt: "привет",
+      prompt: `${name.toUpperCase()}, привет`,
     });
   });
 
@@ -132,11 +132,11 @@ describe("detectTrigger", () => {
   test("takes trigger names as data and matches them literally", () => {
     expect(detectTrigger(message("Лейло, привет"), bot, ["лейло"])).toEqual({
       kind: "prefix",
-      prompt: "привет",
+      prompt: "Лейло, привет",
     });
     expect(detectTrigger(message("c++: собери"), bot, ["c++"])).toEqual({
       kind: "prefix",
-      prompt: "собери",
+      prompt: "c++: собери",
     });
     expect(detectTrigger(message("cxx: собери"), bot, ["c.."])).toBeNull();
     expect(detectTrigger(message("loylex status"), bot, ["чипа"])).toBeNull();
@@ -147,18 +147,18 @@ describe("detectTrigger", () => {
   test("starts on a mention of the bot anywhere in the text", () => {
     expect(detectTrigger(message("глянь, @loylexbot, что тут"), bot, [])).toEqual({
       kind: "mention",
-      prompt: "глянь, что тут",
+      prompt: "глянь, @loylexbot, что тут",
     });
     expect(detectTrigger(message("@LoylexBot"), bot, [])).toEqual({
       kind: "mention",
-      prompt: "Ответь на это сообщение.",
+      prompt: "@LoylexBot",
     });
     expect(detectTrigger(message("@LoylexBot2 привет"), bot, [])).toBeNull();
     expect(detectTrigger(message("mail@LoylexBot привет"), bot, [])).toBeNull();
     expect(detectTrigger(message("/help@LoylexBot"), bot, [])).toBeNull();
     expect(detectTrigger(message("лойлекс спроси @LoylexBot"), bot, defaultTriggerNames)).toEqual({
       kind: "prefix",
-      prompt: "спроси @LoylexBot",
+      prompt: "лойлекс спроси @LoylexBot",
     });
   });
 
@@ -318,7 +318,7 @@ describe("blindTrigger", () => {
   test("strips an inline marker from a normal request", () => {
     expect(blindTrigger(message("лойлекс тест /blind"), bot, defaultTriggerNames)).toEqual({
       kind: "prefix",
-      prompt: "тест",
+      prompt: "лойлекс тест",
     });
   });
   test("supports standalone commands and bot mentions", () => {
