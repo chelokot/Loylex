@@ -33,8 +33,8 @@ export type TriggerDecision = {
 };
 
 const triggerDelimiters = "[\\s:;,—–-]";
-const leyloEndings = "(?:[оаяю]|[ую]шк[аи]|[оеё]чк[аи]|ин[аоя]|ик|чик)";
-const leyloVariants = `(?:л(?:[еоу]й|ои)|дуй)[лд](?:[еи]кс|${leyloEndings})|л(?:ай|яр)др(?:я[ую]?|${leyloEndings})`;
+const leyloEndings = "(?:[оаяюи]|[ую]шк[аи]|[оеё]чк[аи]|ин[аоя]|ик|чик)";
+const leyloVariants = `(?:л(?:[еоуа]й|ои)|дуй)[лд](?:[еи]кс|${leyloEndings})|л(?:ай|яр|ин)др(?:я[ую]?|[яю]пикс|${leyloEndings})`;
 const emptyPrompt = "Ответь на это сообщение.";
 
 function escapeRegExp(value: string): string {
