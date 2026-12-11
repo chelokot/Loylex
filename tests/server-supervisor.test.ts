@@ -168,7 +168,7 @@ test("approvals are forwarded to the supervisor and their callbacks are answered
   await router.waitFor((event) => event.kind === "update" && "callback_query" in event.payload);
 });
 
-test("machine commands and machine queries reach the supervisor as typed requests", async () => {
+test("machine commands, sessions and queries reach the supervisor as typed requests", async () => {
   bridge = await new TestBridge().start();
   const submit = (request: unknown) =>
     bridge.fetch("/v1/approvals", {
@@ -179,12 +179,16 @@ test("machine commands and machine queries reach the supervisor as typed request
     { kind: "machine", machine: "fedora-pc-odesa", command: "rocm-smi", timeoutSeconds: 60 },
     { kind: "machine-status", machine: "fedora-pc-odesa" },
     { kind: "machine-key" },
+    { kind: "machine-session", machine: "fedora-pc-odesa", minutes: 5 },
+    { kind: "machine-session-run", session: "a".repeat(32), command: "uptime", timeoutSeconds: 30 },
   ];
   for (const request of accepted) expect((await submit(request)).status).toBe(202);
   for (const request of [
     { kind: "machine", machine: "fedora-pc-odesa", timeoutSeconds: 60 },
     { kind: "machine", command: "ls", timeoutSeconds: 60 },
     { kind: "machine-status" },
+    { kind: "machine-session", machine: "fedora-pc-odesa" },
+    { kind: "machine-session-run", command: "uptime", timeoutSeconds: 30 },
   ])
     expect((await submit(request)).status).toBe(400);
   expect(bridge.supervisor.submitted.map((submission) => submission.request)).toEqual([
@@ -197,6 +201,14 @@ test("machine commands and machine queries reach the supervisor as typed request
     },
     { kind: "machine-status", machine: "fedora-pc-odesa" },
     { kind: "machine-key" },
+    { kind: "machine-session", machine: "fedora-pc-odesa", minutes: 5 },
+    {
+      kind: "machine-session-run",
+      session: "a".repeat(32),
+      command: "uptime",
+      cwd: null,
+      timeoutSeconds: 30,
+    },
   ]);
 });
 

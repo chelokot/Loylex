@@ -17,6 +17,13 @@ the supervisor signs every request, and a computer refuses anything else.
   programs through `host-spawn`); `cwd: null` is the home directory. Exit 124 means the timeout
   stopped it. Read the result with `loylex approve status ID`.
 
+- Several commands in a row: ask for a window, `loylex approve '{"kind":"machine-session","machine":"fedora-pc-odesa","minutes":5}'`
+  (1 to 60 minutes; the operator approves it once). Its id is the session. Until it closes, run
+  `loylex approve '{"kind":"machine-session-run","session":"ID","command":"uptime","cwd":null,"timeoutSeconds":60}'`
+  and read the result with `loylex approve status RUN_ID`; each command and its output are added to
+  the session's notice. One command runs at a time, and "not open" means the window ended or the
+  operator closed it: ask for a new one only if the task still needs it.
+
 Ask for the smallest command that answers the question and make it self-contained: nothing
 carries over between runs except files. A computer that is asleep or off fails with
 "No answer from …"; say so instead of retrying.

@@ -80,14 +80,18 @@ class FakeTelegram(FakeServer):
         self.calls.append((method, payload))
         if method in self.failing:
             return 400, {"ok": False, "error_code": 400, "description": "Bad Request"}
-        if method.startswith("send"):
-            self.next_message += 1
-            message = {"message_id": self.next_message, "date": 1_800_000_000, "chat": {"id": payload["chat_id"]}}
+        if method.startswith("send") or method == "editMessageText":
+            if method == "editMessageText":
+                identifier = payload["message_id"]
+            else:
+                self.next_message += 1
+                identifier = self.next_message
+            message = {"message_id": identifier, "date": 1_800_000_000, "chat": {"id": payload["chat_id"]}}
             if "rich_message" in payload:
                 message["rich_message"] = {"blocks": [{"type": "paragraph", "text": payload["rich_message"]["markdown"]}]}
             if "reply_markup" in payload:
                 message["reply_markup"] = payload["reply_markup"]
-            self.messages[self.next_message] = message
+            self.messages[identifier] = message
             return 200, {"ok": True, "result": message}
         return 200, {"ok": True, "result": True}
 

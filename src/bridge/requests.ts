@@ -105,6 +105,25 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
           }
         : null;
     }
+    case "machine-session":
+      return isText(request.machine) && isPositive(request.minutes)
+        ? { kind: "machine-session", machine: request.machine, minutes: request.minutes }
+        : null;
+    case "machine-session-run": {
+      const cwd = request.cwd ?? null;
+      return isText(request.session) &&
+        isText(request.command) &&
+        (cwd === null || isText(cwd)) &&
+        isPositive(request.timeoutSeconds)
+        ? {
+            kind: "machine-session-run",
+            session: request.session,
+            command: request.command,
+            cwd,
+            timeoutSeconds: request.timeoutSeconds,
+          }
+        : null;
+    }
     case "github":
       return (request.method === "POST" ||
         request.method === "PUT" ||

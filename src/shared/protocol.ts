@@ -80,6 +80,14 @@ export type ApprovalRequest =
       cwd: string | null;
       timeoutSeconds: number;
     }
+  | { kind: "machine-session"; machine: string; minutes: number }
+  | {
+      kind: "machine-session-run";
+      session: string;
+      command: string;
+      cwd: string | null;
+      timeoutSeconds: number;
+    }
   | { kind: "github"; method: "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body: unknown }
   | { kind: "t3"; machine: string; action: string; arguments: unknown }
   | T3Query

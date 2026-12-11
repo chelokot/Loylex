@@ -29,7 +29,7 @@ def verified(public_key: str, path: str, body: bytes, signature: str) -> bool:
     return bun(VERIFY_SCRIPT, {"publicKey": public_key, "message": f"{path}\n{body.decode()}", "signature": signature})
 
 
-class MachineTest(ApprovalTestCase):
+class MachineTestCase(ApprovalTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.answers: dict[str, tuple[int, Any]] = {
@@ -59,6 +59,8 @@ class MachineTest(ApprovalTestCase):
             requests.append((path, json.loads(body)))
         return requests
 
+
+class MachineTest(MachineTestCase):
     def test_notice_shows_the_exact_command_and_approval_sends_it_signed_to_that_machine(self) -> None:
         command = "printf '```\\n' && rocm-smi"
         identifier = self.submit(self.operation(command))
