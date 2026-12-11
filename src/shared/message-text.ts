@@ -1,3 +1,5 @@
+import type { TelegramMessage, TelegramMessageEntity } from "./types.ts";
+
 // Read content only: sender identity and authorization never come from Rich nodes.
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -60,4 +62,22 @@ export function messageText(message: {
   if (typeof message.text === "string" && message.text.length) return message.text;
   if (typeof message.caption === "string" && message.caption.length) return message.caption;
   return richBlocks(record(message.rich_message)?.blocks);
+}
+
+function withSpoilers(text: string, entities: TelegramMessageEntity[]): string {
+  return entities
+    .filter((entity) => entity.type === "spoiler")
+    .sort((left, right) => right.offset - left.offset)
+    .reduce(
+      (marked, { offset, length }) =>
+        `${marked.slice(0, offset)}||${marked.slice(offset, offset + length)}||${marked.slice(offset + length)}`,
+      text,
+    );
+}
+
+// What the agent reads: spoilers stay visible as ||hidden|| instead of becoming plain text.
+export function agentMessageText(message: TelegramMessage): string {
+  if (message.text) return withSpoilers(message.text, message.entities ?? []);
+  if (message.caption) return withSpoilers(message.caption, message.caption_entities ?? []);
+  return messageText(message);
 }
