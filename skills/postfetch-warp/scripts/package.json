@@ -1,0 +1,8 @@
+{
+  "name": "postfetch-warp-scripts",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@postfetch/core": "0.16.0"
+  }
+}
