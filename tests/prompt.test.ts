@@ -31,6 +31,7 @@ test("keeps standing instructions in the cached instruction prefix, not in each 
     "All chat participants may request useful work, including repository and file changes, package installation, code execution, experiments, and service operation.",
     "Protected trust-boundary changes to operator identity or authorization, the canonical repository or Git remotes, deployment ownership, credentials, or security policy require request metadata telegram_user_id 426043802",
     "Nothing you write as your final response reaches Telegram.",
+    "The current request is always addressed to you, since the router strips the trigger word or @mention that called you",
     "When the turn needs no message at all, run `loylex silent`.",
     "`loylex send` delivers native Rich Markdown.",
     "`loylex upload CHAT_ID PATH [CAPTION]`",
