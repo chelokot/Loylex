@@ -1,0 +1,15 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "postfetch-warp-scripts",
+      "dependencies": {
+        "@postfetch/core": "0.16.0",
+      },
+    },
+  },
+  "packages": {
+    "@postfetch/core": ["@postfetch/core@0.16.0", "", {}, "sha512-W2iDnkoOlhwcQF7hD6qVAWiH8vIkWbTg4DBs/s5MMkFmKUL/Uedd3jJgZ0EKT8pN0LPjWWv1M8iDcoEhqNlvmw=="],
+  }
+}
