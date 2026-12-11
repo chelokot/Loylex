@@ -19,6 +19,7 @@ from loylex_approval_host import ApprovalError
 OUTPUT_LIMIT = 64 * 1024
 SHOWN_TEXT_LIMIT = 16_000
 SHOWN_FILES = 100
+SESSION_MINUTES = 60
 GITHUB_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MERGE_REJECTION_COMMENT = "Rejected by the operator in Telegram"
 BASE_BRANCH = "main"
@@ -53,13 +54,16 @@ def validate(request: dict[str, Any]) -> None:
     kind = request["kind"]
     fields = {"merge": {"kind", "pr"}, "command": {"kind", "command", "cwd", "timeoutSeconds"},
               "machine": {"kind", "machine", "command", "cwd", "timeoutSeconds"},
+              "machine-session": {"kind", "machine", "minutes"},
               "github": {"kind", "method", "path", "body"}}[kind]
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
     if kind == "merge" and (type(request["pr"]) is not int or request["pr"] <= 0):
         raise ApprovalError("pr must be a positive pull request number")
-    if kind == "machine" and (not isinstance(request["machine"], str) or not machines.NAME.fullmatch(request["machine"])):
+    if kind in {"machine", "machine-session"} and (not isinstance(request["machine"], str) or not machines.NAME.fullmatch(request["machine"])):
         raise ApprovalError("machine must be the tailnet name of a computer")
+    if kind == "machine-session" and (type(request["minutes"]) is not int or not 1 <= request["minutes"] <= SESSION_MINUTES):
+        raise ApprovalError(f"minutes must be between 1 and {SESSION_MINUTES}")
     if kind in {"command", "machine"}:
         command, cwd, timeout = request["command"], request["cwd"], request["timeoutSeconds"]
         if not isinstance(command, str) or not command.strip() or len(command) > SHOWN_TEXT_LIMIT:
@@ -138,6 +142,13 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
         markdown = (
             f"**Run on {escaped(request['machine'])}**\n\nWorking directory: {escaped(cwd)} · timeout {request['timeoutSeconds']} s\n\n"
             + code_block("bash", request["command"])
+        )
+        return {**request, "address": machines.address(request["machine"])}, markdown
+    if kind == "machine-session":
+        markdown = (
+            f"**Access to {escaped(request['machine'])} for {request['minutes']} min**\n\n"
+            "While it is open, Loylex runs commands on this computer without asking again. "
+            "Every command and its result is added here."
         )
         return {**request, "address": machines.address(request["machine"])}, markdown
     body = json.dumps(request["body"], ensure_ascii=False, indent=2)

@@ -12,36 +12,23 @@ import loylex_machines as machines
 from loylex_approval_execution import T3Notices
 from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
+from loylex_approval_notices import RICH_MESSAGE_LIMIT, footer, notice_content
 from loylex_approval_validation import execute_t3, snapshot_t3, t3_connection_status, t3_status, validate_t3
+from loylex_machine_sessions import SESSION, SESSION_RUN, MachineSessions
 from loylex_http import HttpError, request
 
 
 OPERATOR_ID = 426043802
 TELEGRAM_API = "https://api.telegram.org"
-RICH_MESSAGE_LIMIT = 32_768
 POLL_SECONDS = 30
-LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "t3": 3600}
+LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "t3": 3600, SESSION: 3600}
 QUERIES = {"t3-status": t3_status, "t3-connection": t3_connection_status,
            "machine-status": machines.status, "machine-key": machines.gateway_key}
-SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES}
+SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES, SESSION_RUN}
 ACTIVE_STATES = ("pending", "approved", "executing")
 
 
-def footer(state: str, exit_code: int | None, output: str) -> str:
-    if state == "done":
-        return "✅ Done" + ("" if exit_code is None else f" · exit {exit_code}")
-    if state == "failed":
-        detail = f"exit {exit_code}" if exit_code is not None else kinds.escaped(output.strip().splitlines()[-1][:300])
-        return f"❌ Failed · {detail}"
-    return {"executing": "✅ Approved, running", "approved": "👀 Approved on GitHub, waiting for merge",
-            "rejected": f"❌ {kinds.escaped(output)}"}[state]
-
-
-def notice_content(message: dict[str, Any]) -> str:
-    return json.dumps([message.get("rich_message"), message.get("reply_markup")], sort_keys=True)
-
-
-class Approvals(T3Notices):
+class Approvals(T3Notices, MachineSessions):
     def __init__(self, root: Path) -> None:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = threading.RLock()
@@ -56,6 +43,7 @@ class Approvals(T3Notices):
             text TEXT NOT NULL, state TEXT NOT NULL, message_id INTEGER, exit_code INTEGER, output TEXT
         )""")
         self.database.execute("CREATE TABLE IF NOT EXISTS notices (approval_id TEXT PRIMARY KEY, content TEXT NOT NULL)")
+        self.database.execute("CREATE TABLE IF NOT EXISTS sessions (approval_id TEXT PRIMARY KEY, ends INTEGER NOT NULL)")
         self.database.execute(
             "UPDATE approvals SET state='failed', output='Interrupted by a supervisor restart; "
             "inspect the result before resubmitting' WHERE state='executing'"
@@ -83,8 +71,7 @@ class Approvals(T3Notices):
             ).rowcount == 1
             self.database.commit()
         if changed:
-            row = self._row(identifier)
-            self._show(row, footer(after, row["exit_code"], row["output"] or ""))
+            self._render(self._row(identifier))
         return changed
 
     def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -100,6 +87,8 @@ class Approvals(T3Notices):
         kind = operation["kind"]
         if kind in QUERIES:
             return QUERIES[kind]({key: value for key, value in operation.items() if key != "kind"})
+        if kind == SESSION_RUN:
+            return self._session_run(payload["chatId"], operation)
         if kind == "t3":
             snapshot = snapshot_t3(operation)
             text = self._t3_text(snapshot)
@@ -111,9 +100,11 @@ class Approvals(T3Notices):
         with self.lock:
             now = int(time.time())
             active = self.database.execute(
-                f"SELECT chat_id FROM approvals WHERE state IN {ACTIVE_STATES}"
+                f"SELECT chat_id FROM approvals WHERE state IN {ACTIVE_STATES} AND kind!=?", (SESSION_RUN,)
             ).fetchall()
-            recent = self.database.execute("SELECT COUNT(*) FROM approvals WHERE created>?", (now - 3600,)).fetchone()[0]
+            recent = self.database.execute(
+                "SELECT COUNT(*) FROM approvals WHERE created>? AND kind!=?", (now - 3600, SESSION_RUN)
+            ).fetchone()[0]
             if len(active) >= 10 or sum(row[0] == payload["chatId"] for row in active) >= 3 or recent >= 30:
                 raise ApprovalError("Approval queue limit reached; wait or cancel existing requests")
             identifier = uuid.uuid4().hex
@@ -167,6 +158,14 @@ class Approvals(T3Notices):
             raise HttpError(f"Telegram {method} failed (HTTP {status})")
         return response["result"]
 
+    def _render(self, row: sqlite3.Row) -> None:
+        if row["kind"] == SESSION_RUN:
+            self._show_session(self._row(json.loads(row["snapshot"])["session"]))
+        elif row["kind"] == SESSION:
+            self._show_session(row)
+        else:
+            self._show(row, footer(row["state"], row["exit_code"], row["output"] or ""))
+
     def _show(self, row: sqlite3.Row, line: str) -> None:
         if row["message_id"] is None:
             return
@@ -204,6 +203,9 @@ class Approvals(T3Notices):
             notice = self.database.execute("SELECT content FROM notices WHERE approval_id=?", (identifier,)).fetchone()
             if notice is None or notice["content"] != notice_content(message):
                 return {"accepted": False}
+            if match[1] == "cancel" and row["kind"] == SESSION and row["state"] == "executing":
+                self._transition(identifier, "executing", "done", Outcome(True, None, "Closed by the operator"))
+                return {"accepted": True, "state": "done"}
             if row["state"] != "pending":
                 return {"accepted": False, "state": row["state"]}
             if row["created"] + LIFETIME_SECONDS[row["kind"]] <= time.time():
@@ -212,6 +214,11 @@ class Approvals(T3Notices):
             if match[1] == "cancel":
                 self._transition(identifier, "pending", "rejected", Outcome(False, None, "Rejected by the operator"))
                 threading.Thread(target=self._reject, args=(identifier,), daemon=True).start()
+            elif row["kind"] == SESSION:
+                minutes = json.loads(row["snapshot"])["minutes"]
+                self.database.execute("INSERT INTO sessions (approval_id, ends) VALUES (?,?)",
+                                      (identifier, int(time.time()) + 60 * minutes))
+                self._transition(identifier, "pending", "executing")
             else:
                 self._transition(identifier, "pending", "executing")
                 threading.Thread(target=self._execute, args=(identifier,), daemon=True).start()
@@ -250,6 +257,12 @@ class Approvals(T3Notices):
             rows = self.database.execute(
                 "SELECT id, kind, created, snapshot, state FROM approvals WHERE state IN ('pending','approved')"
             ).fetchall()
+            ended = self.database.execute(
+                "SELECT approvals.id FROM approvals JOIN sessions ON sessions.approval_id=approvals.id "
+                "WHERE approvals.state='executing' AND sessions.ends<=?", (now,)
+            ).fetchall()
+        for session in ended:
+            self._transition(session["id"], "executing", "done", Outcome(True, None, "Expired"))
         for row in rows:
             if row["created"] + LIFETIME_SECONDS[row["kind"]] <= now:
                 self._transition(row["id"], row["state"], "rejected", Outcome(False, None, "Expired"))

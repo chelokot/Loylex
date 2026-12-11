@@ -28,6 +28,7 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 | `merge {pr}` | Title, link, author, head, base (only `main` is accepted), the number of protected paths changed, and the changed paths in `<details>`, protected first, 100 shown | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
 | `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd (`~` when `null`), timeout (1 to 3600 s) | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
 | `machine {machine, command, cwd, timeoutSeconds}` | The machine, cwd, timeout (1 to 3600 s) and the exact command in a code block | The command signed and sent to that computer; result is its exit code and the last 64 KiB of output | 1 hour |
+| `machine-session {machine, minutes}` | The machine and the window (1 to 60 min) | Opens the window: until it ends, `machine-session-run` runs on that machine without a notice of its own. The notice shows the end time, a Close access button and every command with its exit code and the last 1500 characters of output in one `<details>` | 1 hour to approve |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
@@ -66,6 +67,13 @@ has seen.
 
 - `machine` (approved) posts `/run {command, cwd, timeoutSeconds}`. The computer runs
   `bash -lc` in its `dev` container under `timeout`, so a timed-out command exits 124.
+- `machine-session-run {session, command, cwd, timeoutSeconds}` (no approval of its own) posts `/run`
+  to the session's machine, at the address resolved when the session was requested, while the
+  session is open and from the session's chat. One command runs at a time per session; a command
+  started before the window ends runs to its own timeout. Close access or the end of the window
+  (checked on submit, the notice follows within 30 s) refuses further commands. The Close button
+  is checked against the notice as it was last edited. Session commands do not count against the
+  request limits. A supervisor restart closes every open session.
 - `machine-status {machine}` (no approval, 20 a minute) posts `/status` and returns
   `{machine, status}`: system, CPU, memory, disks, GPUs, batteries, top processes and the dev
   container.
