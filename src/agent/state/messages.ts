@@ -1,4 +1,4 @@
-import { messageText } from "../../shared/message-text.ts";
+import { agentMessageText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
 import { displayNameForUser, media } from "./records.ts";
 import { StateSchema } from "./schema.ts";
@@ -76,7 +76,7 @@ export abstract class StateMessages extends StateSchema {
         message.from?.username ?? null,
         message.message_thread_id ?? null,
         message.reply_to_message?.message_id ?? null,
-        messageText(message),
+        agentMessageText(message),
         JSON.stringify(media(message)),
         JSON.stringify(message),
       );

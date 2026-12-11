@@ -1,4 +1,4 @@
-import { messageText } from "../../shared/message-text.ts";
+import { agentMessageText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
 import type { StateDatabase } from "../state/database.ts";
 import { media } from "../state/records.ts";
@@ -44,7 +44,7 @@ export function queueOwnReplySteer(
 ): boolean {
   const reply = message.reply_to_message;
   if (!reply || !isOwnReply(message) || currentUserId === null) return false;
-  const text = messageText(message).trim();
+  const text = agentMessageText(message).trim();
   if (!text || media(message).length > 0) return false;
   return (
     database.queueSteer(

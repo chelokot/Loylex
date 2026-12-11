@@ -115,3 +115,14 @@ test("a reply target outside the thread keeps its full text", () => {
   expect(claim(database).replyContext).toContain("Telegram reply target: #2 Loylex: чужой ответ");
   database.close();
 });
+
+test("chat context keeps a bystander's spoiler hidden behind its markup", () => {
+  const database = setup();
+  receive(database, {
+    ...message(1, "мой ответ 43"),
+    entities: [{ type: "spoiler", offset: 10, length: 2 }],
+  });
+  queued(request(database, message(2, "Лойлекс, что ответил?"), "что ответил?"));
+  expect(claim(database).context).toContain("#1 Andrii (@chelokot) user_id=7: мой ответ ||43||");
+  database.close();
+});

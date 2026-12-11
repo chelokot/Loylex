@@ -68,6 +68,12 @@ type TelegramMessageOrigin =
       author_signature?: string;
     };
 
+export type TelegramMessageEntity = {
+  type: string;
+  offset: number;
+  length: number;
+};
+
 export type TelegramMessage = {
   message_id: number;
   message_thread_id?: number;
@@ -77,7 +83,9 @@ export type TelegramMessage = {
   from?: TelegramUser;
   sender_chat?: TelegramChat;
   text?: string;
+  entities?: TelegramMessageEntity[];
   caption?: string;
+  caption_entities?: TelegramMessageEntity[];
   quote?: {
     text: string;
   };

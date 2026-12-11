@@ -1,4 +1,4 @@
-import { messageText } from "../../shared/message-text.ts";
+import { agentMessageText, messageText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
 import type { BotIdentity } from "../telegram.ts";
 
@@ -281,6 +281,7 @@ export function blindTrigger(
     return null;
   }
   const stripped = { ...message, text: cleaned };
+  delete stripped.entities;
   delete stripped.caption;
   const trigger = detectTrigger(stripped, bot, triggerNames);
   if (trigger) {
@@ -298,23 +299,24 @@ export function detectTrigger(
   triggerNames: readonly string[],
 ): TriggerDecision | null {
   const text = messageText(message);
+  const prompt = agentMessageText(message).trim();
   if (isSlashCommand(message)) {
     return null;
   }
   if (startsWithTrigger(text, triggerNames)) {
-    return { kind: "prefix", prompt: text.trim() };
+    return { kind: "prefix", prompt };
   }
 
   if (mentionsBot(text, bot.username)) {
-    return { kind: "mention", prompt: text.trim() };
+    return { kind: "mention", prompt };
   }
 
   if (message.reply_to_message?.from?.id === bot.id) {
-    return { kind: "reply", prompt: text.trim() || "Продолжай по вложению." };
+    return { kind: "reply", prompt: prompt || "Продолжай по вложению." };
   }
 
   if (message.chat.type === "private") {
-    return { kind: "private", prompt: text.trim() || emptyPrompt };
+    return { kind: "private", prompt: prompt || emptyPrompt };
   }
 
   return null;
