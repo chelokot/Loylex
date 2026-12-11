@@ -33,8 +33,8 @@ export type TriggerDecision = {
 };
 
 const triggerDelimiters = "[\\s:;,—–-]";
-const leyloHead = "(?:л(?:[аеёиоуыя]й|ои|ин|яр)|дуй)";
-const leyloSuffix = "(?:кс|пикс|шк[аи]|чк[аи]|ин[аоя]|к|чик|г[аи]|гей|с)";
+const leyloHead = "(?:л(?:[аеёиоуыя]й|ои|[иа]н|яр)|дуй)";
+const leyloSuffix = "(?:кс|п(?:икс|ий)|шк[аи]|чк[аи]|ин[аоя]|к|чик|г[аи]|гей|с)";
 const leyloVariants = `${leyloHead}(?:др|[лд])[аеёиоуыяю]{0,2}${leyloSuffix}?`;
 const emptyPrompt = "Ответь на это сообщение.";
 

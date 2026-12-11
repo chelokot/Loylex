@@ -88,6 +88,8 @@ describe("detectTrigger", () => {
     "линдряу",
     "лайдрюпикс",
     "линдрюпикс",
+    "ландрюпий",
+    "лайдрюпий",
     "линдра",
     "лайло",
     "лайла",
@@ -122,6 +124,8 @@ describe("detectTrigger", () => {
     "ладно привет",
     "лейка привет",
     "лайдзакс привет",
+    "ландшафт привет",
+    "ландыш привет",
   ])("does not recognize %s as a лейло variant", (input) =>
     expect(detectTrigger(message(input), bot, ["лейло"])).toBeNull());
 
