@@ -1,8 +1,8 @@
 import unittest
 from typing import Any
 
-from loylex_approval_host import ApprovalError
 from machines_test import MachineTestCase
+from loylex_approval_host import ApprovalError
 
 
 class MachineSessionTest(MachineTestCase):
