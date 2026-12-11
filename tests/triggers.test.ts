@@ -54,6 +54,15 @@ describe("detectTrigger", () => {
     });
   });
 
+  test.each(["лейло?", "Лейло!", "лойлекс...", "лайдряу?!", "лейло)"])(
+    "accepts %s ending in punctuation",
+    (input) =>
+      expect(detectTrigger(message(input), bot, [...defaultTriggerNames, "лейло"])).toEqual({
+        kind: "prefix",
+        prompt: input,
+      }),
+  );
+
   test("does not match a longer word", () => {
     expect(detectTrigger(message("loylexical"), bot, defaultTriggerNames)).toBeNull();
     expect(detectTrigger(message("чмохов"), bot, defaultTriggerNames)).toBeNull();

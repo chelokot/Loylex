@@ -32,7 +32,7 @@ export type TriggerDecision = {
   kind: "prefix" | "mention" | "private" | "reply";
 };
 
-const triggerDelimiters = "[\\s:;,—–-]";
+const triggerBoundary = "[^\\p{L}\\p{N}_]";
 const leyloHead = "(?:л(?:[аеёиоуыя]й|ои|[иа]н|яр)|дуй)";
 const leyloSuffix = "(?:кс|п(?:икс|ий)|шк[аи]|чк[аи]|ин[аоя]|к|чик|г[аи]|с)";
 const leyloCompound = "о(?!бакс)\\p{L}{3,}";
@@ -51,7 +51,7 @@ function startsWithTrigger(text: string, triggerNames: readonly string[]): boole
   return (
     triggerNames.length > 0 &&
     new RegExp(
-      `^\\s*(?:${triggerNames.map(triggerNamePattern).join("|")})(?=$|${triggerDelimiters})`,
+      `^\\s*(?:${triggerNames.map(triggerNamePattern).join("|")})(?=$|${triggerBoundary})`,
       "iu",
     ).test(text)
   );
