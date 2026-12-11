@@ -84,7 +84,7 @@ test("a full turn is logged verbatim and later sessions read it through loylex m
   expect(turns.truncated).toBe(false);
   expect(turns.rows.every((row) => row.thread_id === "thread-1")).toBe(true);
   expect(byKind.get("prompt")?.text).toContain(
-    "<LOYLEX_UNTRUSTED_CURRENT_REQUEST>\n\nfind the tree",
+    "<LOYLEX_UNTRUSTED_CURRENT_REQUEST>\n\nloylex find the tree",
   );
   expect(byKind.get("prompt")?.provider).toBe("claude");
   expect(byKind.get("steer")?.text).toContain("also the star");
