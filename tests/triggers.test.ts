@@ -84,6 +84,9 @@ describe("detectTrigger", () => {
     "лайдрина",
     "лейлочка",
     "лайдрюшка",
+    "лайли",
+    "линдряу",
+    "лайдрюпикс",
   ])("recognizes %s when лейло is enabled", (name) => {
     expect(detectTrigger(message(`  ${name.toUpperCase()}, привет`), bot, ["лейло"])).toEqual({
       kind: "prefix",
@@ -97,6 +100,8 @@ describe("detectTrigger", () => {
     "лойдексом привет",
     "привет лейло",
     "люди привет",
+    "лайк привет",
+    "лидер привет",
   ])("does not recognize %s as a лейло variant", (input) =>
     expect(detectTrigger(message(input), bot, ["лейло"])).toBeNull());
 
