@@ -5,7 +5,14 @@ import type {
   JsonValue,
 } from "../../shared/types.ts";
 import { StateJobs } from "./jobs.ts";
-import { botChainLimit, type JobContext, type JobRow, jobLeaseDurationMs } from "./types.ts";
+import { replyMedia } from "./records.ts";
+import {
+  albumSettleMs,
+  botChainLimit,
+  type JobContext,
+  type JobRow,
+  jobLeaseDurationMs,
+} from "./types.ts";
 
 export abstract class StateJobClaims extends StateJobs {
   claimNext(
@@ -19,8 +26,9 @@ export abstract class StateJobClaims extends StateJobs {
         this.recoverExpiredJobs(generation, now);
         // A saved Codex thread has one append-only writer. Keep independent threads concurrent,
         // but leave the next turn for this thread pending until every earlier turn is finished.
+        // Telegram delivers an album as separate messages, so wait for the rest of it to arrive.
         const job = this.connection
-          .query<JobRow, []>(`
+          .query<JobRow, [number]>(`
             SELECT candidate.*
             FROM jobs AS candidate
             WHERE candidate.state = 'pending'
@@ -40,18 +48,35 @@ export abstract class StateJobClaims extends StateJobs {
                     )
                 )
               )
+              AND (
+                candidate.created_at <= ?
+                OR NOT EXISTS (
+                  SELECT 1
+                  FROM messages AS album
+                  WHERE album.chat_id = candidate.chat_id
+                    AND album.message_id = candidate.message_id
+                    AND json_extract(album.raw_json, '$.media_group_id') IS NOT NULL
+                )
+              )
             ORDER BY candidate.created_at, candidate.id
             LIMIT 1
           `)
-          .get();
+          .get(now - albumSettleMs);
         if (!job) {
           return null;
+        }
+        const message = this.cachedMessage(job.chat_id, job.message_id);
+        if (message?.media_group_id !== undefined) {
+          job.attachments_json = JSON.stringify([
+            ...this.albumMedia(job.chat_id, message.media_group_id),
+            ...replyMedia(message),
+          ]);
         }
         const context = this.jobContext(job, contextMessages);
         this.connection
           .query(`
             UPDATE jobs SET state = 'running', claimed_at = ?, owner_generation = ?,
-              lease_expires_at = ?, context_first_seq = ?
+              lease_expires_at = ?, context_first_seq = ?, attachments_json = ?
             WHERE id = ?
           `)
           .run(
@@ -59,6 +84,7 @@ export abstract class StateJobClaims extends StateJobs {
             generation,
             now + jobLeaseDurationMs,
             context.rows[0]?.seq ?? job.event_seq,
+            job.attachments_json,
             job.id,
           );
         return { job, context };

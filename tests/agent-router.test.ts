@@ -128,6 +128,49 @@ test("a reply chain with another bot stops after 10 exchanges and sessions see t
   expect(harness.runs[9]?.prompt).toContain('"bot_exchanges_left": 0');
 });
 
+test("an album runs as one request with every photo, whichever item triggers it", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  harness.script = (_run, session) => session.cli("send", String(group.id), "answer");
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex look");
+  await until(() => harness.bridge.sent.length === 1);
+  const answer = harness.bridge.sent[0] as TelegramMessage;
+  let messageId = 500;
+  const album = (
+    mediaGroupId: string,
+    first: Partial<TelegramMessage>,
+    rest: Partial<TelegramMessage>,
+  ) => {
+    for (const [index, photo] of ["a", "b", "c"].entries()) {
+      harness.bridge.update({
+        message: {
+          message_id: messageId++,
+          date: Math.floor(Date.now() / 1000),
+          chat: group,
+          from: alice,
+          media_group_id: mediaGroupId,
+          photo: [
+            { file_id: `${mediaGroupId}-${photo}`, file_unique_id: photo, width: 1, height: 1 },
+          ],
+          ...(index === 0 ? first : rest),
+        },
+      });
+    }
+  };
+  album("replied", { reply_to_message: answer }, { reply_to_message: answer });
+  album("named", { caption: "loylex what are these" }, {});
+  await until(() => harness.runs.length === 3);
+  await Bun.sleep(300);
+
+  expect(harness.runs).toHaveLength(3);
+  for (const run of harness.runs.slice(1)) {
+    expect(run.prompt.match(/^- photo: /gm)).toHaveLength(3);
+  }
+  expect(harness.runs.filter((run) => run.prompt.includes("loylex what are these"))).toHaveLength(
+    1,
+  );
+});
+
 test("a Telegram error while answering a command does not stall the event stream", async () => {
   harness = new AgentHarness(new FakeBridge());
   harness.bridge.telegramResponder = (call) =>
