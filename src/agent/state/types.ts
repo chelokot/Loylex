@@ -8,6 +8,7 @@ import type { AgentTokenUsage } from "../../shared/usage.ts";
 import type { LeylobucksPackage, LeylobucksQuizQuestion } from "../economy/leylobucks.ts";
 
 export const jobLeaseDurationMs = 60_000;
+export const albumSettleMs = 2_000;
 
 export const messageRetentionMs = 14 * 24 * 60 * 60 * 1000;
 

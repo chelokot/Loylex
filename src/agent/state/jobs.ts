@@ -1,3 +1,4 @@
+import type { TelegramMessage } from "../../shared/types.ts";
 import { StateLeylobucks } from "./leylobucks.ts";
 import { jobMedia } from "./records.ts";
 import type {
@@ -16,7 +17,7 @@ export abstract class StateJobs extends StateLeylobucks {
       const duplicate = this.connection
         .query<{ id: number }, [number]>("SELECT id FROM jobs WHERE update_id = ?")
         .get(request.updateId);
-      if (duplicate) {
+      if (duplicate || this.#albumHasJob(message)) {
         return { kind: "duplicate" };
       }
       const now = Date.now();
@@ -98,6 +99,19 @@ export abstract class StateJobs extends StateLeylobucks {
       return { kind: "queued", jobId: job.id, economy };
     });
     return transaction.immediate();
+  }
+
+  #albumHasJob(message: TelegramMessage): boolean {
+    return (
+      message.media_group_id !== undefined &&
+      this.connection
+        .query<{ id: number }, [number, string]>(`
+          SELECT jobs.id FROM jobs
+          JOIN messages USING (chat_id, message_id)
+          WHERE jobs.chat_id = ? AND json_extract(messages.raw_json, '$.media_group_id') = ?
+        `)
+        .get(message.chat.id, message.media_group_id) !== null
+    );
   }
 
   countJobs(chatId: number): number {

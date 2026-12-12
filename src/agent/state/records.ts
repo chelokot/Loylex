@@ -125,8 +125,12 @@ export function media(message: TelegramMessage): JsonValue[] {
   return values;
 }
 
+export function replyMedia(message: TelegramMessage): JsonValue[] {
+  return message.reply_to_message ? media(message.reply_to_message) : [];
+}
+
 export function jobMedia(message: TelegramMessage): JsonValue[] {
-  return [...media(message), ...(message.reply_to_message ? media(message.reply_to_message) : [])];
+  return [...media(message), ...replyMedia(message)];
 }
 
 export function leylobucksQuestionView(

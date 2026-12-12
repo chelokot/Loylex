@@ -1,5 +1,5 @@
 import { agentMessageText } from "../../shared/message-text.ts";
-import type { TelegramMessage } from "../../shared/types.ts";
+import type { JsonValue, TelegramMessage } from "../../shared/types.ts";
 import { displayNameForUser, media } from "./records.ts";
 import { StateSchema } from "./schema.ts";
 import { messageRetentionMs } from "./types.ts";
@@ -89,6 +89,17 @@ export abstract class StateMessages extends StateSchema {
       )
       .get(chatId, messageId);
     return row ? (JSON.parse(row.raw_json) as TelegramMessage) : null;
+  }
+
+  albumMedia(chatId: number, mediaGroupId: string): JsonValue[] {
+    return this.connection
+      .query<{ media_json: string }, [number, string]>(`
+        SELECT media_json FROM messages
+        WHERE chat_id = ? AND json_extract(raw_json, '$.media_group_id') = ?
+        ORDER BY message_id
+      `)
+      .all(chatId, mediaGroupId)
+      .flatMap((row) => JSON.parse(row.media_json) as JsonValue[]);
   }
 
   prune(now: number): void {
