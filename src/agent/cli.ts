@@ -20,18 +20,14 @@ import type { StateCommand } from "./cli-state.ts";
 import { runT3 } from "./t3.ts";
 
 const commandUsage =
-  "Usage: loylex <telegram|send|upload|upload-album|upload-animation|upload-voice|forward|delete|media|silent|approve|query|memory|metrics|usage|bucks-mode|trigger|t3>";
+  "Usage: loylex <telegram|send|upload|upload-album|upload-animation|upload-voice|forward|delete|media|silent|approve|query|memory|metrics|usage|trigger|t3>";
 const dreamdbServerVariables = new Map([
   ["search", "DREAMDB_SEARCH_URL"],
   ["query", "DREAMDB_SYNC_URL"],
   ["aggregate", "DREAMDB_SYNC_URL"],
   ["documents", "DREAMDB_SYNC_URL"],
 ]);
-const stateCommands: readonly string[] = [
-  "usage",
-  "bucks-mode",
-  "trigger",
-] satisfies StateCommand[];
+const stateCommands: readonly string[] = ["usage", "trigger"] satisfies StateCommand[];
 
 function isStateCommand(command: string): command is StateCommand {
   return stateCommands.includes(command);

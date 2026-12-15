@@ -133,16 +133,6 @@ export type TelegramUpdate = {
 
 export type AgentContextMode = "full" | "delta" | "none";
 
-export type AgentJobLeylobucks = {
-  pendingAssessment?: boolean;
-  assessmentReason?: string | undefined;
-  qualityScore: number;
-  delta: number;
-  balance: number;
-  catgirlMode: boolean;
-  catgirlMessagesLeft: number;
-};
-
 export type AgentJobFallbackContext = {
   context: string;
   contextMode: AgentContextMode;
@@ -161,13 +151,10 @@ export type AgentJob = {
   prompt: string;
   resumeThreadId: string | null;
   context: string;
-  assessmentContext?: string;
-  assessmentReplyContext?: string | null;
   contextMode: AgentContextMode;
   replyToMessageId?: number | null;
   replyContext?: string | null;
   attachments: JsonValue[];
-  leylobucks?: AgentJobLeylobucks;
   botExchangesLeft?: number;
   guestQueryId?: string;
 };

@@ -1,4 +1,7 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import { StateDatabase } from "../src/agent/state/database.ts";
 import type { LegacyExport } from "../src/shared/protocol.ts";
 import {
   claim,
@@ -8,6 +11,7 @@ import {
   removeStateDirectories,
   request,
   setup,
+  stateDirectory,
 } from "./fixtures/state.ts";
 
 afterEach(removeStateDirectories);
@@ -23,7 +27,7 @@ test("an expired lease of another generation is recovered and resumed on its thr
   expect(database.heartbeat(jobId, successor)).toBe(false);
   database.connection.query("UPDATE jobs SET lease_expires_at = 0 WHERE id = ?").run(jobId);
 
-  expect(database.claimNext(generation, 10, () => true)).toBeNull();
+  expect(database.claimNext(generation, 10)).toBeNull();
   const recovered = claim(database, successor);
   expect(recovered).toMatchObject({ id: jobId, resumeThreadId: "thread-lease", context: "" });
   expect(database.heartbeat(jobId, generation)).toBe(false);
@@ -86,10 +90,6 @@ test("legacy import copies shared columns, fails unfinished jobs, and marks itse
     outbound_messages: [
       { chat_id: -10042, message_id: 2, job_id: 40, codex_thread_id: "thread-v1", sent_at: 1 },
     ],
-    leylobucks_accounts: [{ user_id: 7, balance: 250, enabled: true, updated_at: 1 }],
-    leylobucks_activity: [{ user_id: 7, last_interaction_at: 1, auto_hidden: 0 }],
-    leylobucks_quiz_sessions: [],
-    leylobucks_transactions: [],
     mines_players: [{ chat: -10042, seed: "seed", user: 7, name: "Andrii", opened: "[1]" }],
     user_progress: [{ user_id: 7, enabled: 0 }],
   };
@@ -98,7 +98,6 @@ test("legacy import copies shared columns, fails unfinished jobs, and marks itse
   expect(database.legacyImportDone()).toBe(true);
 
   expect(database.resumeThread(-10042, 2)).toBe("thread-v1");
-  expect(database.leylobucksStatus(7).balance).toBe(250);
   expect(database.progressEnabled(7)).toBe(false);
   expect(database.listRecentJobs(-10042).map((job) => [job.id, job.state])).toEqual([
     [41, "failed"],
@@ -109,7 +108,7 @@ test("legacy import copies shared columns, fails unfinished jobs, and marks itse
       .query<{ count: number }, []>("SELECT count(*) AS count FROM mines_players")
       .get(),
   ).toEqual({ count: 1 });
-  expect(database.claimNext(generation, 10, () => true)).toBeNull();
+  expect(database.claimNext(generation, 10)).toBeNull();
   expect(queued(request(database, message(4, "Лойлекс, новая"), "новая"))).toBe(42);
   database.close();
 });
@@ -118,5 +117,32 @@ test("a missing legacy export is remembered as done", () => {
   const database = setup();
   database.markLegacyImported();
   expect(database.legacyImportDone()).toBe(true);
+  database.close();
+});
+
+test("reopening a state database from the Loylebucks era removes its tables and job columns", () => {
+  const path = join(stateDirectory(), "state.sqlite");
+  const before = new StateDatabase(path);
+  const jobId = queued(request(before, message(1, "Лойлекс, старая задача"), "старая задача"));
+  before.close();
+  const old = new Database(path);
+  old.exec(`
+    ALTER TABLE jobs ADD COLUMN economy_quality INTEGER;
+    ALTER TABLE jobs ADD COLUMN catgirl_mode INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE leylobucks_accounts (user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL);
+    CREATE TABLE leylobucks_transactions (id INTEGER PRIMARY KEY);
+    INSERT INTO leylobucks_accounts VALUES (7, 250);
+  `);
+  old.close();
+
+  const database = new StateDatabase(path);
+  expect(
+    database.connection
+      .query<{ name: string }, []>(
+        "SELECT name FROM sqlite_master WHERE name LIKE 'leylobucks%' UNION ALL SELECT name FROM pragma_table_info('jobs') WHERE name LIKE 'economy%' OR name LIKE 'catgirl%'",
+      )
+      .all(),
+  ).toEqual([]);
+  expect(database.listRecentJobs(-10042).map((job) => job.id)).toEqual([jobId]);
   database.close();
 });

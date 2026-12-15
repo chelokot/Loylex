@@ -92,12 +92,11 @@ export class LiveStatus {
     this.#statusId = null;
   }
 
-  async finish(footer: string | null): Promise<void> {
+  async finish(): Promise<void> {
     if (this.#statusId === null) return;
-    const history = this.state.progressEnabled(this.job.userId)
+    const markdown = this.state.progressEnabled(this.job.userId)
       ? workDocument(this.state.statusLog(this.job.id), false)
       : "";
-    const markdown = [history, footer ?? ""].filter(Boolean).join("\n\n");
     await this.bridge
       .finishStatus(this.#statusId, markdown ? { keep: true, markdown } : { keep: false })
       .catch((error) => warn(this.job.id, "status_finish_failed", error));

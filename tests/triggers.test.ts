@@ -7,10 +7,6 @@ import {
   isStopCommand,
   isTasksCommand,
   newChatPrompt,
-  parseLeylobucksCommand,
-  parseQuizCallbackData,
-  parseQuizCommand,
-  parseTestBumpCommand,
   promptWithQuote,
   steerCommandText,
 } from "../src/agent/router/triggers.ts";
@@ -263,56 +259,6 @@ describe("detectTrigger", () => {
     expect(newChatPrompt(message("/newchat@OtherBot не трогай", "private"), "LoylexBot")).toBe(
       null,
     );
-  });
-
-  test("recognizes Loylebucks status and purchases", () => {
-    expect(parseLeylobucksCommand(message("/bucks"), "LoylexBot")).toEqual({ kind: "status" });
-    expect(parseLeylobucksCommand(message("/bucks@loylexbot buy 250"), "LoylexBot")).toEqual({
-      kind: "buy",
-      cost: 250,
-    });
-    expect(parseLeylobucksCommand(message("лейлобаксы"), "LoylexBot")).toEqual({ kind: "status" });
-    expect(parseLeylobucksCommand(message("/bucks buy 50"), "LoylexBot")).toEqual({
-      kind: "invalid",
-    });
-    expect(parseLeylobucksCommand(message("/bucks off"), "LoylexBot")).toEqual({
-      kind: "toggle",
-      enabled: false,
-    });
-    expect(parseLeylobucksCommand(message("лейлобаксы включить"), "LoylexBot")).toEqual({
-      kind: "toggle",
-      enabled: true,
-    });
-    expect(parseLeylobucksCommand(message("/bucks@OtherBot"), "LoylexBot")).toBeNull();
-  });
-
-  test("recognizes quiz starts and answers", () => {
-    expect(parseQuizCommand(message("/quiz"), "LoylexBot")).toEqual({ answer: null });
-    expect(parseQuizCommand(message("/quiz@loylexbot ответ B"), "LoylexBot")).toEqual({
-      answer: "ответ B",
-    });
-    expect(parseQuizCommand(message("/quiz@OtherBot A"), "LoylexBot")).toBeNull();
-  });
-
-  test("recognizes only supported quiz callback answers", () => {
-    expect(parseQuizCallbackData("quiz:A")).toBe("A");
-    expect(parseQuizCallbackData("QUIZ:d")).toBe("D");
-    expect(parseQuizCallbackData("quiz:E")).toBeNull();
-    expect(parseQuizCallbackData("bucks:100")).toBeNull();
-    expect(parseQuizCallbackData(undefined)).toBeNull();
-  });
-
-  test("recognizes hidden test balance bumps with common number separators", () => {
-    expect(parseTestBumpCommand(message("/test_bump 1,000,000"), "LoylexBot")).toEqual({
-      amount: 1_000_000,
-    });
-    expect(parseTestBumpCommand(message("/test_bump@loylexbot 250"), "LoylexBot")).toEqual({
-      amount: 250,
-    });
-    expect(parseTestBumpCommand(message("/test_bump"), "LoylexBot")).toEqual({ amount: null });
-    expect(parseTestBumpCommand(message("/test_bump -1"), "LoylexBot")).toEqual({ amount: null });
-    expect(parseTestBumpCommand(message("/test_bump 1.5"), "LoylexBot")).toEqual({ amount: null });
-    expect(parseTestBumpCommand(message("/test_bump@OtherBot 1"), "LoylexBot")).toBeNull();
   });
 });
 

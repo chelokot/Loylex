@@ -6,10 +6,6 @@ const legacyTables: readonly LegacyTable[] = [
   "jobs",
   "job_steers",
   "outbound_messages",
-  "leylobucks_accounts",
-  "leylobucks_activity",
-  "leylobucks_quiz_sessions",
-  "leylobucks_transactions",
   "mines_players",
   "user_progress",
 ];

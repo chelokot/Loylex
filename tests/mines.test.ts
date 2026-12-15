@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { MinesGame, minefield, neighbors, reveal } from "../src/agent/economy/mines.ts";
+import { MinesGame, minefield, neighbors, reveal } from "../src/agent/games/mines.ts";
 import { Telegram } from "../src/agent/telegram.ts";
 import type { TelegramMessage } from "../src/shared/types.ts";
 import { removeStateDirectories, setup } from "./fixtures/state.ts";

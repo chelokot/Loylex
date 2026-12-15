@@ -9,23 +9,6 @@ const resumePattern = /^\/resume_(\d+)(?:@([a-z0-9_]+))?$/iu;
 const helpPattern = /^\/(?:start|help)(?:@([a-z0-9_]+))?$/iu;
 const newChatCommandPattern = /^\/newchat(?:@[a-z0-9_]+)?(?:\s+[\s\S]*)?$/iu;
 const newChatPattern = /^\/newchat(?:@([a-z0-9_]+))?(?:\s+([\s\S]*))?$/iu;
-const leylobucksPattern = /^\/(?:bucks|leylobucks)(?:@([a-z0-9_]+))?(?:\s+([\s\S]*))?$/iu;
-const testBumpPattern = /^\/test_bump(?:@([a-z0-9_]+))?(?:\s+([\s\S]*))?$/iu;
-const leylobucksNaturalPattern = /^(?:лейлобаксы|лб)(?:\s+([\s\S]*))?$/iu;
-const quizPattern = /^\/(?:quiz|викторина)(?:@([a-z0-9_]+))?(?:\s+([\s\S]*))?$/iu;
-const quizCallbackPattern = /^quiz:([abcd])$/iu;
-
-export type LeylobucksCommand =
-  | { kind: "status" }
-  | { kind: "buy"; cost: 100 | 250 | 500 }
-  | { kind: "toggle"; enabled: boolean }
-  | { kind: "invalid" };
-
-export type QuizCommand = { answer: string | null };
-
-export type QuizCallbackAnswer = "A" | "B" | "C" | "D";
-
-export type TestBumpCommand = { amount: number | null };
 
 export type TriggerDecision = {
   prompt: string;
@@ -174,76 +157,6 @@ function commandMentionMatches(
   return (
     !mention || !botUsername || mention.toLocaleLowerCase() === botUsername.toLocaleLowerCase()
   );
-}
-
-function parseLeylobucksArgument(argument: string | undefined): LeylobucksCommand | null {
-  const normalized = argument?.trim() ?? "";
-  if (!normalized || /^(?:status|баланс|магазин|shop)$/iu.test(normalized)) {
-    return { kind: "status" };
-  }
-  if (/^(?:on|вкл|включить)$/iu.test(normalized)) {
-    return { kind: "toggle", enabled: true };
-  }
-  if (/^(?:off|выкл|выключить)$/iu.test(normalized)) {
-    return { kind: "toggle", enabled: false };
-  }
-  const buy =
-    normalized.match(/^(?:buy|купить)\s+(100|250|500)$/iu) ?? normalized.match(/^(100|250|500)$/u);
-  const cost = Number.parseInt(buy?.[1] ?? "", 10);
-  return cost === 100 || cost === 250 || cost === 500 ? { kind: "buy", cost } : { kind: "invalid" };
-}
-
-export function parseLeylobucksCommand(
-  message: TelegramMessage,
-  botUsername?: string,
-): LeylobucksCommand | null {
-  const text = messageText(message).trim();
-  const slash = text.match(leylobucksPattern);
-  if (slash) {
-    return commandMentionMatches(slash[1], botUsername) ? parseLeylobucksArgument(slash[2]) : null;
-  }
-  const natural = text.match(leylobucksNaturalPattern);
-  return natural ? parseLeylobucksArgument(natural[1]) : null;
-}
-
-export function parseTestBumpCommand(
-  message: TelegramMessage,
-  botUsername?: string,
-): TestBumpCommand | null {
-  const text = messageText(message).trim();
-  const match = text.match(testBumpPattern);
-  if (!match || !commandMentionMatches(match[1], botUsername)) {
-    return null;
-  }
-  const rawAmount = match[2]?.trim() ?? "";
-  if (!rawAmount) {
-    return { amount: null };
-  }
-  const normalized = rawAmount.replace(/[,_\s]/gu, "");
-  if (!/^\+?\d+$/u.test(normalized)) {
-    return { amount: null };
-  }
-  const amount = Number(normalized);
-  return Number.isSafeInteger(amount) && amount > 0 ? { amount } : { amount: null };
-}
-
-export function parseQuizCommand(
-  message: TelegramMessage,
-  botUsername?: string,
-): QuizCommand | null {
-  const text = messageText(message).trim();
-  const match = text.match(quizPattern);
-  if (!match || !commandMentionMatches(match[1], botUsername)) {
-    return null;
-  }
-  const argument = match[2]?.trim() ?? "";
-  return { answer: argument || null };
-}
-
-export function parseQuizCallbackData(data: string | undefined): QuizCallbackAnswer | null {
-  const match = data?.match(quizCallbackPattern);
-  const answer = match?.[1]?.toLocaleUpperCase();
-  return answer === "A" || answer === "B" || answer === "C" || answer === "D" ? answer : null;
 }
 
 export function cancelTaskMessageId(message: TelegramMessage, botUsername?: string): number | null {

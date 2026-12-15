@@ -38,9 +38,9 @@ test("an event commit stores its decision and seq atomically and never moves bac
     contextMode: null,
     botExchanges: 0,
   };
-  expect(database.commitEvent(5, () => database.enqueue(update, false).kind)).toBe("queued");
+  expect(database.commitEvent(5, () => database.enqueue(update).kind)).toBe("queued");
   expect(database.handledSeq()).toBe(5);
-  expect(database.commitEvent(5, () => database.enqueue(update, false).kind)).toBe("duplicate");
+  expect(database.commitEvent(5, () => database.enqueue(update).kind)).toBe("duplicate");
   database.commitEvent(3, () => null);
   expect(database.handledSeq()).toBe(5);
   expect(() =>

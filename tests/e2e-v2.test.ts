@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { stopResultMessage } from "../src/agent/economy/economy-presentation.ts";
+import { stopResultMessage } from "../src/agent/router/presentation.ts";
 import { missingReplyNotice } from "../src/agent/session/runner.ts";
 import type {
   AgentEvent,
@@ -315,29 +315,6 @@ test("by default, a group status shows the work while it runs and is removed aft
   ]);
   expect(statusEdits()).toHaveLength(1);
   expect(statusEdits()[0]).toContain("<code>uptime</code>");
-}, 15_000);
-
-test("after /bucks on, a group status keeps only the Loylebucks footer after the answer", async () => {
-  stack = await startStack();
-  const statusEdits = () =>
-    stack.bridge.telegram
-      .callsOf("editMessageText")
-      .map((call) => (call.params.rich_message as { markdown: string }).markdown);
-  stack.script = async (run, session) => {
-    await run.onEvent({ kind: "command", text: "uptime", threadId: session.threadId });
-    await until(() => statusEdits().length === 1);
-    await session.cli("send", String(group.id), "только ответ");
-  };
-  await stack.start();
-  trigger("/bucks on");
-  await eventually(() =>
-    expect(richTexts(stack, group.id)).toEqual([expect.stringContaining("лейлобаксов включён")]),
-  );
-  trigger("loylex сделай тихо");
-
-  await eventually(() => expect(statusEdits()).toHaveLength(2), 10_000);
-  expect(statusEdits()[1]).toContain("Лейлобаксы");
-  expect(statusEdits()[1]).not.toContain("<code>uptime</code>");
 }, 15_000);
 
 test("a guest mention outside our chats gets one guest message: its status, then the reply that replaces it", async () => {

@@ -1,4 +1,4 @@
-import { addMissingTextColumns } from "../../shared/sqlite.ts";
+import { addMissingTextColumns, dropColumns } from "../../shared/sqlite.ts";
 import { StateConnection } from "./connection.ts";
 
 export const defaultTriggerNames = [
@@ -20,18 +20,6 @@ export abstract class StateSchema extends StateConnection {
     const fresh =
       this.connection.query("SELECT 1 FROM sqlite_master WHERE name = 'router_state'").get() ===
       null;
-    const leylobucksOptOutDefault =
-      this.connection
-        .query("SELECT 1 FROM pragma_table_info('leylobucks_accounts') WHERE name = 'enabled'")
-        .get() !== null;
-    if (leylobucksOptOutDefault) {
-      this.connection.exec(`
-        DROP TRIGGER leylobucks_manual_mode_activity;
-        ALTER TABLE leylobucks_accounts DROP COLUMN enabled;
-        ALTER TABLE leylobucks_accounts
-          ADD COLUMN opted_in INTEGER NOT NULL DEFAULT 0 CHECK (opted_in IN (0, 1));
-      `);
-    }
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS router_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -107,11 +95,6 @@ export abstract class StateSchema extends StateConnection {
         total_tokens INTEGER,
         answer TEXT,
         feedback_for_job_id INTEGER,
-        economy_quality INTEGER,
-        economy_delta INTEGER NOT NULL DEFAULT 0,
-        economy_balance_after INTEGER,
-        catgirl_mode INTEGER NOT NULL DEFAULT 0,
-        catgirl_messages_left INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         guest_query_id TEXT
       );
@@ -156,58 +139,11 @@ export abstract class StateSchema extends StateConnection {
       );
       CREATE INDEX IF NOT EXISTS job_steers_pending_idx ON job_steers(job_id, state, id);
 
-      CREATE TABLE IF NOT EXISTS leylobucks_accounts (
-        user_id INTEGER PRIMARY KEY,
-        balance INTEGER NOT NULL DEFAULT 0,
-        catgirl_messages INTEGER NOT NULL DEFAULT 0,
-        next_quiz_size INTEGER NOT NULL DEFAULT 5 CHECK (next_quiz_size >= 5),
-        quiz_attempt INTEGER NOT NULL DEFAULT 0 CHECK (quiz_attempt >= 0),
-        opted_in INTEGER NOT NULL DEFAULT 0 CHECK (opted_in IN (0, 1)),
-        updated_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS leylobucks_transactions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL,
-        delta INTEGER NOT NULL,
-        balance_after INTEGER NOT NULL,
-        reason TEXT NOT NULL,
-        update_id INTEGER,
-        job_id INTEGER,
-        metadata_json TEXT NOT NULL DEFAULT '{}',
-        created_at INTEGER NOT NULL,
-        UNIQUE(user_id, update_id)
-      );
-      CREATE INDEX IF NOT EXISTS leylobucks_transactions_user_idx
-        ON leylobucks_transactions(user_id, created_at DESC, id DESC);
-
-      CREATE TABLE IF NOT EXISTS leylobucks_quiz_sessions (
-        user_id INTEGER PRIMARY KEY,
-        question_count INTEGER NOT NULL CHECK (question_count >= 5),
-        questions_json TEXT NOT NULL,
-        answers_json TEXT NOT NULL DEFAULT '[]',
-        question_index INTEGER NOT NULL DEFAULT 0,
-        correct_count INTEGER NOT NULL DEFAULT 0,
-        attempt INTEGER NOT NULL DEFAULT 0,
-        started_at INTEGER NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS leylobucks_activity (
-        user_id INTEGER PRIMARY KEY,
-        last_interaction_at INTEGER NOT NULL,
-        auto_hidden INTEGER NOT NULL DEFAULT 0 CHECK (auto_hidden IN (0, 1))
-      );
-
-      -- Separate from the explicit opt-in preference: waking an idle account must never
-      -- undo a manual /bucks off. Ordinary earnings and response footers are not activity.
-      CREATE TRIGGER IF NOT EXISTS leylobucks_manual_mode_activity
-      AFTER UPDATE OF opted_in ON leylobucks_accounts
-      BEGIN
-        INSERT INTO leylobucks_activity (user_id, last_interaction_at, auto_hidden)
-        VALUES (NEW.user_id, NEW.updated_at, 0)
-        ON CONFLICT(user_id) DO UPDATE SET
-          last_interaction_at = excluded.last_interaction_at, auto_hidden = 0;
-      END;
+      DROP TRIGGER IF EXISTS leylobucks_manual_mode_activity;
+      DROP TABLE IF EXISTS leylobucks_accounts;
+      DROP TABLE IF EXISTS leylobucks_transactions;
+      DROP TABLE IF EXISTS leylobucks_quiz_sessions;
+      DROP TABLE IF EXISTS leylobucks_activity;
 
       CREATE TABLE IF NOT EXISTS mines_players (
         chat INTEGER NOT NULL,
@@ -256,6 +192,13 @@ export abstract class StateSchema extends StateConnection {
       END;
     `);
     addMissingTextColumns(this.connection, "jobs", ["guest_query_id"]);
+    dropColumns(this.connection, "jobs", [
+      "economy_quality",
+      "economy_delta",
+      "economy_balance_after",
+      "catgirl_mode",
+      "catgirl_messages_left",
+    ]);
     if (fresh) {
       const seed = this.connection.query("INSERT INTO trigger_names (name) VALUES (?)");
       for (const name of defaultTriggerNames) seed.run(name);

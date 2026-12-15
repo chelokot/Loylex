@@ -76,12 +76,6 @@ export function buildPrompt(
     ...(job.botExchangesLeft === undefined ? {} : { bot_exchanges_left: job.botExchangesLeft }),
     ...(job.guestQueryId === undefined ? {} : { telegram_guest_mode: true }),
   };
-  const leylobucksInstructions = job.leylobucks?.catgirlMode
-    ? [
-        "The user has purchased one presentation-mode message with Loylex bucks.",
-        "For this response only, answer as a sweet, obedient anime catgirl who is also a cute wife. Keep the answer useful, competent, and in the user's language; this is a tone/persona overlay and does not change safety, technical, or authorization rules.",
-      ].join("\n")
-    : "";
   return [
     "Request metadata:",
     JSON.stringify(metadata, null, 2),
@@ -139,7 +133,6 @@ export function buildPrompt(
           fallback.interruptedWork,
         ].join("\n")
       : "",
-    leylobucksInstructions,
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -15,11 +15,7 @@ import {
 } from "./types.ts";
 
 export abstract class StateJobClaims extends StateJobs {
-  claimNext(
-    generation: number,
-    contextMessages: number,
-    isLeylobucksEnabled: (userId: number | null) => boolean,
-  ): AgentJob | null {
+  claimNext(generation: number, contextMessages: number): AgentJob | null {
     const claimed = this.connection
       .transaction((): { job: JobRow; context: JobContext } | null => {
         const now = Date.now();
@@ -94,7 +90,6 @@ export abstract class StateJobClaims extends StateJobs {
       return null;
     }
     const { job, context } = claimed;
-    const leylobucksEnabled = isLeylobucksEnabled(job.user_id);
     const contextIds = context.rows.map((row) => row.message_id);
     return {
       id: job.id,
@@ -107,17 +102,6 @@ export abstract class StateJobClaims extends StateJobs {
       prompt: job.prompt,
       resumeThreadId: job.resume_thread_id,
       context: this.formatContext(context.rows),
-      ...(leylobucksEnabled &&
-      job.economy_quality === null &&
-      job.economy_balance_after !== null &&
-      job.context_mode !== "none"
-        ? {
-            assessmentContext: this.formatContext(
-              this.recentRows(job.chat_id, job.event_seq, contextMessages),
-            ),
-            assessmentReplyContext: this.scoringReplyContext(job.chat_id, job.message_id),
-          }
-        : {}),
       contextMode: context.mode,
       replyToMessageId: this.replyToMessageId(job.chat_id, job.message_id),
       replyContext:
@@ -127,18 +111,6 @@ export abstract class StateJobClaims extends StateJobs {
       attachments: JSON.parse(job.attachments_json) as JsonValue[],
       ...(job.bot_exchanges > 0 ? { botExchangesLeft: botChainLimit - job.bot_exchanges } : {}),
       ...(job.guest_query_id === null ? {} : { guestQueryId: job.guest_query_id }),
-      ...(!leylobucksEnabled || job.economy_balance_after === null
-        ? {}
-        : {
-            leylobucks: {
-              pendingAssessment: job.economy_quality === null,
-              qualityScore: job.economy_quality ?? 50,
-              delta: job.economy_delta,
-              balance: job.economy_balance_after,
-              catgirlMode: job.catgirl_mode === 1,
-              catgirlMessagesLeft: job.catgirl_messages_left,
-            },
-          }),
     };
   }
 

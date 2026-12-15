@@ -50,7 +50,6 @@ test("the agent publishes its command menu through the bridge at startup", async
         { command: "resume", description: "Продолжить задачу по ID" },
         { command: "blind", description: "Запрос без истории чата" },
         { command: "newchat", description: "Начать новый тред в личке" },
-        { command: "bucks", description: "Баланс и магазин лейлобаксов" },
       ],
     });
   } finally {

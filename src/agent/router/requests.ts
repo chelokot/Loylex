@@ -3,12 +3,7 @@ import type { StateDatabase } from "../state/database.ts";
 import { botChainLimit } from "../state/types.ts";
 import type { BotIdentity } from "../telegram.ts";
 import type { createMessageActivity } from "./message-activity.ts";
-import {
-  helpMessage,
-  leylobucksBlockedMessage,
-  resumeUnavailableMessage,
-  stopResultMessage,
-} from "./presentation.ts";
+import { helpMessage, resumeUnavailableMessage, stopResultMessage } from "./presentation.ts";
 import { handleProgressCommand } from "./progress-command.ts";
 import type { Router } from "./router.ts";
 import { handleSteerCommand, queueOwnReplySteer } from "./steering.ts";
@@ -169,27 +164,17 @@ export class RequestRouter {
 
   async #enqueue(request: Request): Promise<boolean> {
     const { message } = request;
-    const userId = message.from?.id ?? null;
-    const guest = message.guest_query_id !== undefined;
-    const economyEnabled =
-      !guest && !message.from?.is_bot && this.router.isLeylobucksEnabled(userId);
-    const admission = this.state.enqueue(
-      {
-        updateId: request.updateId,
-        eventSeq: request.seq,
-        message,
-        prompt: request.prompt,
-        resumeThreadId: request.resumeThreadId,
-        contextMode: request.contextMode,
-        botExchanges: request.botExchanges,
-      },
-      economyEnabled,
-    );
-    if (admission.kind === "blocked") {
-      await this.router.reply(message, leylobucksBlockedMessage(admission.statusView));
-      return false;
-    }
+    const admission = this.state.enqueue({
+      updateId: request.updateId,
+      eventSeq: request.seq,
+      message,
+      prompt: request.prompt,
+      resumeThreadId: request.resumeThreadId,
+      contextMode: request.contextMode,
+      botExchanges: request.botExchanges,
+    });
     if (admission.kind === "duplicate") return false;
+    const guest = message.guest_query_id !== undefined;
     this.router.onEnqueued();
     if (!guest) void this.activity.acknowledgeWork(message);
     return true;
@@ -209,7 +194,6 @@ export class RequestRouter {
       return true;
     }
     if (await handleTriggerCommand(state, updateId, message, bot.username, reply)) return true;
-    if (await this.router.economy.handle(message, userId, updateId)) return true;
     const cancelledMessageId = cancelTaskMessageId(message, bot.username);
     if (cancelledMessageId !== null) {
       await reply(
@@ -239,7 +223,7 @@ export class RequestRouter {
       return true;
     }
     if (isHelpCommand(message, bot.username)) {
-      await reply(helpMessage(this.router.isLeylobucksEnabled(userId)));
+      await reply(helpMessage());
       return true;
     }
     return false;
