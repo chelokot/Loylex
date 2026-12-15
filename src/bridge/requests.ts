@@ -36,13 +36,20 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
+function textOrNull(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  return isText(value) ? value : undefined;
+}
+
 export function statusCreate(body: Fields): StatusCreate | null {
   const replyTo = idOrNull(body.replyTo);
   const messageThreadId = idOrNull(body.messageThreadId);
+  const guestQueryId = textOrNull(body.guestQueryId);
   if (
     !isId(body.chatId) ||
     replyTo === undefined ||
     messageThreadId === undefined ||
+    guestQueryId === undefined ||
     !isText(body.markdown) ||
     !isPositive(body.leaseSeconds) ||
     (body.origin !== null && !isText(body.origin))
@@ -52,6 +59,7 @@ export function statusCreate(body: Fields): StatusCreate | null {
     chatId: body.chatId,
     replyTo,
     messageThreadId,
+    guestQueryId,
     markdown: body.markdown,
     leaseSeconds: body.leaseSeconds,
     origin: body.origin,

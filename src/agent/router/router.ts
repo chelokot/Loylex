@@ -164,6 +164,8 @@ export class Router {
       return;
     }
     if (update.message) await this.#requests.handle(update.update_id, seq, update.message);
+    if (update.guest_message)
+      await this.#requests.handleGuest(update.update_id, seq, update.guest_message);
   }
 
   async #callback(update: TelegramUpdate, seq: number): Promise<void> {

@@ -315,6 +315,68 @@ test("by default, a group status shows the work while it runs and keeps only the
   expect(statusEdits()[1]).not.toContain("<code>uptime</code>");
 }, 15_000);
 
+test("a guest mention outside our chats gets one guest message: its status, then the reply that replaces it", async () => {
+  stack = await startStack();
+  const outsider: TelegramChat = { id: -100777, type: "supergroup", title: "Outside" };
+  const guestMessages = () =>
+    stack.bridge.telegram.calls
+      .filter(
+        (call) =>
+          call.method === "answerGuestQuery" ||
+          (call.method === "editMessageText" && call.params.inline_message_id !== undefined),
+      )
+      .map((call) =>
+        call.method === "answerGuestQuery"
+          ? {
+              target: call.params.guest_query_id,
+              markdown: (
+                call.params.result as {
+                  input_message_content: { rich_message: { markdown: string } };
+                }
+              ).input_message_content.rich_message.markdown,
+            }
+          : {
+              target: call.params.inline_message_id,
+              markdown: (call.params.rich_message as { markdown: string }).markdown,
+            },
+      );
+  let silent: { code: number } | null = null;
+  stack.script = async (_run, session) => {
+    await until(() => guestMessages().length === 1);
+    silent = await session.cli("silent");
+    await session.cli("send", String(outsider.id), "гостевой ответ");
+  };
+  await stack.start();
+  const guest = (chat: TelegramChat, guestQueryId: string) =>
+    stack.bridge.telegram.message(chat.id, "@loylex_bot что это?", {
+      chat,
+      from: alice,
+      guest_query_id: guestQueryId,
+      reply_to_message: stack.bridge.telegram.message(chat.id, "исходное сообщение", { chat }),
+    });
+  stack.bridge.telegram.push({ guest_message: guest({ id: alice.id, type: "private" }, "q-dm") });
+  stack.bridge.telegram.push({ guest_message: guest(outsider, "q-group") });
+
+  await eventually(() => expect(guestMessages().at(-1)?.markdown).toBe("гостевой ответ"), 10_000);
+  expect(guestMessages()[0]).toMatchObject({ target: "q-group" });
+  expect(guestMessages()[0]?.markdown).toContain("Ход работы");
+  expect(
+    guestMessages()
+      .slice(1)
+      .map((message) => message.target),
+  ).toEqual(
+    guestMessages()
+      .slice(1)
+      .map(() => "inline-q-group"),
+  );
+  expect(silent).toMatchObject({ code: 1 });
+  expect(stack.runs).toHaveLength(1);
+  expect(stack.runs[0]?.prompt).toContain("исходное сообщение");
+  expect(stack.runs[0]?.prompt).toContain("Guest mode");
+  expect(stack.bridge.telegram.callsOf("sendRichMessage")).toEqual([]);
+  expect(stack.bridge.telegram.callsOf("setMessageReaction")).toEqual([]);
+}, 15_000);
+
 test("approval callbacks are answered by the bridge alone, and the formerly excluded private chat is served like any other", async () => {
   stack = await startStack();
   const formerlyExcluded = 849670500;

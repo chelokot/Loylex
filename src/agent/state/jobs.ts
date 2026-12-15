@@ -55,8 +55,8 @@ export abstract class StateJobs extends StateLeylobucks {
           INSERT INTO jobs (
             update_id, event_seq, chat_id, chat_type, message_id, message_thread_id, user_id,
             prompt, resume_thread_id, context_mode, attachments_json, bot_exchanges,
-            economy_balance_after, catgirl_mode, catgirl_messages_left, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            economy_balance_after, catgirl_mode, catgirl_messages_left, created_at, guest_query_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           RETURNING id
         `)
         .get(
@@ -76,6 +76,7 @@ export abstract class StateJobs extends StateLeylobucks {
           economy?.catgirlMode ? 1 : 0,
           economy === null ? 0 : economy.catgirlMessagesLeft,
           now,
+          message.guest_query_id ?? null,
         );
       if (!job) {
         throw new Error(`Unable to create job for update ${request.updateId}`);

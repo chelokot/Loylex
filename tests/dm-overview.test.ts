@@ -34,6 +34,8 @@ beforeEach(() => {
       approvalTarget: () => ({ chatId: 0, replyTo: 0, messageThreadId: null }),
       recordSent: () => {},
       markSilent: () => {},
+      guestChat: () => null,
+      replyAsGuest: async () => {},
     },
   });
   dreamdb = new FakeDreamdb().withCollections();

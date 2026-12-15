@@ -107,6 +107,7 @@ export type JobRow = {
   economy_balance_after: number | null;
   catgirl_mode: number;
   catgirl_messages_left: number;
+  guest_query_id: string | null;
 };
 
 export type LeylobucksAccountRow = {

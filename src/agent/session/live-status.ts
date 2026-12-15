@@ -46,6 +46,7 @@ export class LiveStatus {
       chatId: this.job.chatId,
       replyTo: this.job.chatType === "private" ? null : this.job.messageId,
       messageThreadId: this.job.messageThreadId,
+      guestQueryId: this.job.guestQueryId ?? null,
       markdown: this.#lastDocument,
       leaseSeconds: statusLeaseSeconds,
       origin: statusOrigin(this.job.id),
@@ -82,6 +83,13 @@ export class LiveStatus {
         statusUpdateTimeoutMs,
       )
       .catch((error) => warn(this.job.id, "status_update_failed", error));
+  }
+
+  // A guest owns one message in the chat, so its reply replaces the status for good.
+  async reply(markdown: string): Promise<void> {
+    if (this.#statusId === null) throw new Error("the guest reply has no status message");
+    await this.bridge.finishStatus(this.#statusId, { keep: true, markdown });
+    this.#statusId = null;
   }
 
   async finish(footer: string | null): Promise<void> {

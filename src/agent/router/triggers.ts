@@ -64,9 +64,22 @@ function mentionsBot(text: string, username: string): boolean {
   ).test(text);
 }
 
+function withQuote(quote: string | undefined, prompt: string): string {
+  const text = quote?.trim();
+  return text ? `> In reply to: ${JSON.stringify(text)}\n${prompt}` : prompt;
+}
+
 export function promptWithQuote(message: TelegramMessage, prompt: string): string {
-  const quote = message.quote?.text.trim();
-  return quote ? `> In reply to: ${JSON.stringify(quote)}\n${prompt}` : prompt;
+  return withQuote(message.quote?.text, prompt);
+}
+
+// A guest sees no chat history, so the message it was summoned under travels with the prompt.
+export function guestPrompt(message: TelegramMessage): string {
+  const reply = message.reply_to_message;
+  return withQuote(
+    message.quote?.text ?? (reply && agentMessageText(reply)),
+    agentMessageText(message).trim() || emptyPrompt,
+  );
 }
 
 export function isSlashCommand(message: TelegramMessage): boolean {

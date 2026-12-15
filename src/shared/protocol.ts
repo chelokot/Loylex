@@ -40,6 +40,7 @@ export type StatusCreate = {
   chatId: number;
   replyTo: number | null;
   messageThreadId: number | null;
+  guestQueryId: string | null;
   markdown: string;
   leaseSeconds: number;
   origin: string | null;

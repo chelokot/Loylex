@@ -126,6 +126,7 @@ export abstract class StateJobClaims extends StateJobs {
           : this.replyContext(job.chat_id, job.message_id, job.resume_thread_id, contextIds),
       attachments: JSON.parse(job.attachments_json) as JsonValue[],
       ...(job.bot_exchanges > 0 ? { botExchangesLeft: botChainLimit - job.bot_exchanges } : {}),
+      ...(job.guest_query_id === null ? {} : { guestQueryId: job.guest_query_id }),
       ...(!leylobucksEnabled || job.economy_balance_after === null
         ? {}
         : {
