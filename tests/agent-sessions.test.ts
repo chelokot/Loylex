@@ -76,7 +76,7 @@ test("the live status is created with a lease, streamed and removed at the end",
   expect(richDetails(String(status?.markdown), true).blocks).toEqual([
     workAction("Listed files", "."),
   ]);
-  expect(status?.finished?.keep).toBe(true);
+  expect(status?.finished?.keep).toBe(false);
 });
 
 test("a hanging status renew neither holds back the job lease heartbeat nor piles up", async () => {

@@ -60,6 +60,7 @@ describe("idle Loylebucks", () => {
 
   test("persists auto hiding through restart and wakes on a balance command", async () => {
     const first = setup();
+    first.database.setLeylobucksEnabled(7, true);
     idle(first.activity);
     expect(first.mode.isEnabled(7)).toBe(false);
     const restarted = setup(first.path);
@@ -79,6 +80,7 @@ describe("idle Loylebucks", () => {
 
   test("quiz commands, answer buttons and purchases wake auto-hidden accounts", async () => {
     const { database, activity, mode, commands } = setup();
+    database.setLeylobucksEnabled(7, true);
     database.testBumpLeylobucks(7, 1030);
     idle(activity);
     await commands.handle(message("/quiz"), 7, 1);

@@ -20,6 +20,18 @@ export abstract class StateSchema extends StateConnection {
     const fresh =
       this.connection.query("SELECT 1 FROM sqlite_master WHERE name = 'router_state'").get() ===
       null;
+    const leylobucksOptOutDefault =
+      this.connection
+        .query("SELECT 1 FROM pragma_table_info('leylobucks_accounts') WHERE name = 'enabled'")
+        .get() !== null;
+    if (leylobucksOptOutDefault) {
+      this.connection.exec(`
+        DROP TRIGGER leylobucks_manual_mode_activity;
+        ALTER TABLE leylobucks_accounts DROP COLUMN enabled;
+        ALTER TABLE leylobucks_accounts
+          ADD COLUMN opted_in INTEGER NOT NULL DEFAULT 0 CHECK (opted_in IN (0, 1));
+      `);
+    }
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS router_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -150,7 +162,7 @@ export abstract class StateSchema extends StateConnection {
         catgirl_messages INTEGER NOT NULL DEFAULT 0,
         next_quiz_size INTEGER NOT NULL DEFAULT 5 CHECK (next_quiz_size >= 5),
         quiz_attempt INTEGER NOT NULL DEFAULT 0 CHECK (quiz_attempt >= 0),
-        enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        opted_in INTEGER NOT NULL DEFAULT 0 CHECK (opted_in IN (0, 1)),
         updated_at INTEGER NOT NULL
       );
 
@@ -186,10 +198,10 @@ export abstract class StateSchema extends StateConnection {
         auto_hidden INTEGER NOT NULL DEFAULT 0 CHECK (auto_hidden IN (0, 1))
       );
 
-      -- Separate from the explicit enabled preference: waking an idle account must never
+      -- Separate from the explicit opt-in preference: waking an idle account must never
       -- undo a manual /bucks off. Ordinary earnings and response footers are not activity.
       CREATE TRIGGER IF NOT EXISTS leylobucks_manual_mode_activity
-      AFTER UPDATE OF enabled ON leylobucks_accounts
+      AFTER UPDATE OF opted_in ON leylobucks_accounts
       BEGIN
         INSERT INTO leylobucks_activity (user_id, last_interaction_at, auto_hidden)
         VALUES (NEW.user_id, NEW.updated_at, 0)

@@ -13,9 +13,9 @@ export class LeylobucksMode {
   ) {}
 
   isEnabled(userId: number | null): boolean {
-    return userId === null
-      ? true
-      : this.store.isEnabled(userId) && (this.activity?.isVisible(userId) ?? true);
+    return (
+      userId !== null && this.store.isEnabled(userId) && (this.activity?.isVisible(userId) ?? true)
+    );
   }
 
   interact(userId: number): void {

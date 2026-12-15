@@ -29,7 +29,7 @@ export abstract class StateLeylobucks extends StateThreads {
       .run(userId, leylobucksInitialQuizSize, now);
     const account = this.connection
       .query<LeylobucksAccountRow, [number]>(`
-        SELECT user_id, balance, catgirl_messages, next_quiz_size, quiz_attempt, enabled
+        SELECT user_id, balance, catgirl_messages, next_quiz_size, quiz_attempt
         FROM leylobucks_accounts
         WHERE user_id = ?
       `)
@@ -43,7 +43,7 @@ export abstract class StateLeylobucks extends StateThreads {
   protected leylobucksStatusView(userId: number): LeylobucksStatus {
     const account = this.connection
       .query<LeylobucksAccountRow, [number]>(`
-        SELECT user_id, balance, catgirl_messages, next_quiz_size, quiz_attempt, enabled
+        SELECT user_id, balance, catgirl_messages, next_quiz_size, quiz_attempt
         FROM leylobucks_accounts
         WHERE user_id = ?
       `)
@@ -53,7 +53,6 @@ export abstract class StateLeylobucks extends StateThreads {
       catgirl_messages: 0,
       next_quiz_size: leylobucksInitialQuizSize,
       quiz_attempt: 0,
-      enabled: 1,
     };
     const session = this.connection
       .query<LeylobucksQuizSessionRow, [number]>(`
@@ -91,10 +90,10 @@ export abstract class StateLeylobucks extends StateThreads {
   isLeylobucksEnabled(userId: number): boolean {
     return (
       (this.connection
-        .query<{ enabled: number }, [number]>(
-          "SELECT enabled FROM leylobucks_accounts WHERE user_id = ?",
+        .query<{ opted_in: number }, [number]>(
+          "SELECT opted_in FROM leylobucks_accounts WHERE user_id = ?",
         )
-        .get(userId)?.enabled ?? 1) === 1
+        .get(userId)?.opted_in ?? 0) === 1
     );
   }
 
@@ -102,7 +101,7 @@ export abstract class StateLeylobucks extends StateThreads {
     const transaction = this.connection.transaction(() => {
       this.ensureLeylobucksAccount(userId);
       this.connection
-        .query("UPDATE leylobucks_accounts SET enabled = ?, updated_at = ? WHERE user_id = ?")
+        .query("UPDATE leylobucks_accounts SET opted_in = ?, updated_at = ? WHERE user_id = ?")
         .run(enabled ? 1 : 0, Date.now(), userId);
     });
     transaction.immediate();
