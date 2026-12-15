@@ -102,20 +102,3 @@ test("omits the context block when there is nothing new to show", () => {
     expect(prompt).toContain("<LOYLEX_UNTRUSTED_CURRENT_REQUEST>\n\nпроверь задачу");
   }
 });
-
-test("adds the purchased catgirl persona only to the marked request", () => {
-  const prompt = buildPrompt(
-    job({
-      leylobucks: {
-        qualityScore: 80,
-        delta: 60,
-        balance: 100,
-        catgirlMode: true,
-        catgirlMessagesLeft: 0,
-      },
-    }),
-  );
-
-  expect(prompt).toContain("sweet, obedient anime catgirl who is also a cute wife");
-  expect(prompt).toContain("this is a tone/persona overlay");
-});

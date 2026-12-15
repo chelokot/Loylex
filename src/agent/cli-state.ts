@@ -2,7 +2,7 @@ import { chatIdArgument, positiveIdArgument } from "./cli-router.ts";
 import { stateDatabasePath } from "./config.ts";
 import { StateDatabase } from "./state/database.ts";
 
-export type StateCommand = "usage" | "bucks-mode" | "trigger";
+export type StateCommand = "usage" | "trigger";
 
 function usageReport(database: StateDatabase, arguments_: string[]): unknown {
   const usage = "Usage: loylex usage [CHAT_ID] [LIMIT]";
@@ -13,15 +13,6 @@ function usageReport(database: StateDatabase, arguments_: string[]): unknown {
     rawChatId === undefined ? null : chatIdArgument(rawChatId, usage),
     limit,
   );
-}
-
-function bucksMode(database: StateDatabase, arguments_: string[]): unknown {
-  const usage = "Usage: loylex bucks-mode USER_ID on|off";
-  const [rawUserId, mode] = arguments_;
-  const userId = positiveIdArgument(rawUserId, usage);
-  if ((mode !== "on" && mode !== "off") || arguments_.length !== 2) throw new Error(usage);
-  database.setLeylobucksEnabled(userId, mode === "on");
-  return { userId, enabled: mode === "on" };
 }
 
 function trigger(database: StateDatabase, arguments_: string[]): unknown {
@@ -35,7 +26,7 @@ function trigger(database: StateDatabase, arguments_: string[]): unknown {
   return database.triggerNames();
 }
 
-const stateCommands = { usage: usageReport, "bucks-mode": bucksMode, trigger };
+const stateCommands = { usage: usageReport, trigger };
 
 export function runStateCommand(command: StateCommand, arguments_: string[]): unknown {
   const database = new StateDatabase(stateDatabasePath());

@@ -1,13 +1,6 @@
 import { messageText } from "../../shared/message-text.ts";
 import type { JsonValue, TelegramMessage, TelegramUser } from "../../shared/types.ts";
-import type { LeylobucksQuizQuestion } from "../economy/leylobucks.ts";
-import type {
-  LeylobucksQuizQuestionView,
-  LeylobucksQuizReview,
-  UnknownRecord,
-  UsageAggregateRow,
-  UsageTotals,
-} from "./types.ts";
+import type { UnknownRecord, UsageAggregateRow, UsageTotals } from "./types.ts";
 
 export function usageTotals(row: UsageAggregateRow): UsageTotals {
   const inputTokens = row.input_tokens ?? 0;
@@ -131,42 +124,4 @@ export function replyMedia(message: TelegramMessage): JsonValue[] {
 
 export function jobMedia(message: TelegramMessage): JsonValue[] {
   return [...media(message), ...replyMedia(message)];
-}
-
-export function leylobucksQuestionView(
-  question: LeylobucksQuizQuestion,
-): LeylobucksQuizQuestionView {
-  return {
-    category: question.category,
-    prompt: question.prompt,
-    options: question.options,
-    correctIndex: question.correctIndex,
-  };
-}
-
-export function parseQuizAnswers(value: string): Array<number | null> {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed)
-      ? parsed.map((answer) =>
-          typeof answer === "number" && Number.isSafeInteger(answer) ? answer : null,
-        )
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function quizReview(
-  questions: readonly LeylobucksQuizQuestion[],
-  answers: readonly (number | null)[],
-): LeylobucksQuizReview[] {
-  return questions.map((question, questionIndex) => {
-    const answerIndex = answers[questionIndex] ?? null;
-    return {
-      question: leylobucksQuestionView(question),
-      answerIndex,
-      correct: answerIndex === question.correctIndex,
-    };
-  });
 }

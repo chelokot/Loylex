@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BridgeClient } from "../src/agent/bridge.ts";
 import { type SessionSocket, startSessionSocket } from "../src/agent/session/socket.ts";
-import { StateDatabase } from "../src/agent/state/database.ts";
 import { FakeBridge } from "./support/fake-bridge.ts";
 import { FakeDreamdb, fakeDreamdbReadKey } from "./support/fake-dreamdb.ts";
 
@@ -403,20 +402,10 @@ test("query refuses every endpoint except search, query, aggregate and documents
   expect([...dreamdbSync.requests, ...dreamdbSearch.requests]).toEqual([]);
 });
 
-test("trigger, bucks-mode and usage edit the agent state database", async () => {
+test("trigger and usage edit the agent state database", async () => {
   await succeeds("trigger", "add", "Лойлекс");
   expect(JSON.parse(await succeeds("trigger", "list"))).toContain("лойлекс");
   expect(JSON.parse(await succeeds("trigger", "remove", "лойлекс"))).not.toContain("лойлекс");
-  expect(JSON.parse(await succeeds("bucks-mode", "42", "on"))).toEqual({
-    userId: 42,
-    enabled: true,
-  });
-  const database = new StateDatabase(join(directory, "state.sqlite"));
-  try {
-    expect(database.isLeylobucksEnabled(42)).toBe(true);
-  } finally {
-    database.close();
-  }
   expect(JSON.parse(await succeeds("usage", "-100", "5"))).toHaveProperty("summary");
 });
 

@@ -199,41 +199,13 @@ test("a state error while routing a request fails the event, and the request run
   await until(() => harness.runs.length === 1);
 });
 
-test("a purchase is charged once when its decision is replayed after the event failed to commit", async () => {
-  harness = new AgentHarness(new FakeBridge());
-  await harness.start();
-  const chat: TelegramChat = { id: alice.id, type: "private" };
-  harness.bridge.message(chat, alice, "/bucks on");
-  harness.bridge.message(chat, alice, "/test_bump 1000");
-  await until(() => harness.bridge.cursor === harness.bridge.events.length);
-  const state = new Database(harness.config.stateDatabasePath);
-  state.exec(
-    "CREATE TRIGGER fail_commit BEFORE UPDATE ON router_state BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
-  );
-  harness.bridge.message(chat, alice, "/bucks buy 100");
-  await until(() => harness.bridge.hellos.length === 3);
-  state.exec("DROP TRIGGER fail_commit");
-  await until(() => harness.bridge.cursor === harness.bridge.events.length);
-  expect(
-    state.query("SELECT balance FROM leylobucks_accounts WHERE user_id = ?").get(alice.id),
-  ).toEqual({ balance: 900 });
-  state.close();
-});
-
 test("v1 state is imported once on first start", async () => {
   harness = new AgentHarness(new FakeBridge());
   const legacy = Object.fromEntries(
-    [
-      "jobs",
-      "job_steers",
-      "outbound_messages",
-      "leylobucks_accounts",
-      "leylobucks_activity",
-      "leylobucks_quiz_sessions",
-      "leylobucks_transactions",
-      "mines_players",
-      "user_progress",
-    ].map((table) => [table, []]),
+    ["jobs", "job_steers", "outbound_messages", "mines_players", "user_progress"].map((table) => [
+      table,
+      [],
+    ]),
   ) as unknown as LegacyExport;
   legacy.jobs.push({
     id: 7,

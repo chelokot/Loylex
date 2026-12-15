@@ -1,11 +1,5 @@
-import type {
-  AgentContextMode,
-  AgentJob,
-  AgentJobLeylobucks,
-  TelegramMessage,
-} from "../../shared/types.ts";
+import type { AgentContextMode, AgentJob, TelegramMessage } from "../../shared/types.ts";
 import type { AgentTokenUsage } from "../../shared/usage.ts";
-import type { LeylobucksPackage, LeylobucksQuizQuestion } from "../economy/leylobucks.ts";
 
 export const jobLeaseDurationMs = 60_000;
 export const albumSettleMs = 2_000;
@@ -102,81 +96,10 @@ export type JobRow = {
   context_mode: AgentContextMode;
   attachments_json: string;
   bot_exchanges: number;
-  economy_quality: number | null;
-  economy_delta: number;
-  economy_balance_after: number | null;
-  catgirl_mode: number;
-  catgirl_messages_left: number;
   guest_query_id: string | null;
 };
 
-export type LeylobucksAccountRow = {
-  user_id: number;
-  balance: number;
-  catgirl_messages: number;
-  next_quiz_size: number;
-  quiz_attempt: number;
-};
-
-export type LeylobucksQuizSessionRow = {
-  user_id: number;
-  question_count: number;
-  questions_json: string;
-  answers_json: string;
-  question_index: number;
-  correct_count: number;
-  attempt: number;
-};
-
-export type LeylobucksQuizQuestionView = Omit<LeylobucksQuizQuestion, "id" | "difficulty">;
-
-export type LeylobucksQuizReview = {
-  question: LeylobucksQuizQuestionView;
-  answerIndex: number | null;
-  correct: boolean;
-};
-
-export type LeylobucksStatus = {
-  userId: number;
-  balance: number;
-  catgirlMessages: number;
-  nextQuizSize: number;
-  quiz: {
-    questionCount: number;
-    questionIndex: number;
-    correctCount: number;
-    question: LeylobucksQuizQuestionView;
-  } | null;
-};
-
-export type LeylobucksPurchaseResult = {
-  status: "purchased" | "invalid_package" | "in_debt" | "insufficient";
-  package: LeylobucksPackage | null;
-  statusView: LeylobucksStatus;
-};
-
-export type LeylobucksTestBumpResult = {
-  amount: number;
-  statusView: LeylobucksStatus;
-};
-
-export type LeylobucksQuizAction = {
-  kind: "started" | "in_progress" | "next" | "invalid_answer" | "passed" | "failed";
-  status: LeylobucksStatus;
-  question: LeylobucksQuizQuestionView | null;
-  review: LeylobucksQuizReview[] | null;
-  correct: boolean | null;
-  questionCount: number | null;
-  correctCount: number | null;
-  nextQuizSize: number | null;
-};
-
-export type LeylobucksJobEconomy = AgentJobLeylobucks;
-
-export type EnqueueResult =
-  | { kind: "queued"; jobId: number; economy: LeylobucksJobEconomy | null }
-  | { kind: "duplicate" }
-  | { kind: "blocked"; statusView: LeylobucksStatus };
+export type EnqueueResult = { kind: "queued"; jobId: number } | { kind: "duplicate" };
 
 export type MessageContextRow = {
   seq: number;

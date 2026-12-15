@@ -39,14 +39,7 @@ export async function startAgent(
     await loadOrCreateSigningKey(config.packerGameKeyPath),
   );
   const router = new Router(state, telegram, bot, packer);
-  const runner = new JobRunner({
-    config,
-    state,
-    bridge,
-    telegram,
-    runners,
-    isLeylobucksEnabled: (userId) => router.isLeylobucksEnabled(userId),
-  });
+  const runner = new JobRunner({ config, state, bridge, telegram, runners });
   router.onEnqueued = () => runner.wake();
   const socket = startSessionSocket({
     path: config.routerSocketPath,

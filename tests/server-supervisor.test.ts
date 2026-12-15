@@ -241,10 +241,6 @@ test("the legacy export reads the v1 tables that move to the agent from a read-o
   expect(Object.keys(exported).sort()).toEqual([
     "job_steers",
     "jobs",
-    "leylobucks_accounts",
-    "leylobucks_activity",
-    "leylobucks_quiz_sessions",
-    "leylobucks_transactions",
     "mines_players",
     "outbound_messages",
     "user_progress",

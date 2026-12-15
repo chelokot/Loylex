@@ -130,7 +130,7 @@ describe("StateDatabase threads", () => {
     const unrelatedJob = queued(request(database, message(3, "другая задача"), "другая"));
 
     expect(claim(database, generation + 1).messageId).toBe(3);
-    expect(database.claimNext(generation + 2, 10, () => true)).toBeNull();
+    expect(database.claimNext(generation + 2, 10)).toBeNull();
     database.complete(firstJob, generation, "thread-123", null);
     expect(claim(database, generation + 2).messageId).toBe(2);
     database.complete(unrelatedJob, generation + 1, "thread-456", null);

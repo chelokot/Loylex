@@ -55,7 +55,7 @@ The full contract is [docs/v2.md](docs/v2.md).
 | `loylex-gateway-data` | The v1 database, mounted read-only into the bridge for the one-time migration |
 | `loylex-bridge-data` | Event log, cursors, live statuses, archive edit counts |
 | `loylex-dreamdb` | The dreamdb catalog and `auth.json` |
-| `loylex-agent-home` | State database (jobs, threads, triggers, economy, session log), provider logins and sessions |
+| `loylex-agent-home` | State database (jobs, threads, triggers, games, session log), provider logins and sessions |
 | `loylex-memory` | `/memory`: the optional fact cache in `buckets` and private notes |
 | `loylex-workspace` | The Loylex clone and every other project |
 
@@ -77,7 +77,7 @@ Archives never leave the host.
   it sends the text to the running turn without interrupting it.
 - `/stop` (as a reply, or alone for your latest task) and `/cancel_N` cancel; `/tasks` lists the
   five latest jobs in the chat; `/resume_N` continues an earlier task; `/progress` keeps the work
-  history after your answers (off by default); `/mines` and `/bucks` are the games and the economy.
+  history after your answers (off by default); `/mines` and `/packer` are the games.
 - An operator 👎 on a finished answer queues one recovery turn that resumes the thread, finds the
   cause, fixes it durably and reruns the task.
 - A reply chain with another bot stops after 10 exchanges.
@@ -106,7 +106,6 @@ and forwards it to the bridge.
 | `memory describe\|search\|query` | Read the session log |
 | `metrics` | Bridge metrics |
 | `usage [CHAT_ID] [LIMIT]` | Token usage by user, topic, thread and day |
-| `bucks-mode USER_ID on\|off` | Economy mode for one user |
 | `trigger list\|add NAME\|remove NAME` | Trigger names |
 | `t3 …` | Operator-approved work on T3 Code machines |
 

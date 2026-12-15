@@ -31,7 +31,7 @@ describe("StateDatabase jobs", () => {
     expect(database.isJobCancelled(runningJobId)).toBe(true);
     database.complete(runningJobId, generation, "thread-123", null);
     expect(database.listRecentJobs(-10042)[1]?.state).toBe("cancelled");
-    expect(database.claimNext(generation, 10, () => true)).toBeNull();
+    expect(database.claimNext(generation, 10)).toBeNull();
     database.close();
   });
 
@@ -246,7 +246,7 @@ test("a reply to a running turn steers it and keeps its own job only as the fall
   expect(database.queueFollowUpSteer(reply(2, "also check memory", "thread-live"), 1)).toBe(
     running,
   );
-  expect(database.claimNext(generation, 10, () => true)).toBeNull();
+  expect(database.claimNext(generation, 10)).toBeNull();
   const acceptedSteers = database.pendingSteers(running);
   expect(acceptedSteers).toMatchObject([
     { messageId: 2, replyToMessageId: 1, userId: 7, prompt: "also check memory" },

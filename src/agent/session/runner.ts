@@ -1,13 +1,10 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { unavailableAssessment } from "../../shared/assessment.ts";
 import type { AgentEvent, AgentJob, TelegramMessage } from "../../shared/types.ts";
-import { type AgentTokenUsage, addAgentTokenUsage } from "../../shared/usage.ts";
+import type { AgentTokenUsage } from "../../shared/usage.ts";
 import type { AgentProvider } from "../agent-run.ts";
-import { assessConversation } from "../assessment.ts";
 import { stageAttachments } from "../attachments.ts";
 import type { BridgeClient } from "../bridge.ts";
 import type { AgentConfig } from "../config.ts";
-import { leylobucksFooter } from "../economy/economy-presentation.ts";
 import { OperatorStandards } from "../operator-standards.ts";
 import {
   executeJobWithFallback,
@@ -33,7 +30,6 @@ export type JobRunnerOptions = {
   bridge: BridgeClient;
   telegram: Telegram;
   runners: Record<AgentProvider, ProviderRunner>;
-  isLeylobucksEnabled(userId: number | null): boolean;
 };
 
 export class JobRunner {
@@ -108,13 +104,13 @@ export class JobRunner {
   }
 
   async run(): Promise<void> {
-    const { config, state, isLeylobucksEnabled } = this.options;
+    const { config, state } = this.options;
     while (this.#claiming) {
       if (this.#active.size >= config.maxConcurrentJobs) {
         await Promise.race(this.#active);
         continue;
       }
-      const job = state.claimNext(this.#leaseOwner, config.contextMessages, isLeylobucksEnabled);
+      const job = state.claimNext(this.#leaseOwner, config.contextMessages);
       if (job) {
         const task: Promise<void> = this.#process(job).finally(() => this.#active.delete(task));
         this.#active.add(task);
@@ -206,12 +202,9 @@ export class JobRunner {
       record("final", executed.result.answer, null);
       usage = executed.usage ?? executed.result.usage ?? usage;
       if (cancellation.signal.aborted) return;
-      const footer = await this.#settleEconomy(job, cancellation.signal, (evaluation) => {
-        usage = usage ? addAgentTokenUsage(usage, evaluation) : evaluation;
-      });
       if (!state.jobReplied(job.id)) await this.#notify(job, status, missingReplyNotice);
       state.complete(job.id, this.#leaseOwner, threadId, usage);
-      await status.finish(footer);
+      await status.finish();
     } catch (error) {
       if (cancellation.signal.aborted || state.isJobCancelled(job.id)) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -219,31 +212,16 @@ export class JobRunner {
       record("failure", message, null);
       await this.#notify(job, status, failureMessage(message));
       state.fail(job.id, this.#leaseOwner, message, usage, threadId);
-      await status.finish(null);
+      await status.finish();
     } finally {
       this.#sessions.delete(token);
       this.#guests.delete(job.id);
       cancellation.abort();
       await monitor;
       await staged?.cleanup();
-      if (state.isJobCancelled(job.id)) await status.finish(null);
+      if (state.isJobCancelled(job.id)) await status.finish();
       await steers.notifyUndelivered();
     }
-  }
-
-  async #settleEconomy(
-    job: AgentJob,
-    signal: AbortSignal,
-    onUsage: (usage: AgentTokenUsage) => void,
-  ): Promise<string | null> {
-    const { config, state, isLeylobucksEnabled } = this.options;
-    if (!job.leylobucks || !isLeylobucksEnabled(job.userId)) return null;
-    const assessment = job.leylobucks.pendingAssessment
-      ? await assessConversation(config, job, signal, onUsage).catch(() => unavailableAssessment)
-      : unavailableAssessment;
-    state.settleLeylobucksAssessment(job.id, assessment);
-    const economy = state.jobEconomy(job.id);
-    return economy ? leylobucksFooter(economy) : null;
   }
 
   async #notify(job: AgentJob, status: LiveStatus, markdown: string): Promise<void> {

@@ -2,10 +2,7 @@ import { messageText } from "../../shared/message-text.ts";
 import type { BridgeEvent, BridgeNotice } from "../../shared/protocol.ts";
 import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
 import { parseOrigin } from "../bridge.ts";
-import { LeylobucksActivity } from "../economy/leylobucks-activity.ts";
-import { LeylobucksCommands } from "../economy/leylobucks-commands.ts";
-import { LeylobucksMode } from "../economy/leylobucks-mode.ts";
-import { MinesGame } from "../economy/mines.ts";
+import { MinesGame } from "../games/mines.ts";
 import type { StateDatabase } from "../state/database.ts";
 import { type BotIdentity, type Telegram, TelegramApiError } from "../telegram.ts";
 import {
@@ -20,7 +17,6 @@ import type { PackerGame } from "./packer-game.ts";
 import { stopResultMessage } from "./presentation.ts";
 import { RequestRouter } from "./requests.ts";
 import { TaskList } from "./tasks.ts";
-import { parseQuizCallbackData } from "./triggers.ts";
 
 const messageRetentionCheckEvery = 500;
 
@@ -31,8 +27,6 @@ function log(event: string, fields: Record<string, unknown>): void {
 export class Router {
   onEnqueued: () => void = () => {};
   readonly #mines: MinesGame;
-  readonly #mode: LeylobucksMode;
-  readonly #economy: LeylobucksCommands;
   readonly #activity: ReturnType<typeof createMessageActivity>;
   readonly #requests: RequestRouter;
   readonly #tasks: TaskList;
@@ -44,16 +38,6 @@ export class Router {
     readonly packer: PackerGame,
   ) {
     this.#mines = new MinesGame(state.connection, telegram);
-    this.#mode = new LeylobucksMode(
-      {
-        isEnabled: (userId) => state.isLeylobucksEnabled(userId),
-        setEnabled: (userId, enabled) => state.setLeylobucksEnabled(userId, enabled),
-      },
-      new LeylobucksActivity(state.connection),
-    );
-    this.#economy = new LeylobucksCommands(state, this.#mode, bot.username, (message, markdown) =>
-      this.reply(message, markdown),
-    );
     this.#activity = createMessageActivity(telegram);
     this.#requests = new RequestRouter(this, state, bot, this.#activity);
     this.#tasks = new TaskList(state, telegram, (updateId, seq, message, resumeThreadId) =>
@@ -67,14 +51,6 @@ export class Router {
 
   get mines(): MinesGame {
     return this.#mines;
-  }
-
-  get economy(): LeylobucksCommands {
-    return this.#economy;
-  }
-
-  isLeylobucksEnabled(userId: number | null): boolean {
-    return this.#mode.isEnabled(userId);
   }
 
   async reply(message: TelegramMessage, markdown: string): Promise<void> {
@@ -175,14 +151,6 @@ export class Router {
     if (await this.#tasks.callback(callback, update.update_id, seq)) return;
     if (await this.#mines.callback(update)) return;
     await this.telegram.answerCallbackQuery(callback.id);
-    const answer = parseQuizCallbackData(callback.data);
-    const message = callback.message;
-    if (answer === null || message === undefined || callback.from.is_bot) return;
-    const markdown = this.#economy.quizAnswer(callback.from.id, answer, update.update_id);
-    if (markdown === null) return;
-    if ((await this.telegram.editRich(message.chat.id, message.message_id, markdown)) === null) {
-      await this.reply(message, markdown);
-    }
   }
 
   async #reaction(update: TelegramUpdate, seq: number): Promise<void> {
@@ -230,22 +198,17 @@ export class Router {
       );
       const unchanged = { steered, cancelled: [], queued: false };
       if (steered.length > 0) return unchanged;
-      const economyEnabled = this.isLeylobucksEnabled(userId);
-      if (economyEnabled && this.state.leylobucksStatus(userId).balance < 0) return unchanged;
       const cancelled = this.state.cancelJobsForMessage(message.chat.id, message.message_id);
       if (cancelled.length === 0) return unchanged;
-      const admission = this.state.enqueue(
-        {
-          updateId,
-          eventSeq: seq,
-          message,
-          prompt: editedInstructionPrompt(editedText),
-          resumeThreadId,
-          contextMode: "delta",
-          botExchanges: 0,
-        },
-        economyEnabled,
-      );
+      const admission = this.state.enqueue({
+        updateId,
+        eventSeq: seq,
+        message,
+        prompt: editedInstructionPrompt(editedText),
+        resumeThreadId,
+        contextMode: "delta",
+        botExchanges: 0,
+      });
       return { steered, cancelled, queued: admission.kind === "queued" };
     });
     if (outcome.steered.length > 0) {

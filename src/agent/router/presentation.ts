@@ -1,8 +1,6 @@
 import { visibleTerminalCommand } from "../../shared/terminal-command.ts";
 import { type Activity, commandActivity } from "../command-activity.ts";
 
-export * from "../economy/economy-presentation.ts";
-
 function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
@@ -118,8 +116,8 @@ export function failedDocument(status: string, error: string): string {
   return work ? `${work}\n\n${failureMessage(error)}` : failureMessage(error);
 }
 
-export function helpMessage(leylobucksEnabled = true): string {
-  const lines = [
+export function helpMessage(): string {
+  return [
     "# 🤖 Loylex — универсальный Linux-агент",
     "",
     "## Как общаться",
@@ -144,24 +142,32 @@ export function helpMessage(leylobucksEnabled = true): string {
     "| `/stop` | Без reply останавливает вашу последнюю активную задачу в этом чате; с reply — задачу рабочего ответа. |",
     "| `/cancel_ID` | Останавливает задачу по ID сообщения. |",
     "| `/resume_ID` | Продолжает прерванную задачу, если сохранился Codex-тред. |",
-  ];
-  if (leylobucksEnabled) {
-    lines.push(
-      "",
-      "## 💰 Лейлобаксы",
-      "",
-      "- `/bucks` — баланс и магазин.",
-      "- `/bucks buy 100` — купить 1 сообщение в режиме милой аниме-кошкодевочки-жены.",
-      "- `/bucks on` и `/bucks off` — включить или выключить режим только для себя.",
-      "- `/quiz` — пройти викторину в любое время.",
-    );
-  }
-  lines.push(
     "",
     "## Ввод",
     "",
     "Текст, изображения и файлы текущего сообщения передаются агенту через защищённый bridge.",
     "Для напоминаний и периодических действий можно попросить настроить cron/systemd timer на Linux-машине.",
-  );
-  return lines.join("\n");
+  ].join("\n");
+}
+
+export function resumeUnavailableMessage(): string {
+  return "Эту задачу пока нельзя продолжить: для неё не сохранился Codex-тред. Запусти её заново новым запросом.";
+}
+
+function taskCountLabel(count: number): string {
+  const moduloTen = count % 10;
+  const moduloHundred = count % 100;
+  if (moduloTen === 1 && moduloHundred !== 11) {
+    return "задача";
+  }
+  if (moduloTen >= 2 && moduloTen <= 4 && (moduloHundred < 10 || moduloHundred >= 20)) {
+    return "задачи";
+  }
+  return "задач";
+}
+
+export function stopResultMessage(cancelledCount: number): string {
+  return cancelledCount > 0
+    ? `**Работа остановлена**\n\nОтменено: ${cancelledCount} ${taskCountLabel(cancelledCount)}.`
+    : "Сейчас ничего не выполняется.";
 }

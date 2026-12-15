@@ -66,23 +66,20 @@ export function request(
   incoming: TelegramMessage,
   prompt: string,
   resumeThreadId: string | null = null,
-  options: { contextMode?: AgentContextMode; economy?: boolean; botExchanges?: number } = {},
+  options: { contextMode?: AgentContextMode; botExchanges?: number } = {},
 ): EnqueueResult {
   const seq = database.handledSeq() + 1;
   return database.commitEvent(seq, () => {
     database.cacheMessage(incoming, seq);
-    return database.enqueue(
-      {
-        updateId: seq,
-        eventSeq: seq,
-        message: incoming,
-        prompt,
-        resumeThreadId,
-        contextMode: options.contextMode ?? null,
-        botExchanges: options.botExchanges ?? 0,
-      },
-      options.economy ?? false,
-    );
+    return database.enqueue({
+      updateId: seq,
+      eventSeq: seq,
+      message: incoming,
+      prompt,
+      resumeThreadId,
+      contextMode: options.contextMode ?? null,
+      botExchanges: options.botExchanges ?? 0,
+    });
   });
 }
 
@@ -91,12 +88,8 @@ export function queued(result: EnqueueResult): number {
   return result.jobId;
 }
 
-export function claim(
-  database: StateDatabase,
-  owner = generation,
-  isLeylobucksEnabled: (userId: number | null) => boolean = () => true,
-): AgentJob {
-  const job = database.claimNext(owner, 10, isLeylobucksEnabled);
+export function claim(database: StateDatabase, owner = generation): AgentJob {
+  const job = database.claimNext(owner, 10);
   if (!job) throw new Error("Expected a pending job");
   return job;
 }

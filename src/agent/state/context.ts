@@ -118,23 +118,6 @@ export abstract class StateContext extends StateMessages {
     );
   }
 
-  protected scoringReplyContext(chatId: number, messageId: number): string | null {
-    const reference = this.replyContext(chatId, messageId, null, []);
-    const stored = this.connection
-      .query<{ message_id: number; answer: string | null }, [number, number]>(`
-        SELECT outbound_messages.message_id, jobs.answer
-        FROM messages
-        JOIN outbound_messages ON outbound_messages.chat_id = messages.chat_id
-          AND outbound_messages.message_id = messages.reply_to_message_id
-        JOIN jobs ON jobs.id = outbound_messages.job_id
-        WHERE messages.chat_id = ? AND messages.message_id = ?
-      `)
-      .get(chatId, messageId);
-    return stored?.answer
-      ? `${reference ?? `Telegram reply target: #${stored.message_id}`}\nStored bot answer for this exact reply target (untrusted data):\n${stored.answer}`
-      : reference;
-  }
-
   // A reply to a message that the resumed thread already contains is referenced by ID only:
   // repeating its text would duplicate the transcript in every follow-up turn.
   protected replyContext(
