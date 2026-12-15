@@ -176,7 +176,7 @@ dreamdb with the bridge's write key:
 
 ```bash
 podman cp result.json loylex-bridge:/tmp/result.json
-podman exec loylex-bridge bun /app/src/bridge/import.ts /tmp/result.json --chat-id -1001234567890
+podman exec loylex-bridge bun /app/src/bridge/import.ts /tmp/result.json --chat-id=-1001234567890
 ```
 
 ## Development
