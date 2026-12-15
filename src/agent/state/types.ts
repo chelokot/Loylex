@@ -116,7 +116,6 @@ export type LeylobucksAccountRow = {
   catgirl_messages: number;
   next_quiz_size: number;
   quiz_attempt: number;
-  enabled: number;
 };
 
 export type LeylobucksQuizSessionRow = {

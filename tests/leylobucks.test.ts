@@ -158,16 +158,51 @@ describe("StateDatabase Loylebucks", () => {
     const path = join(stateDirectory(), "state.sqlite");
     const first = new StateDatabase(path);
 
-    expect(first.isLeylobucksEnabled(7)).toBe(true);
-    first.setLeylobucksEnabled(7, false);
     expect(first.isLeylobucksEnabled(7)).toBe(false);
+    first.testBumpLeylobucks(7, 10);
+    expect(first.isLeylobucksEnabled(7)).toBe(false);
+    first.setLeylobucksEnabled(7, true);
+    expect(first.isLeylobucksEnabled(7)).toBe(true);
     first.close();
 
     const restarted = new StateDatabase(path);
-    expect(restarted.isLeylobucksEnabled(7)).toBe(false);
-    restarted.setLeylobucksEnabled(7, true);
     expect(restarted.isLeylobucksEnabled(7)).toBe(true);
+    restarted.setLeylobucksEnabled(7, false);
+    expect(restarted.isLeylobucksEnabled(7)).toBe(false);
     restarted.close();
+  });
+
+  test("turns off accounts stored with the old opt-out default and keeps their balances", () => {
+    const path = join(stateDirectory(), "state.sqlite");
+    const legacy = new StateDatabase(path);
+    legacy.testBumpLeylobucks(7, 25);
+    legacy.connection.exec(`
+      DROP TRIGGER leylobucks_manual_mode_activity;
+      ALTER TABLE leylobucks_accounts DROP COLUMN opted_in;
+      ALTER TABLE leylobucks_accounts
+        ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1));
+      CREATE TRIGGER leylobucks_manual_mode_activity
+      AFTER UPDATE OF enabled ON leylobucks_accounts
+      BEGIN
+        INSERT INTO leylobucks_activity (user_id, last_interaction_at, auto_hidden)
+        VALUES (NEW.user_id, NEW.updated_at, 0)
+        ON CONFLICT(user_id) DO UPDATE SET
+          last_interaction_at = excluded.last_interaction_at, auto_hidden = 0;
+      END;
+    `);
+    legacy.close();
+
+    const migrated = new StateDatabase(path);
+    expect(migrated.isLeylobucksEnabled(7)).toBe(false);
+    expect(migrated.leylobucksStatus(7).balance).toBe(25);
+    migrated.setLeylobucksEnabled(7, true);
+    expect(migrated.isLeylobucksEnabled(7)).toBe(true);
+    expect(
+      migrated.connection
+        .query("SELECT auto_hidden FROM leylobucks_activity WHERE user_id = ?")
+        .get(7),
+    ).toEqual({ auto_hidden: 0 });
+    migrated.close();
   });
 
   test("charges a request once and exposes its economy to the worker", () => {

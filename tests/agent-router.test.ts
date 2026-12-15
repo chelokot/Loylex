@@ -203,8 +203,9 @@ test("a purchase is charged once when its decision is replayed after the event f
   harness = new AgentHarness(new FakeBridge());
   await harness.start();
   const chat: TelegramChat = { id: alice.id, type: "private" };
+  harness.bridge.message(chat, alice, "/bucks on");
   harness.bridge.message(chat, alice, "/test_bump 1000");
-  await until(() => harness.bridge.cursor === 2);
+  await until(() => harness.bridge.cursor === harness.bridge.events.length);
   const state = new Database(harness.config.stateDatabasePath);
   state.exec(
     "CREATE TRIGGER fail_commit BEFORE UPDATE ON router_state BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END",
