@@ -10,11 +10,11 @@ const batchSize = 500;
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   allowPositionals: true,
-  options: { "chat-id": { type: "string" } },
+  options: { "chat-id": { type: "string" }, replace: { type: "boolean", default: false } },
 });
 const path = positionals[0];
 if (!path) {
-  throw new Error("Usage: bun src/bridge/import.ts result.json [--chat-id ID]");
+  throw new Error("Usage: bun src/bridge/import.ts result.json [--chat-id ID] [--replace]");
 }
 
 const exported = (await Bun.file(path).json()) as TelegramExport;
@@ -37,7 +37,7 @@ for (let start = 0; start < messages.length; start += batchSize) {
       deleted: [],
       ...archiveViews(messages.slice(start, start + batchSize), () => 0),
     },
-    true,
+    !values.replace,
   )) {
     rejected += 1;
     console.error(JSON.stringify(rejection));

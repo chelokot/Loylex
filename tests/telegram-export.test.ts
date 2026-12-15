@@ -31,3 +31,44 @@ test("converts Telegram Desktop messages and skips service entries", () => {
   expect(message?.text).toBe("Привет, мир");
   expect(message?.reply_to_message?.message_id).toBe(3);
 });
+
+test("keeps who a message was forwarded from", () => {
+  const forwarded = (id: number, forwarded_from: string | null, forwarded_from_id?: string) => ({
+    id,
+    date: "2020-11-17T14:23:18Z",
+    from: "Костя",
+    from_id: "user474494096",
+    forwarded_from,
+    ...(forwarded_from_id ? { forwarded_from_id } : {}),
+    text: "Я становлюсь сверхчеловеком",
+  });
+  const messages = telegramExportMessages(
+    {
+      messages: [
+        forwarded(1, "Иван", "user413340263"),
+        forwarded(2, "Новости", "channel1234567890"),
+        forwarded(3, "Санчендрович"),
+        forwarded(4, null, "user5"),
+        { id: 5, date: "2020-11-17T14:23:18Z", text: "своё" },
+      ],
+    },
+    -10042,
+  );
+
+  expect(messages.map((message) => message.forward_origin)).toEqual([
+    { type: "user", date: 0, sender_user: { id: 413340263, is_bot: false, first_name: "Иван" } },
+    {
+      type: "chat",
+      date: 0,
+      sender_chat: { id: -1001234567890, type: "channel", title: "Новости" },
+    },
+    { type: "hidden_user", date: 0, sender_user_name: "Санчендрович" },
+    {
+      type: "user",
+      date: 0,
+      sender_user: { id: 5, is_bot: false, first_name: "Deleted Account" },
+    },
+    undefined,
+  ]);
+  expect(messages[0]?.from?.id).toBe(474494096);
+});
