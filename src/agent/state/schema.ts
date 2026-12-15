@@ -1,3 +1,4 @@
+import { addMissingTextColumns } from "../../shared/sqlite.ts";
 import { StateConnection } from "./connection.ts";
 
 export const defaultTriggerNames = [
@@ -99,7 +100,8 @@ export abstract class StateSchema extends StateConnection {
         economy_balance_after INTEGER,
         catgirl_mode INTEGER NOT NULL DEFAULT 0,
         catgirl_messages_left INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        guest_query_id TEXT
       );
       CREATE INDEX IF NOT EXISTS jobs_state_created_idx ON jobs(state, created_at);
       CREATE INDEX IF NOT EXISTS jobs_resume_thread_idx
@@ -241,6 +243,7 @@ export abstract class StateSchema extends StateConnection {
         VALUES (NEW.seq, replace(replace(NEW.text, 'ё', 'е'), 'Ё', 'Е'));
       END;
     `);
+    addMissingTextColumns(this.connection, "jobs", ["guest_query_id"]);
     if (fresh) {
       const seed = this.connection.query("INSERT INTO trigger_names (name) VALUES (?)");
       for (const name of defaultTriggerNames) seed.run(name);

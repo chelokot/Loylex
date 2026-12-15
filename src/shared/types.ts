@@ -92,6 +92,7 @@ export type TelegramMessage = {
   media_group_id?: string;
   forward_origin?: TelegramMessageOrigin;
   reply_to_message?: TelegramMessage;
+  guest_query_id?: string;
   photo?: JsonValue[];
   document?: JsonObject;
   audio?: JsonObject;
@@ -120,6 +121,7 @@ export type TelegramUpdate = {
   update_id: number;
   message?: TelegramMessage;
   edited_message?: TelegramMessage;
+  guest_message?: TelegramMessage;
   channel_post?: TelegramMessage;
   edited_channel_post?: TelegramMessage;
   message_reaction?: TelegramMessageReactionUpdated;
@@ -167,6 +169,7 @@ export type AgentJob = {
   attachments: JsonValue[];
   leylobucks?: AgentJobLeylobucks;
   botExchangesLeft?: number;
+  guestQueryId?: string;
 };
 
 export type AgentEvent = {

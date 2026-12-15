@@ -5,6 +5,7 @@ import type {
   StatusFinish,
   StatusUpdate,
 } from "../shared/protocol.ts";
+import { addMissingTextColumns } from "../shared/sqlite.ts";
 import type { TelegramMessage } from "../shared/types.ts";
 import type { BotApi, RichMessage } from "./bot-api.ts";
 import type { EventLog } from "./event-log.ts";
@@ -18,6 +19,8 @@ type StatusRow = {
   markdown: string;
   rendered: string | null;
   message_id: number | null;
+  guest_query_id: string | null;
+  inline_message_id: string | null;
   lease_expires_at: number;
   origin: string | null;
 };
@@ -32,7 +35,7 @@ function statusMessage(markdown: string): RichMessage {
 }
 
 function isPrivate(row: StatusRow): boolean {
-  return row.chat_id > 0;
+  return row.chat_id > 0 && row.guest_query_id === null;
 }
 
 export class Statuses {
@@ -58,10 +61,13 @@ export class Statuses {
         markdown TEXT NOT NULL,
         rendered TEXT,
         message_id INTEGER,
+        guest_query_id TEXT,
+        inline_message_id TEXT,
         lease_expires_at INTEGER NOT NULL,
         origin TEXT
       );
     `);
+    addMissingTextColumns(database, "statuses", ["guest_query_id", "inline_message_id"]);
     for (const { id } of database
       .query<{ id: number }, []>("SELECT id FROM statuses WHERE rendered IS NOT markdown")
       .all())
@@ -78,16 +84,17 @@ export class Statuses {
     const row = this.database
       .query<
         { id: number },
-        [number, number | null, number | null, string, number, string | null]
+        [number, number | null, number | null, string | null, string, number, string | null]
       >(`
         INSERT INTO statuses (
-          chat_id, reply_to, message_thread_id, markdown, lease_expires_at, origin
-        ) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+          chat_id, reply_to, message_thread_id, guest_query_id, markdown, lease_expires_at, origin
+        ) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
       `)
       .get(
         status.chatId,
         status.replyTo,
         status.messageThreadId,
+        status.guestQueryId,
         status.markdown,
         Date.now() + status.leaseSeconds * 1_000,
         status.origin,
@@ -175,6 +182,8 @@ export class Statuses {
         statusMessage(row.markdown),
         row.message_thread_id,
       );
+    } else if (row.guest_query_id !== null) {
+      await this.#publishGuest(row, row.guest_query_id, statusMessage(row.markdown));
     } else {
       messageId = await this.#publish(row, row.markdown);
     }
@@ -183,9 +192,20 @@ export class Statuses {
       .run(row.markdown, messageId, id);
     this.metrics.record(
       "status_edit",
-      isPrivate(row) ? "draft" : "message",
+      isPrivate(row) ? "draft" : row.guest_query_id === null ? "message" : "guest",
       performance.now() - started,
     );
+  }
+
+  async #publishGuest(row: StatusRow, guestQueryId: string, message: RichMessage): Promise<void> {
+    if (row.inline_message_id !== null) {
+      await this.telegram.editInlineRich(row.inline_message_id, message);
+      return;
+    }
+    const inlineMessageId = await this.telegram.answerGuestQuery(guestQueryId, message);
+    this.database
+      .query("UPDATE statuses SET inline_message_id = ? WHERE id = ?")
+      .run(inlineMessageId, row.id);
   }
 
   async #publish(row: StatusRow, markdown: string): Promise<number> {
@@ -221,8 +241,14 @@ export class Statuses {
       .get(id);
   }
 
-  #publishFinal(row: StatusRow, markdown: string): Promise<number> {
-    return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown);
+  async #publishFinal(row: StatusRow, markdown: string): Promise<number | null> {
+    if (row.guest_query_id === null)
+      return this.#publish(isPrivate(row) ? { ...row, message_id: null } : row, markdown);
+    await this.#publishGuest(row, row.guest_query_id, {
+      markdown,
+      skip_entity_detection: false,
+    });
+    return null;
   }
 
   async #remove(row: StatusRow): Promise<null> {

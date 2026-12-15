@@ -17,6 +17,7 @@ import {
   blindTrigger,
   cancelTaskMessageId,
   detectTrigger,
+  guestPrompt,
   isHelpCommand,
   isNewChatCommand,
   isSlashCommand,
@@ -95,6 +96,21 @@ export class RequestRouter {
     }
   }
 
+  // A guest sees only the message it was summoned under. A private guest chat is skipped: its id is
+  // the other user's, which is also that user's own DM with Loylex.
+  async handleGuest(updateId: number, seq: number, message: TelegramMessage): Promise<void> {
+    if (message.chat.type === "private" || message.from?.is_bot) return;
+    await this.#enqueue({
+      updateId,
+      seq,
+      message,
+      prompt: guestPrompt(message),
+      resumeThreadId: null,
+      contextMode: "none",
+      botExchanges: 0,
+    });
+  }
+
   async #botMessage(updateId: number, seq: number, message: TelegramMessage): Promise<void> {
     const trigger = detectTrigger(message, this.bot, this.state.triggerNames());
     if (!trigger) return;
@@ -154,7 +170,9 @@ export class RequestRouter {
   async #enqueue(request: Request): Promise<boolean> {
     const { message } = request;
     const userId = message.from?.id ?? null;
-    const economyEnabled = !message.from?.is_bot && this.router.isLeylobucksEnabled(userId);
+    const guest = message.guest_query_id !== undefined;
+    const economyEnabled =
+      !guest && !message.from?.is_bot && this.router.isLeylobucksEnabled(userId);
     const admission = this.state.enqueue(
       {
         updateId: request.updateId,
@@ -173,7 +191,7 @@ export class RequestRouter {
     }
     if (admission.kind === "duplicate") return false;
     this.router.onEnqueued();
-    void this.activity.acknowledgeWork(message);
+    if (!guest) void this.activity.acknowledgeWork(message);
     return true;
   }
 

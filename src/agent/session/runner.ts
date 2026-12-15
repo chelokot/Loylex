@@ -39,6 +39,7 @@ export type JobRunnerOptions = {
 export class JobRunner {
   readonly #leaseOwner = randomInt(1, 2 ** 48);
   readonly #sessions = new Map<string, number>();
+  readonly #guests = new Map<number, { chatId: number; status: LiveStatus }>();
   readonly #active = new Set<Promise<void>>();
   readonly #cooldown = new ProviderLimitCooldown();
   readonly #standards: OperatorStandards;
@@ -60,6 +61,25 @@ export class JobRunner {
       replyTo: address.messageId,
       messageThreadId: address.threadId,
     };
+  }
+
+  guestChat(jobId: number): number | null {
+    return this.#guests.get(jobId)?.chatId ?? null;
+  }
+
+  async replyAsGuest(jobId: number, markdown: string): Promise<void> {
+    const guest = this.#guests.get(jobId);
+    if (guest === undefined) throw new Error(`job ${jobId} is not a running guest job`);
+    await guest.status.reply(markdown);
+    this.options.state.recordReply(jobId, guest.chatId, markdown);
+    this.options.state.appendSessionLog({
+      jobId,
+      threadId: null,
+      provider: null,
+      kind: "sent",
+      text: markdown,
+      raw: null,
+    });
   }
 
   recordSent(jobId: number, message: TelegramMessage, text: string): void {
@@ -120,6 +140,7 @@ export class JobRunner {
     const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
       state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
     const status = new LiveStatus(bridge, state, job);
+    if (job.guestQueryId !== undefined) this.#guests.set(job.id, { chatId: job.chatId, status });
     const observe = async (event: AgentEvent): Promise<void> => {
       if (event.kind !== "reasoning") {
         record(
@@ -188,7 +209,7 @@ export class JobRunner {
       const footer = await this.#settleEconomy(job, cancellation.signal, (evaluation) => {
         usage = usage ? addAgentTokenUsage(usage, evaluation) : evaluation;
       });
-      if (!state.jobReplied(job.id)) await this.#notify(job, missingReplyNotice);
+      if (!state.jobReplied(job.id)) await this.#notify(job, status, missingReplyNotice);
       state.complete(job.id, this.#leaseOwner, threadId, usage);
       await status.finish(footer);
     } catch (error) {
@@ -196,11 +217,12 @@ export class JobRunner {
       const message = error instanceof Error ? error.message : String(error);
       console.error(JSON.stringify({ level: "error", jobId: job.id, message }));
       record("failure", message, null);
-      await this.#notify(job, failureMessage(message));
+      await this.#notify(job, status, failureMessage(message));
       state.fail(job.id, this.#leaseOwner, message, usage, threadId);
       await status.finish(null);
     } finally {
       this.#sessions.delete(token);
+      this.#guests.delete(job.id);
       cancellation.abort();
       await monitor;
       await staged?.cleanup();
@@ -224,15 +246,17 @@ export class JobRunner {
     return economy ? leylobucksFooter(economy) : null;
   }
 
-  async #notify(job: AgentJob, markdown: string): Promise<void> {
+  async #notify(job: AgentJob, status: LiveStatus, markdown: string): Promise<void> {
     try {
-      await this.options.telegram
-        .forJob(job.id)
-        .sendRich(
-          job.chatId,
-          markdown,
-          responseOptions(job.chatType, job.messageId, job.messageThreadId),
-        );
+      if (job.guestQueryId !== undefined) await status.reply(markdown);
+      else
+        await this.options.telegram
+          .forJob(job.id)
+          .sendRich(
+            job.chatId,
+            markdown,
+            responseOptions(job.chatType, job.messageId, job.messageThreadId),
+          );
     } catch (error) {
       console.error(
         JSON.stringify({

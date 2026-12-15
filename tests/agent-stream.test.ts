@@ -119,6 +119,7 @@ test("a recovered job keeps the status its crashed process left instead of posti
     chatId: incoming.chat.id,
     replyTo: incoming.message_id,
     messageThreadId: null,
+    guestQueryId: null,
     markdown: "before the crash",
     leaseSeconds: 120,
     origin: statusOrigin(jobId),

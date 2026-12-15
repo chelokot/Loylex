@@ -178,6 +178,8 @@ export class FakeTelegram {
         return ok(
           Object.keys(call.files).map(() => ({ ...this.message(chatId, ""), from: fakeBot })),
         );
+      case "answerGuestQuery":
+        return ok({ inline_message_id: `inline-${call.params.guest_query_id}` });
       case "getFile":
         return ok({ file_id: call.params.file_id, file_path: `files/${call.params.file_id}` });
       default:

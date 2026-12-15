@@ -25,6 +25,8 @@ const noSessions: SessionRegistry = {
   approvalTarget: () => ({ chatId: 0, replyTo: 0, messageThreadId: null }),
   recordSent() {},
   markSilent() {},
+  guestChat: () => null,
+  replyAsGuest: async () => {},
 };
 
 function botMessage(messageId: number, extra: JsonObject = {}): JsonObject {
@@ -72,6 +74,8 @@ beforeEach(() => {
       recordSent: (jobId, message, text) =>
         recorded.push({ jobId, messageId: message.message_id, text }),
       markSilent: (jobId) => silenced.push(jobId),
+      guestChat: () => null,
+      replyAsGuest: async () => {},
     },
   });
 });

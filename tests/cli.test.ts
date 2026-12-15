@@ -61,6 +61,8 @@ beforeEach(() => {
       recordSent: (jobId, message, text) =>
         recorded.push({ jobId, messageId: message.message_id, text }),
       markSilent: (jobId) => silenced.push(jobId),
+      guestChat: () => null,
+      replyAsGuest: async () => {},
     },
   });
 });

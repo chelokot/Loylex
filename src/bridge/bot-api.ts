@@ -181,17 +181,40 @@ export class BotApi {
     });
   }
 
-  async editRich(
+  async answerGuestQuery(guestQueryId: string, richMessage: RichMessage): Promise<string> {
+    const sent = await this.call<{ inline_message_id: string }>("answerGuestQuery", {
+      guest_query_id: guestQueryId,
+      result: {
+        type: "article",
+        id: "reply",
+        title: "Loylex",
+        input_message_content: { rich_message: richMessage },
+      },
+    });
+    return sent.inline_message_id;
+  }
+
+  editRich(
     chatId: number,
     messageId: number,
     richMessage: RichMessage,
   ): Promise<TelegramMessage | "unchanged" | "missing"> {
+    return this.#edit({ chat_id: chatId, message_id: messageId }, richMessage);
+  }
+
+  editInlineRich(
+    inlineMessageId: string,
+    richMessage: RichMessage,
+  ): Promise<true | "unchanged" | "missing"> {
+    return this.#edit({ inline_message_id: inlineMessageId }, richMessage);
+  }
+
+  async #edit<Edited>(
+    target: JsonObject,
+    richMessage: RichMessage,
+  ): Promise<Edited | "unchanged" | "missing"> {
     try {
-      return await this.call<TelegramMessage>("editMessageText", {
-        chat_id: chatId,
-        message_id: messageId,
-        rich_message: richMessage,
-      });
+      return await this.call<Edited>("editMessageText", { ...target, rich_message: richMessage });
     } catch (error) {
       if (!(error instanceof BotApiError) || error.errorCode !== 400) throw error;
       if (/message is not modified|canceled by new edit message request/i.test(error.message))
