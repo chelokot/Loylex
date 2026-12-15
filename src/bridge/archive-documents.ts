@@ -59,6 +59,8 @@ export type MessageDeletion = Pick<MessageDocument, "id" | "chat_id" | "message_
   deleted_at: number;
 };
 
+export type MessageForward = Pick<MessageDocument, "id" | "forward_origin">;
+
 export type UserDocument = {
   id: string;
   is_bot: boolean;

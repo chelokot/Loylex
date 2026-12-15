@@ -266,6 +266,45 @@ test("compare counts every chat when there are more chats than one aggregation r
   expect(compared.code).toBe(0);
 }, 60_000);
 
+test("a Telegram export import adds forward origins to messages an earlier import archived without them", async () => {
+  dreamdb.withCollections();
+  const path = join(directory, "result.json");
+  const forward = {
+    id: 1,
+    date: "2020-04-20T21:26:06Z",
+    from: "Костя",
+    from_id: "user7",
+    text: "репост",
+  };
+  writeFileSync(
+    path,
+    JSON.stringify({ id: -100, type: "private_supergroup", messages: [forward] }),
+  );
+  await run("import.ts", path);
+  expect(dreamdb.documents("messages").get("-100:1")?.forward_origin).toBeUndefined();
+
+  writeFileSync(
+    path,
+    JSON.stringify({
+      id: -100,
+      type: "private_supergroup",
+      messages: [{ ...forward, forwarded_from: "Канал", forwarded_from_id: "channel42" }],
+    }),
+  );
+  expect((await run("import.ts", path)).lines).toEqual([
+    { chatId: -100, messages: 1, rejected: 0 },
+  ]);
+  expect(dreamdb.documents("messages").get("-100:1")).toMatchObject({
+    text: "репост",
+    source: "telegram_export",
+    forward_origin: JSON.stringify({
+      type: "telegram_export",
+      sender_name: "Канал",
+      sender_id: -10042,
+    }),
+  });
+});
+
 test("a Telegram export import never overwrites messages already archived live", async () => {
   dreamdb.withCollections();
   const exported: TelegramExport = {

@@ -101,6 +101,7 @@ export function rawRelations(rawJson: string): string {
         .join(" ") ||
         stringField(origin.title) ||
         stringField(forward.sender_user_name) ||
+        stringField(forward.sender_name) ||
         stringField(origin.type) ||
         "unknown");
     relations.push(

@@ -14,6 +14,8 @@ type TelegramExportMessage = {
   edited_unixtime?: string;
   from?: string;
   from_id?: string;
+  forwarded_from?: string;
+  forwarded_from_id?: string;
   text?: string | (string | TelegramExportEntity)[];
   reply_to_message_id?: number;
   photo?: string;
@@ -41,6 +43,13 @@ function messageText(value: TelegramExportMessage["text"]): string {
 function userId(value: string | undefined): number | undefined {
   const match = value?.match(/(\d+)$/);
   return match ? Number(match[1]) : undefined;
+}
+
+function peerId(value: string): number | null {
+  const match = value.match(/^(user|channel|chat)(\d+)$/);
+  if (!match) return null;
+  const [, kind, id] = match;
+  return kind === "user" ? Number(id) : kind === "channel" ? Number(`-100${id}`) : -Number(id);
 }
 
 function unix(value: string | undefined, iso: string | undefined): number {
@@ -94,6 +103,15 @@ function telegramExportMessage(
         }
       : {}),
     text: messageText(item.text),
+    ...(item.forwarded_from === undefined
+      ? {}
+      : {
+          forward_origin: {
+            type: "telegram_export",
+            sender_name: item.forwarded_from,
+            sender_id: item.forwarded_from_id === undefined ? null : peerId(item.forwarded_from_id),
+          },
+        }),
     ...(item.reply_to_message_id
       ? {
           reply_to_message: {

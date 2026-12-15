@@ -30,15 +30,14 @@ const messages = telegramExportMessages(exported, chatId).map((message) => ({
 }));
 let rejected = 0;
 for (let start = 0; start < messages.length; start += batchSize) {
-  for (const rejection of await writeArchive(
-    dreamdb,
-    {
-      events: [],
-      deleted: [],
-      ...archiveViews(messages.slice(start, start + batchSize), () => 0),
-    },
-    true,
-  )) {
+  const views = archiveViews(messages.slice(start, start + batchSize), () => 0);
+  const forwards = views.messages.flatMap(({ id, forward_origin }) =>
+    forward_origin === null ? [] : [{ id, forward_origin }],
+  );
+  for (const rejection of [
+    ...(await writeArchive(dreamdb, { events: [], deleted: [], ...views }, true)),
+    ...(await dreamdb.upsert("messages", forwards, false)),
+  ]) {
     rejected += 1;
     console.error(JSON.stringify(rejection));
   }

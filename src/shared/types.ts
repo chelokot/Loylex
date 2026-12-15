@@ -66,6 +66,11 @@ type TelegramMessageOrigin =
       chat: TelegramChat;
       message_id: number;
       author_signature?: string;
+    }
+  | {
+      type: "telegram_export";
+      sender_name: string;
+      sender_id: number | null;
     };
 
 export type TelegramMessageEntity = {

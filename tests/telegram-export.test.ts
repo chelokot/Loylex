@@ -31,3 +31,37 @@ test("converts Telegram Desktop messages and skips service entries", () => {
   expect(message?.text).toBe("Привет, мир");
   expect(message?.reply_to_message?.message_id).toBe(3);
 });
+
+test("keeps who a message was forwarded from, with the peer id when the export has one", () => {
+  const exported: TelegramExport = {
+    id: -10042,
+    type: "private_supergroup",
+    messages: [
+      {
+        id: 1,
+        from: "Костя",
+        from_id: "user7",
+        forwarded_from: "Канал",
+        forwarded_from_id: "channel1234",
+      },
+      {
+        id: 2,
+        from: "Костя",
+        from_id: "user7",
+        forwarded_from: "Егор",
+        forwarded_from_id: "user512",
+      },
+      { id: 3, from: "Костя", from_id: "user7", forwarded_from: "Скрытый" },
+      { id: 4, from: "Костя", from_id: "user7", text: "своё" },
+    ],
+  };
+
+  expect(telegramExportMessages(exported, -10042).map((message) => message.forward_origin)).toEqual(
+    [
+      { type: "telegram_export", sender_name: "Канал", sender_id: -1001234 },
+      { type: "telegram_export", sender_name: "Егор", sender_id: 512 },
+      { type: "telegram_export", sender_name: "Скрытый", sender_id: null },
+      undefined,
+    ],
+  );
+});

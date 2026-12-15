@@ -4,6 +4,7 @@ import type {
   EventDocument,
   MessageDeletion,
   MessageDocument,
+  MessageForward,
   UserDocument,
 } from "./archive-documents.ts";
 import type { DreamdbConfig } from "./config.ts";
@@ -11,7 +12,7 @@ import type { Metrics } from "./metrics.ts";
 
 type ArchiveDocuments = {
   events: EventDocument[];
-  messages: MessageDocument[] | MessageDeletion[];
+  messages: MessageDocument[] | MessageDeletion[] | MessageForward[];
   users: UserDocument[];
   chats: ChatDocument[];
 };
