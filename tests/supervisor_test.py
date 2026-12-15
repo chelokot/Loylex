@@ -70,9 +70,18 @@ class DeployTest(SupervisorTestCase):
         self.assertEqual(self.host.load()["containers"]["loylex-agent-blue"], "exited")
         self.assertEqual((self.home / ".local/bin/loylex_retired.py").read_text(), "stale")
         self.assertEqual(self.host.calls("systemctl") + self.host.calls("systemd-run"), [])
+        self.assertEqual(self.host.calls("podman")[-1], ["image", "prune", "--all", "--force", "--filter", "until=72h"])
         restarted = SUPERVISOR.Supervisor()
         self.assertEqual(restarted.deploy(NEW), {"sha": NEW, "components": []})
         self.assertEqual(restarted.status()["activeSlot"], "green")
+
+    def test_a_failed_image_cleanup_leaves_the_deploy_successful(self) -> None:
+        self.commit(NEW, {**BASE, "src/agent/main.ts": "agent v2"})
+        self.publish_images()
+        self.host.state["failing"] = [["podman", "image", "prune", "--all", "--force", "--filter", "until=72h"]]
+        self.host.save()
+        self.assertEqual(self.deploy(NEW), (200, {"sha": NEW, "components": ["agent"]}))
+        self.assertEqual(self.saved_state(), {"activeAgentSlot": "green", "deployedSha": NEW})
 
     def test_every_roll_and_rollback_bakes_a_strictly_higher_agent_generation(self) -> None:
         self.commit(NEW, {**BASE, "src/agent/main.ts": "agent v2"})
@@ -96,6 +105,7 @@ class DeployTest(SupervisorTestCase):
         self.assertIn("bridge failed health verification", body["error"])
         self.assertEqual(self.compose_path.read_text(), deployed)
         self.assertEqual(self.saved_state(), {"activeAgentSlot": "blue", "deployedSha": OLD})
+        self.assertNotIn("prune", [call[1] for call in self.host.calls("podman") if len(call) > 1])
         self.assertEqual(self.host.calls("pm3"), [["restart", "loylex-bridge", "--no-build"]] * 2)
 
     def test_failed_agent_health_releases_the_slot_and_restores_the_bridge(self) -> None:
