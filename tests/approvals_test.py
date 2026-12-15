@@ -187,10 +187,19 @@ class ApprovalBoundaryTest(ApprovalTestCase):
             {"kind": "github", "method": "POST", "path": "//evil.example/x", "body": None},
             {"kind": "github", "method": "POST", "path": "https://evil.example/x", "body": None},
             {"kind": "github", "method": "POST", "path": "/a b", "body": None},
+            {"kind": "pull-request", "repository": "../x", "base": "main", "title": "T", "body": "", "patch": "From x"},
+            {"kind": "pull-request", "repository": "o/r", "base": "a..b", "title": "T", "body": "", "patch": "From x"},
+            {"kind": "pull-request", "repository": "o/r", "base": "main", "title": "T\nU", "body": "", "patch": "From x"},
+            {"kind": "pull-request", "repository": "o/r", "base": "main", "title": "T", "body": "", "patch": "diff"},
+            command("x" * 33_000),
         ):
             with self.subTest(operation=operation), self.assertRaises(ApprovalError):
                 self.approvals.submit({"chatId": -100, "replyId": 10, "threadId": None, "operation": operation})
         self.assertEqual(self.telegram.calls, [])
+
+    def test_only_the_telegram_message_limit_bounds_what_a_notice_shows(self) -> None:
+        self.submit(command("x" * 30_000))
+        self.submit({"kind": "github", "method": "POST", "path": "/x", "body": {"text": "\t\"" * 7_000}})
 
     def test_a_reaction_on_the_notice_does_not_block_the_operator(self) -> None:
         for action, state in (("cancel", "rejected"), ("approve", "done")):

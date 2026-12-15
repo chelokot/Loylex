@@ -140,6 +140,21 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
         isText(request.path)
         ? { kind: "github", method: request.method, path: request.path, body: request.body ?? null }
         : null;
+    case "pull-request":
+      return isText(request.repository) &&
+        isText(request.base) &&
+        isText(request.title) &&
+        isText(request.body) &&
+        isText(request.patch)
+        ? {
+            kind: "pull-request",
+            repository: request.repository,
+            base: request.base,
+            title: request.title,
+            body: request.body,
+            patch: request.patch,
+          }
+        : null;
     case "t3":
       return isText(request.machine) && isText(request.action)
         ? {

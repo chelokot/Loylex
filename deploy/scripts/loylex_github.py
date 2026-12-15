@@ -1,3 +1,4 @@
+import base64
 import json
 from typing import Any
 
@@ -7,6 +8,7 @@ from loylex_http import HttpError, request
 
 API = "https://api.github.com"
 CODELOAD = "https://codeload.github.com"
+GIT = "https://github.com"
 REPOSITORY = "chelokot/Loylex"
 HEADERS = {
     "Accept": "application/vnd.github+json",
@@ -37,6 +39,12 @@ def operator(method: str, path: str, body: Any) -> tuple[int, bytes]:
         return request(API, path, method, None, headers, RESPONSE_LIMIT)
     headers["Content-Type"] = "application/json"
     return request(API, path, method, json.dumps(body).encode(), headers, RESPONSE_LIMIT)
+
+
+def git_environment() -> dict[str, str]:
+    credentials = base64.b64encode(f"x-access-token:{secret('loylex-github-token')}".encode()).decode()
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{GIT}/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {credentials}"}
 
 
 def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:

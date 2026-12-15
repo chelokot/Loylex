@@ -13,17 +13,18 @@ from typing import Any
 import loylex_deploy as deploy
 import loylex_github as github
 import loylex_machines as machines
-from loylex_approval_host import ApprovalError
+from loylex_approval_host import ApprovalError, command
 
 
 OUTPUT_LIMIT = 64 * 1024
-SHOWN_TEXT_LIMIT = 16_000
 SHOWN_FILES = 100
 SESSION_MINUTES = 60
 GITHUB_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MERGE_REJECTION_COMMENT = "Rejected by the operator in Telegram"
 BASE_BRANCH = "main"
 PULL_REQUEST_FIELDS = "id state headRefOid baseRefName baseRefOid author { login }"
+REPOSITORY_NAME = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+BRANCH_NAME = re.compile(r"(?!.*\.\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,8 @@ def validate(request: dict[str, Any]) -> None:
     fields = {"merge": {"kind", "pr"}, "command": {"kind", "command", "cwd", "timeoutSeconds"},
               "machine": {"kind", "machine", "command", "cwd", "timeoutSeconds"},
               "machine-session": {"kind", "machine", "minutes"},
-              "github": {"kind", "method", "path", "body"}}[kind]
+              "github": {"kind", "method", "path", "body"},
+              "pull-request": {"kind", "repository", "base", "title", "body", "patch"}}[kind]
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
     if kind == "merge" and (type(request["pr"]) is not int or request["pr"] <= 0):
@@ -66,8 +68,8 @@ def validate(request: dict[str, Any]) -> None:
         raise ApprovalError(f"minutes must be between 1 and {SESSION_MINUTES}")
     if kind in {"command", "machine"}:
         command, cwd, timeout = request["command"], request["cwd"], request["timeoutSeconds"]
-        if not isinstance(command, str) or not command.strip() or len(command) > SHOWN_TEXT_LIMIT:
-            raise ApprovalError(f"command must be non-empty text of at most {SHOWN_TEXT_LIMIT} characters")
+        if not isinstance(command, str) or not command.strip():
+            raise ApprovalError("command must be non-empty text")
         if cwd is not None and (not isinstance(cwd, str) or not cwd.startswith("/") or "\n" in cwd):
             raise ApprovalError("cwd must be null or an absolute path")
         if type(timeout) is not int or not 1 <= timeout <= 3600:
@@ -78,8 +80,17 @@ def validate(request: dict[str, Any]) -> None:
             raise ApprovalError("method must be POST, PUT, PATCH or DELETE")
         if not isinstance(path, str) or not re.fullmatch(r"/[!-~]{0,2047}", path) or path.startswith("//"):
             raise ApprovalError("path must be an api.github.com path starting with /")
-        if len(json.dumps(request["body"], ensure_ascii=False, indent=2)) > SHOWN_TEXT_LIMIT:
-            raise ApprovalError(f"body must be at most {SHOWN_TEXT_LIMIT} characters as JSON")
+    if kind == "pull-request":
+        if not isinstance(request["repository"], str) or not REPOSITORY_NAME.fullmatch(request["repository"]):
+            raise ApprovalError("repository must be OWNER/NAME")
+        if not isinstance(request["base"], str) or not BRANCH_NAME.fullmatch(request["base"]):
+            raise ApprovalError("base must be a branch name")
+        if not isinstance(request["title"], str) or not request["title"].strip() or "\n" in request["title"]:
+            raise ApprovalError("title must be one non-empty line")
+        if not isinstance(request["body"], str):
+            raise ApprovalError("body must be text")
+        if not isinstance(request["patch"], str) or not request["patch"].startswith("From "):
+            raise ApprovalError("patch must be git format-patch --stdout output")
 
 
 def pull_request(number: int, fields: str) -> dict[str, Any]:
@@ -151,6 +162,16 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
             "Every command and its result is added here."
         )
         return {**request, "address": machines.address(request["machine"])}, markdown
+    if kind == "pull-request":
+        repository, base = request["repository"], request["base"]
+        base_sha = github.authenticated(f"/repos/{repository}/branches/{base}")["commit"]["sha"]
+        markdown = (
+            f"**Open a pull request on {escaped(repository)} as the operator**\n\n{escaped(request['title'])}\n\n"
+            f"https://github.com/{repository} · base {escaped(base)} {base_sha[:7]}\n\n"
+            + details("Description", code_block("markdown", request["body"])) + "\n\n"
+            + details("Patch", code_block("diff", request["patch"]))
+        )
+        return {**request, "baseSha": base_sha}, markdown
     body = json.dumps(request["body"], ensure_ascii=False, indent=2)
     markdown = (
         f"**GitHub API call as the operator**\n\n{escaped(request['method'])} {escaped(request['path'])}\n\n"
@@ -180,11 +201,45 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
     if kind == "github":
         status, data = github.operator(snapshot["method"], snapshot["path"], snapshot["body"])
         return Outcome(200 <= status < 300, None, tail(f"HTTP {status}\n{data.decode(errors='replace')}"))
+    if kind == "pull-request":
+        return open_pull_request(snapshot)
     if kind == "machine":
         exit_code, output = machines.run(snapshot)
         return Outcome(exit_code == 0, exit_code, tail(output))
     return run_command(snapshot["command"], Path(snapshot["cwd"]) if snapshot["cwd"] is not None else Path.home(),
                        snapshot["timeoutSeconds"])
+
+
+def open_pull_request(snapshot: dict[str, Any]) -> Outcome:
+    repository = snapshot["repository"]
+    login = github.authenticated("/user")["login"]
+    if repository.split("/")[0] == login:
+        fork = repository
+    else:
+        status, data = github.operator("POST", f"/repos/{repository}/forks", {"default_branch_only": True})
+        if status != 202:
+            return Outcome(False, None, tail(f"Fork failed: HTTP {status}\n{data.decode(errors='replace')}"))
+        fork = json.loads(data)["full_name"]
+    environment = github.git_environment()
+    with tempfile.TemporaryDirectory() as directory:
+        git = ["git", "-C", directory, "-c", f"user.name={login}", "-c", f"user.email={login}@users.noreply.github.com"]
+        command([*git, "init", "-q"])
+        command([*git, "fetch", "-q", "--depth=1", f"{github.GIT}/{repository}.git", snapshot["baseSha"]],
+                timeout=600, environment=environment)
+        command([*git, "checkout", "-q", "FETCH_HEAD"])
+        command([*git, "am", "-q", "--keep-cr"], snapshot["patch"].encode())
+        head = command([*git, "rev-parse", "HEAD"]).decode().strip()
+        branch = f"loylex-{head[:12]}"
+        command([*git, "push", "-q", f"{github.GIT}/{fork}.git", f"HEAD:refs/heads/{branch}"],
+                timeout=600, environment=environment)
+    status, data = github.operator("POST", f"/repos/{repository}/pulls", {
+        "title": snapshot["title"], "body": snapshot["body"], "base": snapshot["base"],
+        "head": f"{fork.split('/')[0]}:{branch}",
+    })
+    if status != 201:
+        return Outcome(False, None, tail(f"Pushed {fork}:{branch}, but the pull request failed: HTTP {status}\n"
+                                         f"{data.decode(errors='replace')}"))
+    return Outcome(True, None, f"Opened {json.loads(data)['html_url']} from {fork}:{branch} at {head[:7]}")
 
 
 def run_command(command: str, cwd: Path, timeout: int) -> Outcome:

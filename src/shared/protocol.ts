@@ -86,6 +86,14 @@ export type ApprovalRequest =
       timeoutSeconds: number;
     }
   | { kind: "github"; method: "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body: unknown }
+  | {
+      kind: "pull-request";
+      repository: string;
+      base: string;
+      title: string;
+      body: string;
+      patch: string;
+    }
   | { kind: "t3"; machine: string; action: string; arguments: unknown }
   | T3Query
   | MachineQuery;
