@@ -179,6 +179,9 @@ podman cp result.json loylex-bridge:/tmp/result.json
 podman exec loylex-bridge bun /app/src/bridge/import.ts /tmp/result.json --chat-id=-1001234567890
 ```
 
+The import keeps messages that are already stored. `--replace` overwrites them with the export's
+version, including messages the bot archived live.
+
 ## Development
 
 ```bash

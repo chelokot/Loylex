@@ -14,6 +14,8 @@ type TelegramExportMessage = {
   edited_unixtime?: string;
   from?: string;
   from_id?: string;
+  forwarded_from?: string | null;
+  forwarded_from_id?: string;
   text?: string | (string | TelegramExportEntity)[];
   reply_to_message_id?: number;
   photo?: string;
@@ -51,6 +53,26 @@ function unix(value: string | undefined, iso: string | undefined): number {
     return Math.floor(new Date(iso).getTime() / 1000);
   }
   return 0;
+}
+
+function forwardOrigin(
+  name: string | null,
+  senderId: string | undefined,
+): NonNullable<TelegramMessage["forward_origin"]> {
+  const title = name ?? "Deleted Account";
+  const sender = senderId?.match(/^(user|channel)(\d+)$/);
+  if (!sender) return { type: "hidden_user", date: 0, sender_user_name: title };
+  return sender[1] === "user"
+    ? {
+        type: "user",
+        date: 0,
+        sender_user: { id: Number(sender[2]), is_bot: false, first_name: title },
+      }
+    : {
+        type: "chat",
+        date: 0,
+        sender_chat: { id: Number(`-100${sender[2]}`), type: "channel", title },
+      };
 }
 
 function telegramExportMessage(
@@ -94,6 +116,9 @@ function telegramExportMessage(
         }
       : {}),
     text: messageText(item.text),
+    ...(item.forwarded_from === undefined
+      ? {}
+      : { forward_origin: forwardOrigin(item.forwarded_from, item.forwarded_from_id) }),
     ...(item.reply_to_message_id
       ? {
           reply_to_message: {
