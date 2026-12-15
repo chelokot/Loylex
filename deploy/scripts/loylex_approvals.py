@@ -21,7 +21,8 @@ from loylex_http import HttpError, request
 OPERATOR_ID = 426043802
 TELEGRAM_API = "https://api.telegram.org"
 POLL_SECONDS = 30
-LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "t3": 3600, SESSION: 3600}
+LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "pull-request": 86400,
+                    "t3": 3600, SESSION: 3600}
 QUERIES = {"t3-status": t3_status, "t3-connection": t3_connection_status,
            "machine-status": machines.status, "machine-key": machines.gateway_key}
 SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES, SESSION_RUN}

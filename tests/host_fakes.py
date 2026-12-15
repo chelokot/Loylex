@@ -106,6 +106,7 @@ class FakeGitHub(FakeServer):
         self.tarballs: dict[str, bytes] = {}
         self.viewer = "chelokot"
         self.pulls: dict[int, dict[str, Any]] = {}
+        self.branches: dict[str, str] = {}
         self.mutations: list[tuple[str, dict[str, Any]]] = []
         super().__init__(self.respond)
 
@@ -133,6 +134,15 @@ class FakeGitHub(FakeServer):
         if path.startswith("/chelokot/Loylex/tar.gz/"):
             return 200, self.tarballs[path.rpartition("/")[2]]
         assert headers["authorization"] == "Bearer operator-token"
+        if path == "/user":
+            return 200, {"login": self.viewer}
+        if "/branches/" in path:
+            repository, _, branch = path.removeprefix("/repos/").partition("/branches/")
+            return 200, {"commit": {"sha": self.branches[f"{repository}:{branch}"]}}
+        if path.endswith("/forks"):
+            return 202, {"full_name": f"{self.viewer}/{path.split('/')[3]}"}
+        if method == "POST" and path.endswith("/pulls"):
+            return 201, {"html_url": f"https://github.com{path.removeprefix('/repos').removesuffix('s')}/7"}
         if path.startswith(f"/repos/chelokot/Loylex/compare/{MAIN}..."):
             return 200, {"merge_base_commit": {"sha": MERGE_BASE}}
         if path == "/repos/chelokot/Loylex/contents/.github/protected-paths?ref=main":

@@ -1,6 +1,7 @@
 
 import http.client
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -17,12 +18,14 @@ def encoded(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).encode()
 
 
-def command(arguments: list[str], input_bytes: bytes | None = None, timeout: int = 120) -> bytes:
+def command(arguments: list[str], input_bytes: bytes | None = None, timeout: int = 120,
+            environment: dict[str, str] = {}) -> bytes:
     executable = arguments[0]
     with tempfile.TemporaryFile() as output:
         try:
             result = subprocess.run(
-                arguments, input=input_bytes, stdout=output, stderr=subprocess.DEVNULL, timeout=timeout
+                arguments, input=input_bytes, stdout=output, stderr=subprocess.DEVNULL, timeout=timeout,
+                env={**os.environ, **environment},
             )
         except subprocess.TimeoutExpired:
             raise ApprovalError(f"{executable} timed out after {timeout}s") from None

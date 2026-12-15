@@ -31,8 +31,14 @@ images and the host supervisor rolls out what changed.
   The result has the exit code and the last 64 KiB of output.
 - GitHub call with the operator's account (POST, PUT, PATCH or DELETE on api.github.com):
   `loylex approve '{"kind":"github","method":"POST","path":"/repos/OWNER/NAME/issues","body":{"title":"..."}}'`.
+- Pull request to another repository (one you cannot push to): commit in a clone, then send
+  `{"kind":"pull-request","repository":"OWNER/NAME","base":"main","title":"...","body":"...","patch":"..."}`
+  with `patch` = `git format-patch --stdout BASE..HEAD` against the current tip of `base`. The
+  operator sees the diff; the host applies it with `git am`, pushes it to the operator's fork
+  (the repository itself when the operator owns it) and opens the PR. Every notice fits one
+  Telegram message (32 KiB), so a bigger diff must be split into several pull requests.
 
 `loylex approve` prints the request id and state; `pending` means it waits for the operator. Check
 the state and the result later with `loylex approve status ID`. A request expires after an hour
-(a merge after a week). A failed or interrupted request is never retried: check what happened
-before asking again.
+(a pull request after a day, a merge after a week). A failed or interrupted request is never
+retried: check what happened before asking again.
