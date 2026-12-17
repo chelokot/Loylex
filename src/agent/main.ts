@@ -2,7 +2,7 @@ import { unlink, writeFile } from "node:fs/promises";
 import { runAntigravity } from "./antigravity.ts";
 import { startAgent } from "./app.ts";
 import { runClaudeCode } from "./claude-code.ts";
-import { runCodexAppServer } from "./codex-app-server.ts";
+import { runCodexAppServer, runCodexFallbackAppServer } from "./codex-app-server.ts";
 import { agentGeneration, loadAgentConfig } from "./config.ts";
 import { assertTrustedInstructions } from "./instruction-integrity.ts";
 
@@ -15,7 +15,12 @@ await assertTrustedInstructions(config.repositoryPath, trustedInstructionsRoot);
 await unlink(workerReadyPath).catch(() => {});
 const agent = await startAgent(
   config,
-  { codex: runCodexAppServer, claude: runClaudeCode, antigravity: runAntigravity },
+  {
+    codex: runCodexAppServer,
+    "codex-fallback": runCodexFallbackAppServer,
+    claude: runClaudeCode,
+    antigravity: runAntigravity,
+  },
   generation,
 );
 await writeFile(workerReadyPath, `${process.pid}\n`);

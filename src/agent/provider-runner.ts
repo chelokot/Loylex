@@ -29,12 +29,14 @@ export type FallbackNotice = {
 const providerLabels: Record<AgentProvider, string> = {
   claude: "Claude Code",
   codex: "Codex",
+  "codex-fallback": "Codex 2",
   antigravity: "Antigravity",
 };
 
 const fallbackChain: Record<AgentProvider, readonly AgentProvider[]> = {
-  claude: ["codex"],
-  codex: [],
+  claude: ["codex", "codex-fallback"],
+  codex: ["codex-fallback"],
+  "codex-fallback": [],
   antigravity: [],
 };
 

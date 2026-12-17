@@ -8,8 +8,8 @@ import {
   AgentUnavailableError,
 } from "./agent-run.ts";
 import {
-  isCodexLimitError,
-  isCodexLimitMessage,
+  isCodexUnavailableError,
+  isCodexUnavailableMessage,
   isThreadStoreConflict,
   waitForThreadWriter,
 } from "./codex.ts";
@@ -26,9 +26,13 @@ type RpcMessage = {
 };
 type TurnError = { message: string; codexErrorInfo?: unknown };
 type Turn = { id: string; status: string; error?: TurnError | null };
+type CodexProvider = "codex" | "codex-fallback";
+
 // A private stdio server per job: no daemon, listening socket, or cross-job turn selection.
 async function runCodexAppServerAttempt(
   config: AgentConfig,
+  provider: CodexProvider,
+  codexHome: string,
   {
     instructions,
     prompt,
@@ -59,7 +63,7 @@ async function runCodexAppServerAttempt(
       env: {
         ...process.env,
         ...environment,
-        CODEX_HOME: config.codexHome,
+        CODEX_HOME: codexHome,
         LOYLEX_MEMORY_PATH: config.memoryPath,
       },
       stdin: "pipe",
@@ -85,7 +89,7 @@ async function runCodexAppServerAttempt(
   let usage: AgentTokenUsage | undefined;
   let baseline: AgentTokenUsage | undefined;
   const tools = new Set<string>();
-  const extensions = new CodexSessionExtensions(config.codexHome);
+  const extensions = new CodexSessionExtensions(codexHome);
 
   let resolveDone!: () => void;
   let rejectDone!: (error: Error) => void;
@@ -234,8 +238,8 @@ async function runCodexAppServerAttempt(
       } else {
         const message = turn.error?.message ?? "Codex turn failed";
         rejectDone(
-          isCodexLimitError(turn.error, message)
-            ? new AgentUnavailableError("codex", message)
+          isCodexUnavailableError(turn.error, message)
+            ? new AgentUnavailableError(provider, message)
             : new Error(message),
         );
       }
@@ -267,8 +271,8 @@ async function runCodexAppServerAttempt(
           if (message.error) {
             const errMsg = message.error.message;
             call?.reject(
-              isCodexLimitMessage(errMsg)
-                ? new AgentUnavailableError("codex", errMsg)
+              isCodexUnavailableMessage(errMsg)
+                ? new AgentUnavailableError(provider, errMsg)
                 : new Error(errMsg),
             );
           } else call?.resolve(message.result ?? {});
@@ -291,9 +295,12 @@ async function runCodexAppServerAttempt(
   })();
   void reader.catch(rejectDone);
   void child.exited.then((code) => {
+    const message = `Codex app-server exited with ${code}${stderr ? `: ${stderr}` : ""}`;
     const error = signal.aborted
       ? new AgentCancelledError()
-      : new Error(`Codex app-server exited with ${code}${stderr ? `: ${stderr}` : ""}`);
+      : isCodexUnavailableMessage(stderr)
+        ? new AgentUnavailableError(provider, message)
+        : new Error(message);
     for (const call of pending.values()) call.reject(error);
     pending.clear();
     rejectDone(error);
@@ -361,17 +368,33 @@ async function runCodexAppServerAttempt(
   }
 }
 
-export async function runCodexAppServer(
+async function runCodexAppServerWithHome(
   config: AgentConfig,
   run: AgentRun,
+  provider: CodexProvider,
+  codexHome: string,
 ): Promise<AgentRunResult> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await runCodexAppServerAttempt(config, run);
+      return await runCodexAppServerAttempt(config, provider, codexHome, run);
     } catch (error) {
       if (!run.resumeThreadId || !isThreadStoreConflict(error)) throw error;
       const delays = [1000, 2000, 5000, 10000, 20000, 30000, 60000];
       await waitForThreadWriter(delays[Math.min(attempt, delays.length - 1)] ?? 60000, run.signal);
     }
   }
+}
+
+export async function runCodexAppServer(
+  config: AgentConfig,
+  run: AgentRun,
+): Promise<AgentRunResult> {
+  return runCodexAppServerWithHome(config, run, "codex", config.codexHome);
+}
+
+export async function runCodexFallbackAppServer(
+  config: AgentConfig,
+  run: AgentRun,
+): Promise<AgentRunResult> {
+  return runCodexAppServerWithHome(config, run, "codex-fallback", config.codexFallbackHome);
 }

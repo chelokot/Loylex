@@ -106,10 +106,26 @@ test("loadAgentConfig defaults to Claude Code and still allows explicit Codex ro
     {
       LOYLEX_BRIDGE_TOKEN: "test-token",
       LOYLEX_BRIDGE_TOKEN_FILE: undefined,
-      LOYLEX_AGENT_PROVIDER: "antigravity",
+      LOYLEX_AGENT_PROVIDER: "codex-fallback",
+      CODEX_FALLBACK_HOME: "/tmp/custom-codex-fallback",
     },
     () => {
-      expect(loadAgentConfig().provider).toBe("antigravity");
+      const cfg = loadAgentConfig();
+      expect(cfg.provider).toBe("codex-fallback");
+      expect(cfg.codexFallbackHome).toBe("/tmp/custom-codex-fallback");
+    },
+  );
+  await withEnv(
+    {
+      LOYLEX_BRIDGE_TOKEN: "test-token",
+      LOYLEX_BRIDGE_TOKEN_FILE: undefined,
+      LOYLEX_AGENT_PROVIDER: "antigravity",
+      CODEX_FALLBACK_HOME: undefined,
+    },
+    () => {
+      const cfg = loadAgentConfig();
+      expect(cfg.provider).toBe("antigravity");
+      expect(cfg.codexFallbackHome).toBe("/home/loylex/.codex-fallback");
     },
   );
 });
@@ -178,6 +194,9 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
         await run.onEvent({ kind: "status", text: "Начинаю работу", threadId: "codex-1" });
         await run.onUsage(usage(200, 40), "codex-1");
         return { answer: "codex fallback answer", threadId: "codex-1", usage: usage(200, 40) };
+      },
+      "codex-fallback": async () => {
+        throw new Error("unexpected codex-fallback call");
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
@@ -301,6 +320,9 @@ test("resumed Claude thread transfers full context, prior turns, and interrupted
         codexRuns.push(run);
         return { answer: "continued on codex", threadId: "codex-continued-1" };
       },
+      "codex-fallback": async () => {
+        throw new Error("unexpected codex-fallback call");
+      },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
       },
@@ -373,6 +395,9 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
       codex: async () => {
         codexCalls += 1;
         return { answer: "codex", threadId: "codex-thread" };
+      },
+      "codex-fallback": async () => {
+        throw new Error("unexpected codex-fallback call");
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
@@ -454,6 +479,9 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
       },
       codex: async () => {
         throw new Error("Codex app-server exited with 1");
+      },
+      "codex-fallback": async () => {
+        throw new Error("unexpected codex-fallback call");
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");

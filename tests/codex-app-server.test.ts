@@ -7,7 +7,7 @@ import {
   type AgentRun,
   AgentUnavailableError,
 } from "../src/agent/agent-run.ts";
-import { runCodexAppServer } from "../src/agent/codex-app-server.ts";
+import { runCodexAppServer, runCodexFallbackAppServer } from "../src/agent/codex-app-server.ts";
 import type { AgentConfig } from "../src/agent/config.ts";
 import { workDocument } from "../src/agent/router/presentation.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
@@ -121,6 +121,36 @@ test("classifies Codex usage limit turns as AgentUnavailableError", async () => 
     expect(error).toBeInstanceOf(AgentUnavailableError);
     expect((error as AgentUnavailableError).provider).toBe("codex");
     expect((error as AgentUnavailableError).message).toContain("usage limit");
+  } finally {
+    await rm(settings.codexHome, { recursive: true, force: true });
+  }
+});
+
+test("classifies Codex 401 auth errors as AgentUnavailableError", async () => {
+  const settings = await config();
+  try {
+    const error = await runCodexAppServer(settings, run({ prompt: "auth-error" })).catch(
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(AgentUnavailableError);
+    expect((error as AgentUnavailableError).provider).toBe("codex");
+    expect((error as AgentUnavailableError).message).toContain("401 Unauthorized");
+  } finally {
+    await rm(settings.codexHome, { recursive: true, force: true });
+  }
+});
+
+test("runs the second Codex fallback with its own CODEX_HOME and provider tag", async () => {
+  const settings = await config();
+  await mkdir(join(settings.codexFallbackHome, "sessions"), { recursive: true });
+  try {
+    const result = await runCodexFallbackAppServer(settings, run({ prompt: "echo-home" }));
+    expect(result.answer).toBe(settings.codexFallbackHome);
+    const error = await runCodexFallbackAppServer(settings, run({ prompt: "usage-limit" })).catch(
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(AgentUnavailableError);
+    expect((error as AgentUnavailableError).provider).toBe("codex-fallback");
   } finally {
     await rm(settings.codexHome, { recursive: true, force: true });
   }

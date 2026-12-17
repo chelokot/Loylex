@@ -7,6 +7,7 @@ export type AgentConfig = {
   bridgeToken: string;
   codexBinary: string;
   codexHome: string;
+  codexFallbackHome: string;
   model: string;
   reasoningEffort: string;
   serviceTier: string;
@@ -51,8 +52,13 @@ function claudeOauthToken(): string | null {
 
 function provider(): AgentProvider {
   const value = process.env.LOYLEX_AGENT_PROVIDER ?? "claude";
-  if (value !== "codex" && value !== "claude" && value !== "antigravity") {
-    throw new Error("LOYLEX_AGENT_PROVIDER must be claude, codex, or antigravity");
+  if (
+    value !== "codex" &&
+    value !== "codex-fallback" &&
+    value !== "claude" &&
+    value !== "antigravity"
+  ) {
+    throw new Error("LOYLEX_AGENT_PROVIDER must be claude, codex, codex-fallback, or antigravity");
   }
   return value;
 }
@@ -80,6 +86,7 @@ export function loadAgentConfig(): AgentConfig {
     bridgeToken: secret(),
     codexBinary: process.env.CODEX_BINARY ?? "codex",
     codexHome: process.env.CODEX_HOME ?? "/home/loylex/.codex",
+    codexFallbackHome: process.env.CODEX_FALLBACK_HOME ?? "/home/loylex/.codex-fallback",
     model: process.env.CODEX_MODEL ?? "gpt-6.2-sol",
     reasoningEffort: process.env.CODEX_REASONING_EFFORT ?? "low",
     // Disable Fast, including priority retained by older host Compose environments.
