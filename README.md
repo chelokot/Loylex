@@ -159,14 +159,17 @@ Then:
    [deploy/host/deploy-on-merge.md](deploy/host/deploy-on-merge.md).
 2. The operator token as the Podman secret `loylex-github-token` for approvals.
 3. Enabling dreamdb and the count comparison: [deploy/dreamdb/README.md](deploy/dreamdb/README.md).
-4. Provider logins in the agent home: Codex (`codex login --device-auth`) and Antigravity (`agy`
-   or `GEMINI_API_KEY`).
+4. Provider logins in the agent home: Codex (`codex login --device-auth`), optional second Codex
+   fallback (`CODEX_HOME=/home/loylex/.codex-fallback codex login --device-auth`) and Antigravity
+   (`agy` or `GEMINI_API_KEY`).
 
 On first start the agent imports its v1 tables through `/v1/legacy/export`.
 
-Jobs run on Claude Code by default and fall back to Codex when it hits a usage limit or its login
-fails; a thread otherwise resumes on the provider that created it. Claude Code goes through the host proxy in
-[deploy/host/squid.conf](deploy/host/squid.conf). Never commit Telegram, GitHub or provider credentials.
+Jobs run on Claude Code by default and fall back to Codex, then to a second Codex account
+(`CODEX_FALLBACK_HOME`, default `/home/loylex/.codex-fallback`), when a provider hits a usage limit
+or its login fails; a thread otherwise resumes on the provider that created it. Claude Code goes
+through the host proxy in [deploy/host/squid.conf](deploy/host/squid.conf). Never commit Telegram,
+GitHub or provider credentials.
 
 ## Backfilling a chat
 

@@ -83,7 +83,7 @@ export async function waitForThreadWriter(
   });
 }
 
-const codexLimitMessagePatterns = [
+const codexUnavailableMessagePatterns = [
   /usage limit/i,
   /rate[-\s]?limit/i,
   /too many requests/i,
@@ -91,24 +91,35 @@ const codexLimitMessagePatterns = [
   /insufficient[\s_-]?quota/i,
   /quota\s+(?:exceeded|reached|exhausted|limit)/i,
   /purchase more credits|out of credits|credit balance/i,
+  /\b401\b/,
+  /unauthorized/i,
+  /authentication[\s_-]?failed/i,
+  /missing bearer/i,
+  /not logged in|login required|codex login/i,
+  /refresh_token_reused|invalid_grant/i,
+  /token\b.*\bexpired/i,
 ];
 
-export function isCodexLimitMessage(message: string): boolean {
-  return codexLimitMessagePatterns.some((pattern) => pattern.test(message));
+export function isCodexUnavailableMessage(message: string): boolean {
+  return codexUnavailableMessagePatterns.some((pattern) => pattern.test(message));
 }
 
-export function isCodexLimitError(
+export function isCodexUnavailableError(
   error: { message?: string; codexErrorInfo?: unknown } | null | undefined,
   message: string,
 ): boolean {
-  if (isCodexLimitMessage(message)) return true;
+  if (isCodexUnavailableMessage(message)) return true;
   const info = error?.codexErrorInfo;
   if (typeof info === "string") {
-    return /usagelimit|ratelimit|quota|429/i.test(info);
+    return /usagelimit|ratelimit|quota|429|401|unauthorized|authentication/i.test(info);
   }
   if (info && typeof info === "object") {
     const serialized = JSON.stringify(info);
-    if (/usagelimit|ratelimit|quota|httpStatusCode":429|status":429/i.test(serialized)) {
+    if (
+      /usagelimit|ratelimit|quota|unauthorized|authentication|httpStatusCode":(?:429|401)|status":(?:429|401)/i.test(
+        serialized,
+      )
+    ) {
       return true;
     }
   }

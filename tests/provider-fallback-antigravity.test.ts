@@ -63,6 +63,10 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
         calls.push("codex");
         throw new AgentUnavailableError("codex", "Codex usage limit", now + 100_000);
       },
+      "codex-fallback": async () => {
+        calls.push("codex-fallback");
+        throw new AgentUnavailableError("codex-fallback", "Codex 2 usage limit", now + 100_000);
+      },
       antigravity: async () => {
         calls.push("antigravity");
         throw new Error("antigravity must not be used as a fallback");
@@ -89,8 +93,11 @@ test("never falls back to Antigravity when Claude Code and Codex hit limits", as
           fallbacks.push(notice);
         },
       }),
-    ).rejects.toThrow("Codex fallback failed: Codex usage limit");
-    expect(calls).toEqual(["claude", "codex"]);
-    expect(fallbacks.map((f) => `${f.from}->${f.to}`)).toEqual(["claude->codex"]);
+    ).rejects.toThrow("Codex 2 fallback failed: Codex 2 usage limit");
+    expect(calls).toEqual(["claude", "codex", "codex-fallback"]);
+    expect(fallbacks.map((f) => `${f.from}->${f.to}`)).toEqual([
+      "claude->codex",
+      "codex->codex-fallback",
+    ]);
   });
 });

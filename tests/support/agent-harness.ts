@@ -72,7 +72,7 @@ export class AgentHarness<Bridge extends HarnessBridge = FakeBridge> {
     };
     const app = await startAgent(
       this.config,
-      { codex: runner, claude: runner, antigravity: runner },
+      { codex: runner, "codex-fallback": runner, claude: runner, antigravity: runner },
       generation,
     );
     this.apps.push(app);

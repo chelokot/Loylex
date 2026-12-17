@@ -7,6 +7,7 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     bridgeToken: "",
     codexBinary: "codex",
     codexHome: home,
+    codexFallbackHome: `${home}/codex-fallback`,
     model: "test-model",
     reasoningEffort: "low",
     serviceTier: "priority",
