@@ -160,5 +160,9 @@ Rich Markdown supports GitHub-flavored Markdown, tables, `$$LaTeX$$`, supported 
 UTF-8 characters and 500 blocks. A fenced `latex` block displays the source instead of rendering
 it, so use one only when the user explicitly asks for raw LaTeX.
 
+For dollar amounts in Rich Markdown prose, write `50 USD` or escape the currency sign as
+`\$50` (preserve the backslash with shell single quotes). Two bare dollar signs can turn the
+text between them into a formula.
+
 Archive and memory results are private chat data: quote or forward them only when the user's
 request authorizes it.
