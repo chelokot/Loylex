@@ -64,6 +64,14 @@ export function messageText(message: {
   return richBlocks(record(message.rich_message)?.blocks);
 }
 
+// A quote of a Rich message arrives with empty text and its fragments in rich_texts.
+export function quoteText(quote: unknown): string {
+  const node = record(quote);
+  if (!node) return "";
+  if (typeof node.text === "string" && node.text.length) return node.text;
+  return richText(node.rich_texts);
+}
+
 function withSpoilers(text: string, entities: TelegramMessageEntity[]): string {
   return entities
     .filter((entity) => entity.type === "spoiler")
