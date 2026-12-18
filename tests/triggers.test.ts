@@ -272,6 +272,13 @@ describe("promptWithQuote", () => {
     );
   });
 
+  test("reads a quote of a Rich message from its rich texts", () => {
+    const input = message("что я квотаю?");
+    input.quote = { text: "", rich_texts: ["о"] };
+
+    expect(promptWithQuote(input, "что я квотаю?")).toBe('> In reply to: "о"\nчто я квотаю?');
+  });
+
   test("ignores an empty selected quote", () => {
     const input = message("обычный запрос");
     input.quote = { text: "  \n  " };

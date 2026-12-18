@@ -1,4 +1,4 @@
-import { agentMessageText, messageText } from "../../shared/message-text.ts";
+import { agentMessageText, messageText, quoteText } from "../../shared/message-text.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
 import type { BotIdentity } from "../telegram.ts";
 
@@ -47,20 +47,20 @@ function mentionsBot(text: string, username: string): boolean {
   ).test(text);
 }
 
-function withQuote(quote: string | undefined, prompt: string): string {
-  const text = quote?.trim();
+function withQuote(quote: string, prompt: string): string {
+  const text = quote.trim();
   return text ? `> In reply to: ${JSON.stringify(text)}\n${prompt}` : prompt;
 }
 
 export function promptWithQuote(message: TelegramMessage, prompt: string): string {
-  return withQuote(message.quote?.text, prompt);
+  return withQuote(quoteText(message.quote), prompt);
 }
 
 // A guest sees no chat history, so the message it was summoned under travels with the prompt.
 export function guestPrompt(message: TelegramMessage): string {
   const reply = message.reply_to_message;
   return withQuote(
-    message.quote?.text ?? (reply && agentMessageText(reply)),
+    quoteText(message.quote) || (reply ? agentMessageText(reply) : ""),
     agentMessageText(message).trim() || emptyPrompt,
   );
 }

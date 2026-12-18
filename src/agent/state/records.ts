@@ -1,4 +1,4 @@
-import { messageText } from "../../shared/message-text.ts";
+import { messageText, quoteText } from "../../shared/message-text.ts";
 import type { JsonValue, TelegramMessage, TelegramUser } from "../../shared/types.ts";
 import type { UnknownRecord, UsageAggregateRow, UsageTotals } from "./types.ts";
 
@@ -73,10 +73,9 @@ export function messageReference(message: UnknownRecord, label: string): string 
 export function rawRelations(rawJson: string): string {
   const raw = parseObject(rawJson);
   const relations: string[] = [];
-  const quote = object(raw.quote);
-  const quoteText = quote ? stringField(quote.text) : null;
-  if (quoteText) {
-    relations.push(`quote=${JSON.stringify(quoteText.slice(0, 1_000))}`);
+  const quote = quoteText(raw.quote);
+  if (quote) {
+    relations.push(`quote=${JSON.stringify(quote.slice(0, 1_000))}`);
   }
   const externalReply = object(raw.external_reply);
   const externalId = externalReply ? numberField(externalReply.message_id) : null;

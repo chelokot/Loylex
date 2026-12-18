@@ -88,6 +88,7 @@ export type TelegramMessage = {
   caption_entities?: TelegramMessageEntity[];
   quote?: {
     text: string;
+    rich_texts?: JsonValue[];
   };
   media_group_id?: string;
   forward_origin?: TelegramMessageOrigin;
