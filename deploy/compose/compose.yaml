@@ -196,7 +196,7 @@ services:
       LOYLEX_WORKER_SLOT: blue
       LOYLEX_AGENT_GENERATION: "0"
       LOYLEX_AGENT_PROVIDER: claude
-      CODEX_MODEL: gpt-6.2-sol
+      CODEX_MODEL: gpt-6.3-astra
       CODEX_REASONING_EFFORT: low
       CODEX_SERVICE_TIER: priority
       CLAUDE_OAUTH_TOKEN_FILE: /run/secrets/loylex-claude-oauth-token
@@ -264,7 +264,7 @@ services:
       LOYLEX_WORKER_SLOT: green
       LOYLEX_AGENT_GENERATION: "0"
       LOYLEX_AGENT_PROVIDER: claude
-      CODEX_MODEL: gpt-6.2-sol
+      CODEX_MODEL: gpt-6.3-astra
       CODEX_REASONING_EFFORT: low
       CODEX_SERVICE_TIER: priority
       CLAUDE_OAUTH_TOKEN_FILE: /run/secrets/loylex-claude-oauth-token
