@@ -16,6 +16,13 @@ class AgentImageTest(unittest.TestCase):
         self.assertIn("COPY --chmod=0755 containers/workspace-sync.sh /usr/local/bin/loylex-workspace-sync", containerfile)
         self.assertLess(entrypoint.index('loylex-workspace-sync "$repository_path"'), entrypoint.index("src/agent/main.ts"))
 
+    def test_cron_runs_the_persistent_user_crontab_on_the_read_only_root(self) -> None:
+        containerfile = (CONTAINERS / "agent.Containerfile").read_text()
+        entrypoint = (CONTAINERS / "agent-entrypoint.sh").read_text()
+        self.assertIn("ln -s /run/cron /var/spool/cron", containerfile)
+        self.assertLess(entrypoint.index("install -d -m 0700 /run/cron"), entrypoint.index('crontab "$HOME/crontab"'))
+        self.assertLess(entrypoint.index('crontab "$HOME/crontab"'), entrypoint.index("crond -n"))
+
 
 class WorkspaceSyncTest(unittest.TestCase):
     def setUp(self) -> None:
