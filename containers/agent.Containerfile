@@ -113,6 +113,8 @@ RUN dnf install -y \
     && useradd --create-home --uid 1000 --shell /bin/bash loylex \
     && printf 'loylex ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/loylex \
     && chmod 0440 /etc/sudoers.d/loylex \
+    && rm -rf /var/spool/cron \
+    && ln -s /run/cron /var/spool/cron \
     && mkdir -p /memory /workspace /opt/loylex/app \
     && chown -R loylex:loylex /memory /workspace /opt/loylex \
     && dnf clean all \

@@ -80,12 +80,12 @@ git -C "$repository_path" config core.hooksPath .githooks
 loylex-workspace-sync "$repository_path"
 
 cd "$repository_path"
-if command -v crond >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1 \
-  && [[ -x /usr/local/bin/loylex-dm-overview ]] \
-  && [[ -f /etc/cron.d/loylex-dm-overview ]]; then
-  sudo -n crond -n -s >/dev/null 2>&1 &
-  cron_pid=$!
+sudo -n install -d -m 0700 /run/cron
+if [[ -f "$HOME/crontab" ]] && ! crontab "$HOME/crontab"; then
+  printf 'Ignoring invalid %s\n' "$HOME/crontab" >&2
 fi
+sudo -n crond -n -s >/dev/null 2>&1 &
+cron_pid=$!
 bun /opt/loylex/app/src/agent/main.ts &
 agent_pid=$!
 agent_status=0
