@@ -87,7 +87,7 @@ export function loadAgentConfig(): AgentConfig {
     codexBinary: process.env.CODEX_BINARY ?? "codex",
     codexHome: process.env.CODEX_HOME ?? "/home/loylex/.codex",
     codexFallbackHome: process.env.CODEX_FALLBACK_HOME ?? "/home/loylex/.codex-fallback",
-    model: process.env.CODEX_MODEL ?? "gpt-6.2-sol",
+    model: process.env.CODEX_MODEL ?? "gpt-6.3-astra",
     reasoningEffort: process.env.CODEX_REASONING_EFFORT ?? "low",
     // Disable Fast, including priority retained by older host Compose environments.
     serviceTier: "default",
