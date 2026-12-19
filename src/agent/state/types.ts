@@ -1,4 +1,4 @@
-import type { AgentContextMode, AgentJob, TelegramMessage } from "../../shared/types.ts";
+import type { AgentContextMode, AgentJob, JsonValue, TelegramMessage } from "../../shared/types.ts";
 import type { AgentTokenUsage } from "../../shared/usage.ts";
 
 export const jobLeaseDurationMs = 60_000;
@@ -18,6 +18,7 @@ export type PendingSteer = {
   replyToMessageId: number;
   userId: number;
   prompt: string;
+  attachments: JsonValue[];
 };
 
 export type JobRequest = {

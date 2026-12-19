@@ -1,3 +1,4 @@
+import type { JsonValue } from "../../shared/types.ts";
 import { StateJobClaims } from "./job-claims.ts";
 import type { ChatType, PendingSteer } from "./types.ts";
 
@@ -97,18 +98,31 @@ export abstract class StateJobProgress extends StateJobClaims {
       .immediate();
   }
 
+  // A follow-up steer carries the attachments of the request it stands in for; a /steer command
+  // or an edit has none of its own.
   pendingSteers(jobId: number): PendingSteer[] {
     return this.connection
-      .query<PendingSteer, [number]>(`
+      .query<Omit<PendingSteer, "attachments"> & { attachmentsJson: string }, [number]>(`
         SELECT s.id, s.message_id AS messageId, s.reply_message_id AS replyToMessageId,
-               s.user_id AS userId, s.prompt
+               s.user_id AS userId, s.prompt,
+               COALESCE((
+                 SELECT followUp.attachments_json FROM jobs AS followUp
+                 WHERE followUp.chat_id = j.chat_id AND followUp.message_id = s.message_id
+                   AND followUp.id <> j.id
+                 ORDER BY followUp.id DESC
+                 LIMIT 1
+               ), '[]') AS attachmentsJson
         FROM job_steers AS s
         JOIN jobs AS j ON j.id = s.job_id
         WHERE s.job_id = ? AND s.state = 'pending' AND j.state = 'running'
         ORDER BY s.id
         LIMIT 20
       `)
-      .all(jobId);
+      .all(jobId)
+      .map(({ attachmentsJson, ...steer }) => ({
+        ...steer,
+        attachments: JSON.parse(attachmentsJson) as JsonValue[],
+      }));
   }
 
   // A reply to a turn that is still running reaches it as steering input. Its own job stays
@@ -127,8 +141,13 @@ export abstract class StateJobProgress extends StateJobClaims {
           WHERE followUp.update_id = ?
             AND followUp.state = 'pending'
             AND followUp.user_id IS NOT NULL
-            AND followUp.attachments_json = '[]'
             AND followUp.context_mode <> 'none'
+            AND NOT EXISTS (
+              SELECT 1 FROM messages AS album
+              WHERE album.chat_id = followUp.chat_id
+                AND album.message_id = followUp.message_id
+                AND json_extract(album.raw_json, '$.media_group_id') IS NOT NULL
+            )
             AND NOT EXISTS (
               SELECT 1 FROM jobs AS queued
               WHERE queued.state = 'pending'
