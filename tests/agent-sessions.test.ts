@@ -146,6 +146,7 @@ test("a /steer in reply to the bot reaches only the running turn, not a follow-u
       run.onReady({
         threadId: session.threadId,
         send: async (text) => {
+          if (text.includes("and look at this")) throw new Error("not read");
           received.push(text);
         },
       });
@@ -156,10 +157,7 @@ test("a /steer in reply to the bot reaches only the running turn, not a follow-u
   harness.bridge.message(group, alice, "loylex start");
   await until(() => harness.bridge.sent.length === 1);
   const working = harness.bridge.sent[0] as TelegramMessage;
-  harness.bridge.message(group, alice, "and look at this", {
-    reply_to_message: working,
-    photo: [{ file_id: "photo-1", file_unique_id: "photo-1", width: 1, height: 1 }],
-  });
+  harness.bridge.message(group, alice, "and look at this", { reply_to_message: working });
   harness.bridge.message(group, alice, "/steer use tabs", { reply_to_message: working });
   await until(() => steered[0]?.length === 1);
   finishes[0]?.();
@@ -168,6 +166,37 @@ test("a /steer in reply to the bot reaches only the running turn, not a follow-u
   expect(steered[1]).toEqual([]);
   finishes[1]?.();
   await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
+});
+
+test("a photo sent while the turn runs steers it with the downloaded file", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const steered: string[] = [];
+  let finish: () => void = () => {};
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          const path = text.match(/- photo: (\S+)/)?.[1];
+          steered.push(path ? `${text}\n${await Bun.file(path).text()}` : text);
+        },
+      });
+      void session.cli("send", String(group.id), "working on it");
+      finish = () => resolve(session.cli("silent"));
+    });
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.bridge.sent.length === 1);
+  harness.bridge.message(group, alice, "continue from the picture", {
+    reply_to_message: harness.bridge.sent[0] as TelegramMessage,
+    photo: [{ file_id: "photo-1", file_unique_id: "photo-1", width: 1, height: 1 }],
+  });
+  await until(() => steered.length === 1);
+  expect(steered[0]).toContain("continue from the picture");
+  expect(steered[0]).toEndWith("media:photo-1");
+  finish();
+  await until(() => (harness.bridge.statuses.get("1")?.finished ?? null) !== null);
+  expect(harness.runs).toHaveLength(1);
 });
 
 test("a follow-up the turn never read before it ended runs as its own request", async () => {

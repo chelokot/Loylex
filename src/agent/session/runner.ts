@@ -147,7 +147,7 @@ export class JobRunner {
       }
       await status.report(event);
     };
-    const steers = new SteerDelivery(state, telegram, job, cancellation.signal, record);
+    const steers = new SteerDelivery(state, bridge, telegram, job, cancellation.signal, record);
     const monitor = this.#monitor(job.id, status, cancellation);
     try {
       await status.start();

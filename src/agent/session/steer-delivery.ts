@@ -1,5 +1,7 @@
 import type { AgentJob } from "../../shared/types.ts";
 import type { SteerControl } from "../agent-run.ts";
+import { type StagedAttachments, stageAttachments } from "../attachments.ts";
+import type { BridgeClient } from "../bridge.ts";
 import { buildPrompt } from "../prompt.ts";
 import type { StateDatabase } from "../state/database.ts";
 import type { SessionLogKind } from "../state/session-log.ts";
@@ -12,10 +14,12 @@ const undeliveredNotice = "Уточнение не передано: задач�
 export class SteerDelivery {
   #control: SteerControl | null = null;
   readonly #sending = new Map<number, Promise<void>>();
+  readonly #staged: StagedAttachments[] = [];
   readonly #loop: Promise<void>;
 
   constructor(
     private readonly state: StateDatabase,
+    private readonly bridge: Pick<BridgeClient, "downloadMedia">,
     private readonly telegram: Telegram,
     private readonly job: AgentJob,
     private readonly signal: AbortSignal,
@@ -42,6 +46,7 @@ export class SteerDelivery {
     for (const messageId of this.state.failPendingSteers(this.job.id)) {
       await this.#reply(messageId, undeliveredNotice);
     }
+    await Promise.all(this.#staged.map((staged) => staged.cleanup()));
   }
 
   async #poll(): Promise<void> {
@@ -63,7 +68,7 @@ export class SteerDelivery {
   // A steer settles only once the model has read it. Input the run never read goes back to its
   // own job, and input left pending by a worker that died is delivered again by the resumed run.
   async #deliver(control: SteerControl, steer: PendingSteer): Promise<void> {
-    const prompt = buildPrompt({
+    const request = {
       ...this.job,
       messageId: steer.messageId,
       userId: steer.userId,
@@ -71,8 +76,16 @@ export class SteerDelivery {
       replyContext: null,
       prompt: steer.prompt,
       context: "",
-      attachments: [],
-    });
+      attachments: steer.attachments,
+    };
+    const prompt = await stageAttachments(this.bridge, request).then(
+      (staged) => {
+        this.#staged.push(staged);
+        return buildPrompt(request, staged.files);
+      },
+      () => null,
+    );
+    if (prompt === null) return this.#finish(steer.id, false);
     const accepted = await control.send(prompt, `telegram-steer-${steer.id}`).then(
       () => true,
       () => false,
