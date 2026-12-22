@@ -141,7 +141,7 @@ random bridge secret and the OpenAI API key. Put the GitHub App key and the two 
 `/home/loylex/.config/loylex/` as `github-app-key.pem`, `dreamdb-write-key` and `dreamdb-read-key`
 ([deploy-on-merge.md](deploy/host/deploy-on-merge.md), [dreamdb](deploy/dreamdb/README.md)), and
 the one-year token printed by `claude setup-token` as `claude-oauth-token`
-([renewal](deploy/host/claude-code-2.1.311-audit.md#login)).
+([renewal](deploy/host/claude-code-audit.md#login)).
 From a `main` checkout whose images exist run:
 
 ```bash
