@@ -1,4 +1,4 @@
-# Claude Code 2.1.311 review
+# Claude Code review
 
 Reviewed 2026-11-09 for the operator's explicit request to run Loylex jobs on
 Claude Code while Codex remains installed and selectable.
@@ -29,6 +29,29 @@ tarball matched its SHA-512 SRI. That npm package has no provenance attestation.
 The executable is a closed-source, Bun-compiled ELF (293,776,752 bytes, standard
 glibc interpreter, no setuid bit), so this is a provenance review, not a source
 audit.
+
+## Update to 2.1.354
+
+Updated 2026-12-22 on the operator's request to run Claude Opus 5.6, released the
+day before. Only `latest` 2.1.354 (published 2026-12-21) knows `claude-opus-5-6`:
+the `stable` 2.1.352 and 2.1.311 report `unrecognized_model` and assume a 200k
+context window instead of 1M.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `claude` 2.1.354 linux-x64 executable | `90de4f327e39b750d9592f5c5254b398f43b5dbc6faa91dc688b7006966ed7e5` |
+| `manifest.json` for 2.1.354 | `d3f9e62a8111b4a09fb9187d877523ab1f199b374ab15c4a23e1ce13ca1d343b` |
+| Release signing key `claude-code.asc` | unchanged |
+
+`manifest.json.sig` is a good signature by the same key fingerprint, the manifest's
+`linux-x64` checksum equals the pin, and `@anthropic-ai/claude-code-linux-x64@2.1.354`
+on npm contains the same bytes. The download path and runtime boundary are
+unchanged.
+
+Checked live with the production login and the argv below on `claude-opus-5-6`:
+a mid-turn message is injected after the tool result, `--resume` keeps the
+history, `interrupt` ends the turn with `error_during_execution`, and the reported
+context window is 1,000,000. Rollback is reverting this pin.
 
 ## Runtime boundary
 
