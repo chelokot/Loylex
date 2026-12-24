@@ -8,7 +8,7 @@ import {
   deliveryParams,
   printJson,
   routerFetch,
-  splitTrailingFlags,
+  splitFlags,
   telegramCall,
   type UploadFile,
 } from "./cli-router.ts";
@@ -108,7 +108,7 @@ async function uploadSingle(
   arguments_: string[],
 ): Promise<unknown> {
   const usage = `Usage: loylex ${command} CHAT_ID FILE [CAPTION] ${deliveryUsage}`;
-  const { positional, values } = splitTrailingFlags(arguments_, deliveryFlags);
+  const { positional, values } = splitFlags(arguments_, deliveryFlags);
   const [rawChatId, path, ...caption] = positional;
   if (path === undefined) throw new Error(usage);
   const params = {
@@ -129,7 +129,7 @@ async function uploadSingle(
 
 function uploadAlbum(arguments_: string[]): Promise<unknown> {
   const usage = `Usage: loylex upload-album CHAT_ID FILE... [--caption CAPTION] ${deliveryUsage}`;
-  const { positional, values } = splitTrailingFlags(arguments_, ["--caption", ...deliveryFlags]);
+  const { positional, values } = splitFlags(arguments_, ["--caption", ...deliveryFlags]);
   const [rawChatId, ...paths] = positional;
   if (paths.length < 2 || paths.length > 10) throw new Error(usage);
   const caption = captionParams(values.get("--caption"));

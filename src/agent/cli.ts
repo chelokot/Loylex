@@ -12,7 +12,7 @@ import {
   positiveIdArgument,
   printJson,
   requestJson,
-  splitTrailingFlags,
+  splitFlags,
   telegramCall,
   type UploadFile,
 } from "./cli-router.ts";
@@ -58,7 +58,7 @@ function expandNewlinesOutsideFormulas(markdown: string): string {
 
 function send(arguments_: string[]): Promise<unknown> {
   const usage = "Usage: loylex send CHAT_ID MARKDOWN [--reply-to MESSAGE_ID] [--thread THREAD_ID]";
-  const { positional, values } = splitTrailingFlags(arguments_, deliveryFlags);
+  const { positional, values } = splitFlags(arguments_, deliveryFlags);
   const [rawChatId, ...markdown] = positional;
   if (markdown.length === 0) throw new Error(usage);
   const embedded = embedLocalMedia(expandNewlinesOutsideFormulas(markdown.join(" ")));
@@ -79,7 +79,7 @@ function send(arguments_: string[]): Promise<unknown> {
 function forward(arguments_: string[]): Promise<unknown> {
   const usage =
     "Usage: loylex forward SOURCE_CHAT_ID MESSAGE_ID DESTINATION_CHAT_ID [--thread THREAD_ID]";
-  const { positional, values } = splitTrailingFlags(arguments_, ["--thread"]);
+  const { positional, values } = splitFlags(arguments_, ["--thread"]);
   const [sourceChatId, messageId, destinationChatId] = positional;
   if (positional.length !== 3) throw new Error(usage);
   return telegramCall("forwardMessage", {
@@ -116,7 +116,7 @@ async function approve(arguments_: string[]): Promise<unknown> {
 async function memoryRequest(arguments_: string[]): Promise<JsonObject> {
   const usage =
     "Usage: loylex memory describe | search FTS_QUERY [--limit N] | query SQL [PARAMS_JSON] [--max-rows N]";
-  const { positional, values } = splitTrailingFlags(arguments_, ["--limit", "--max-rows"]);
+  const { positional, values } = splitFlags(arguments_, ["--limit", "--max-rows"]);
   const [operation, text, params, ...extra] = positional;
   if (operation === "describe" && text === undefined && values.size === 0) return { operation };
   if (operation === "search" && text !== undefined && params === undefined) {

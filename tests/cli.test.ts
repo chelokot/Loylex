@@ -131,6 +131,22 @@ test("send posts sendRichMessage with reply and thread through the session socke
   expect(recorded).toHaveLength(1);
 });
 
+test("send takes the reply and thread between the chat and the text", async () => {
+  await succeeds("send", "-100", "--reply-to", "42", "--thread", "5", "first\nsecond");
+  expect(bridge.calls).toEqual([
+    {
+      method: "sendRichMessage",
+      params: {
+        chat_id: -100,
+        rich_message: { markdown: "first\nsecond" },
+        reply_parameters: { message_id: 42, allow_sending_without_reply: true },
+        message_thread_id: 5,
+      },
+      files: [],
+    },
+  ]);
+});
+
 test("send uploads local media blocks with the rich message and leaves links alone", async () => {
   const shot = await file("shot.jpg", "jpeg");
   const trailer = await file("trailer.mp4", "mp4");
