@@ -90,18 +90,20 @@ export function positiveIdArgument(value: string | undefined, usage: string): nu
   return parsed;
 }
 
-export function splitTrailingFlags<Flag extends string>(
+export function splitFlags<Flag extends string>(
   arguments_: string[],
   flags: readonly Flag[],
 ): { positional: string[]; values: Map<Flag, string> } {
   const positional = [...arguments_];
   const values = new Map<Flag, string>();
-  for (;;) {
-    const flag = flags.find((candidate) => candidate === positional.at(-2));
-    const value = positional.at(-1);
-    if (flag === undefined || value === undefined || values.has(flag)) break;
-    values.set(flag, value);
-    positional.splice(-2);
+  for (const index of [-2, 1]) {
+    for (;;) {
+      const flag = flags.find((candidate) => candidate === positional.at(index));
+      const value = positional.at(index + 1);
+      if (flag === undefined || value === undefined || values.has(flag)) break;
+      values.set(flag, value);
+      positional.splice(index, 2);
+    }
   }
   return { positional, values };
 }
