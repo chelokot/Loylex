@@ -8,8 +8,9 @@ timestamp="$(date --utc +%Y%m%dT%H%M%SZ)"
 destination="$backup_root/$timestamp"
 volumes=(loylex-gateway-data loylex-bridge-data loylex-dreamdb loylex-agent-home loylex-memory loylex-workspace)
 
-# Regenerable bulk (caches, toolchains, build output, scratch clones) is dropped from the two
-# large volumes; the irreplaceable bridge and memory volumes are stored untouched.
+# Regenerable bulk (caches, toolchains, Python packages, build output, scratch clones) and files
+# over 20 MB outside agent sessions and Git history (models, media, datasets) are dropped from
+# the two large volumes; the irreplaceable bridge and memory volumes are stored untouched.
 filter_source='
 import sys, tarfile
 
@@ -17,7 +18,9 @@ PATHS = {
     "loylex-agent-home": (".cache", ".rustup", ".elan", ".npm", ".cargo/registry", ".local/lib", ".codex/generated_images"),
     "loylex-workspace": ("tmp", "platform_frameworks_base"),
 }
-ANYWHERE = {"node_modules", "target", ".lake"}
+ANYWHERE = {"node_modules", "site-packages", "target", ".lake"}
+ANY_SIZE = {".claude", ".codex", ".git"}
+MAX_BYTES = 20_000_000
 paths = PATHS[sys.argv[1]]
 
 def skipped(name):
@@ -27,11 +30,16 @@ def skipped(name):
         name == path or name.startswith(path + "/") for path in paths
     )
 
+oversized = set()
+
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as source, tarfile.open(
     fileobj=sys.stdout.buffer, mode="w|", format=tarfile.PAX_FORMAT
 ) as target:
     for member in source:
-        if skipped(member.name) or (member.islnk() and skipped(member.linkname)):
+        if member.size > MAX_BYTES and ANY_SIZE.isdisjoint(member.name.split("/")):
+            oversized.add(member.name)
+        names = (member.name, member.linkname) if member.islnk() else (member.name,)
+        if any(skipped(name) or name in oversized for name in names):
             continue
         target.addfile(member, source.extractfile(member) if member.isreg() else None)
 '
