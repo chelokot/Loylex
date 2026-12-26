@@ -84,6 +84,8 @@ function tokenUsage(usage: ResultUsage): AgentTokenUsage {
   };
 }
 
+const steerReadGraceMs = 2_000;
+
 const unavailableErrorCodes = new Set(["rate_limit", "billing_error", "authentication_failed"]);
 const limitApiErrorTypes = new Set(["rate_limit_error", "billing_error"]);
 const limitApiErrors = new Set(["usage_limit_reached", "extra_usage_out_of_credits"]);
@@ -226,6 +228,17 @@ export async function runClaudeCode(
       session_id: threadId,
     };
   }
+  // Input is read only between tool calls, so a command or subagent still running after the grace
+  // period moves to the background, where it keeps running and reports back when it ends.
+  function releaseForegroundTasks(): void {
+    if (completed || unread.size === 0) return;
+    write({
+      type: "control_request",
+      request_id: crypto.randomUUID(),
+      request: { subtype: "background_tasks" },
+    });
+  }
+  const releaseTimer = setInterval(releaseForegroundTasks, steerReadGraceMs);
   function finishInput(): void {
     if (completed) return;
     completed = true;
@@ -375,6 +388,7 @@ export async function runClaudeCode(
     if (!answer.trim()) throw new Error("Claude Code completed without an answer");
     return { answer, threadId, ...(usage ? { usage } : {}) };
   } finally {
+    clearInterval(releaseTimer);
     onReady(null);
     for (const read of unread.values())
       read.reject(new Error("Claude Code ended before reading the input"));
