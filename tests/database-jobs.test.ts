@@ -237,15 +237,13 @@ test("a reply to a running turn steers it and keeps its own job only as the fall
   const running = queued(request(database, message(1, "long task"), "long task"));
   claim(database);
   database.appendStatus(running, "working", "thread-live");
-  const reply = (id: number, text: string, thread: string | null): number => {
+  const reply = (id: number, text: string, thread: string | null): void => {
     const followUp = { ...message(id, text), reply_to_message: message(1, "long task") };
     queued(request(database, followUp, text, thread));
-    return database.handledSeq();
+    database.queueFollowUpSteers(running);
   };
 
-  expect(database.queueFollowUpSteer(reply(2, "also check memory", "thread-live"), 1)).toBe(
-    running,
-  );
+  reply(2, "also check memory", "thread-live");
   expect(database.claimNext(generation, 10)).toBeNull();
   const acceptedSteers = database.pendingSteers(running);
   expect(acceptedSteers).toMatchObject([
@@ -253,12 +251,12 @@ test("a reply to a running turn steers it and keeps its own job only as the fall
   ]);
   expect(database.finishSteer(running, acceptedSteers[0]?.id ?? 0, true)).toBe(2);
 
-  expect(database.queueFollowUpSteer(reply(3, "and disk", "thread-live"), 1)).toBe(running);
+  reply(3, "and disk", "thread-live");
   const rejected = database.pendingSteers(running);
   expect(database.finishSteer(running, rejected[0]?.id ?? 0, false)).toBeNull();
 
-  expect(database.queueFollowUpSteer(reply(4, "one more", "thread-live"), 1)).toBeNull();
-  expect(database.queueFollowUpSteer(reply(5, "unrelated", null), 1)).toBeNull();
+  reply(4, "unrelated", null);
+  expect(database.pendingSteers(running)).toEqual([]);
 
   database.complete(running, generation, "thread-live", null);
   expect(database.failPendingSteers(running)).toEqual([]);
