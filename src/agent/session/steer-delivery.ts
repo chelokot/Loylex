@@ -53,6 +53,7 @@ export class SteerDelivery {
     while (!this.signal.aborted) {
       const control = this.#control;
       if (control) {
+        this.state.queueFollowUpSteers(this.job.id);
         for (const steer of this.state.pendingSteers(this.job.id)) {
           if (!this.#sending.has(steer.id))
             this.#sending.set(steer.id, this.#deliver(control, steer));

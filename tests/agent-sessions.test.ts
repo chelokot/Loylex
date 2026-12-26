@@ -234,6 +234,50 @@ test("a follow-up the turn never read before it ended runs as its own request", 
   await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
 });
 
+test("replies sent while an earlier one is still undelivered all steer the turn, and unread ones steer the next", async () => {
+  harness = new AgentHarness(new FakeBridge());
+  const offered: string[][] = [];
+  let finish: () => void = () => {};
+  harness.script = (run, session) =>
+    new Promise((resolve) => {
+      const inputs: string[] = [];
+      const first = offered.push(inputs) === 1;
+      const ended = Promise.withResolvers<void>();
+      run.onReady({
+        threadId: session.threadId,
+        send: async (text) => {
+          inputs.push(text);
+          if (!first) return;
+          await ended.promise;
+          throw new Error("ended before reading the input");
+        },
+      });
+      if (first) void session.cli("send", String(group.id), "working on it");
+      finish = () => {
+        ended.resolve();
+        resolve(session.cli("silent"));
+      };
+    });
+  await harness.start();
+  harness.bridge.message(group, alice, "loylex start");
+  await until(() => harness.bridge.sent.length === 1);
+  const reply = { reply_to_message: harness.bridge.sent[0] as TelegramMessage };
+  harness.bridge.message(group, alice, "make it realistic", reply);
+  await until(() => offered[0]?.length === 1);
+  harness.bridge.message(group, alice, "I mean", reply);
+  harness.bridge.message(group, alice, "use my skill", reply);
+  await until(() => offered[0]?.length === 3);
+  finish();
+  await until(() => offered[1]?.length === 2);
+  expect(harness.runs[1]?.prompt).toContain("make it realistic");
+  expect(offered[1]?.[0]).toContain("I mean");
+  expect(offered[1]?.[1]).toContain("use my skill");
+  finish();
+  await until(() => (harness.bridge.statuses.get("2")?.finished ?? null) !== null);
+  await Bun.sleep(700);
+  expect(harness.runs).toHaveLength(2);
+});
+
 test("a message sent while the turn runs steers it, and so does an edit of the request", async () => {
   harness = new AgentHarness(new FakeBridge());
   const steered: string[] = [];

@@ -125,39 +125,33 @@ export abstract class StateJobProgress extends StateJobClaims {
       }));
   }
 
-  // A reply to a turn that is still running reaches it as steering input. Its own job stays
-  // queued as the fallback and is retired by finishSteer once the turn accepts the input.
-  queueFollowUpSteer(updateId: number, replyId: number): number | null {
-    return (
-      this.connection
-        .query<{ job_id: number }, [number, number]>(`
-          INSERT OR IGNORE INTO job_steers (job_id, message_id, reply_message_id, user_id, prompt)
-          SELECT running.id, followUp.message_id, ?, followUp.user_id, followUp.prompt
-          FROM jobs AS followUp
-          JOIN jobs AS running
-            ON running.state = 'running'
-            AND running.chat_id = followUp.chat_id
-            AND followUp.resume_thread_id IN (running.resume_thread_id, running.codex_thread_id)
-          WHERE followUp.update_id = ?
-            AND followUp.state = 'pending'
-            AND followUp.user_id IS NOT NULL
-            AND followUp.context_mode <> 'none'
-            AND NOT EXISTS (
-              SELECT 1 FROM messages AS album
-              WHERE album.chat_id = followUp.chat_id
-                AND album.message_id = followUp.message_id
-                AND json_extract(album.raw_json, '$.media_group_id') IS NOT NULL
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM jobs AS queued
-              WHERE queued.state = 'pending'
-                AND queued.id <> followUp.id
-                AND followUp.resume_thread_id IN (queued.resume_thread_id, queued.codex_thread_id)
-            )
-          RETURNING job_id
-        `)
-        .get(replyId, updateId)?.job_id ?? null
-    );
+  // Replies waiting on the thread of a running turn reach it as steering input, whether they came
+  // before or after it started. Their own jobs stay queued as the fallback and are retired by
+  // finishSteer once the turn accepts the input.
+  queueFollowUpSteers(jobId: number): void {
+    this.connection
+      .query(`
+        INSERT OR IGNORE INTO job_steers (job_id, message_id, reply_message_id, user_id, prompt)
+        SELECT running.id, followUp.message_id, m.reply_to_message_id, followUp.user_id,
+               followUp.prompt
+        FROM jobs AS running
+        JOIN jobs AS followUp
+          ON followUp.state = 'pending'
+          AND followUp.chat_id = running.chat_id
+          AND followUp.resume_thread_id IN (running.resume_thread_id, running.codex_thread_id)
+        JOIN messages AS m
+          ON m.chat_id = followUp.chat_id
+          AND m.message_id = followUp.message_id
+          AND m.from_user_id = followUp.user_id
+        WHERE running.id = ?
+          AND running.state = 'running'
+          AND followUp.context_mode <> 'none'
+          AND followUp.bot_exchanges = 0
+          AND m.reply_to_message_id IS NOT NULL
+          AND json_extract(m.raw_json, '$.media_group_id') IS NULL
+        ORDER BY followUp.created_at, followUp.id
+      `)
+      .run(jobId);
   }
 
   finishSteer(jobId: number, steerId: number, accepted: boolean): number | null {

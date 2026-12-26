@@ -77,7 +77,7 @@ export class RequestRouter {
     const trigger = blind ?? detectTrigger(message, this.bot, this.state.triggerNames());
     if (!blind && queueOwnReplySteer(this.state, message, userId, trigger?.prompt)) return;
     if (!trigger) return;
-    const queued = await this.#enqueue({
+    await this.#enqueue({
       updateId,
       seq,
       message,
@@ -86,9 +86,6 @@ export class RequestRouter {
       contextMode: blind ? "none" : null,
       botExchanges: 0,
     });
-    if (queued && message.reply_to_message) {
-      this.state.queueFollowUpSteer(updateId, message.reply_to_message.message_id);
-    }
   }
 
   // A guest sees only the message it was summoned under. A private guest chat is skipped: its id is
