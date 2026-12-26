@@ -67,6 +67,14 @@ if request == "steer me":
     assistant(dict(type="tool_use", id="search-1", name="WebSearch", input=dict(query="Loylex")))
     assistant(dict(type="text", text=steer["message"]["content"]))
     result(steer["message"]["content"])
+elif request == "steer a long command":
+    assistant(dict(type="tool_use", id="bash-1", name="Bash", input=dict(command="sleep 600")))
+    steer = next(incoming)
+    assert next(incoming)["request"]["subtype"] == "background_tasks"
+    emit(dict(type="user", parent_tool_use_id=None, session_id=session,
+              message=dict(content=[dict(type="tool_result", tool_use_id="bash-1")])))
+    replay(steer)
+    result(steer["message"]["content"])
 elif request == "queue me":
     queued = next(incoming)
     result("first answer", queued=1)

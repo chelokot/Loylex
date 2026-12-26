@@ -92,6 +92,21 @@ test("steers the running turn and reports its work and usage on the resumed sess
   });
 });
 
+test("moves a long command to the background so the turn reads steering input", async () => {
+  await withConfig({}, async (config) => {
+    const result = await runClaudeCode(
+      config,
+      run({
+        prompt: "steer a long command",
+        onReady: (control) => {
+          if (control) void control.send("steered answer", "telegram-1");
+        },
+      }),
+    );
+    expect(result.answer).toBe("steered answer");
+  });
+});
+
 test("answers input that arrives after the last tool call as a further turn of the same job", async () => {
   await withConfig({}, async (config) => {
     const result = await runClaudeCode(
