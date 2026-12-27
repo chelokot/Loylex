@@ -189,7 +189,8 @@ test("machine commands, sessions and queries reach the supervisor as typed reque
     { kind: "machine-status" },
     { kind: "machine-session", machine: "fedora-pc-odesa" },
     { kind: "machine-session-run", command: "uptime", timeoutSeconds: 30 },
-    { kind: "telegram", method: "messages.sendMessage", params: { peer: "@BotFather" } },
+    { kind: "telegram", purpose: "Greet", calls: [] },
+    { kind: "telegram", calls: "[]" },
     { kind: "telegram-login", apiId: 1, apiHash: "a" },
     { kind: "telegram-login-answer" },
   ])

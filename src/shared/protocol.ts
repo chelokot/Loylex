@@ -95,7 +95,7 @@ export type ApprovalRequest =
       patch: string;
     }
   | { kind: "t3"; machine: string; action: string; arguments: unknown }
-  | { kind: "telegram"; method: string; params: string }
+  | { kind: "telegram"; purpose: string; calls: string }
   | { kind: "telegram-login"; apiId: number; apiHash: string; phone: string }
   | { kind: "telegram-login-answer"; answer: string }
   | T3Query
