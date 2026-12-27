@@ -17,7 +17,7 @@ COPY --chown=bun:bun src/shared ./src/shared
 USER bun
 
 ENV PYTHONPATH=/python-packages
-RUN echo '{"action":"check","method":"messages.sendMessage","params":{"peer":"@BotFather","message":"/start"}}' \
+RUN echo '{"action":"check","calls":[{"method":"messages.sendMessage","params":{"peer":"@BotFather","message":"/start"}}]}' \
       | python3 src/bridge/telegram-account/client.py | grep -Fx '{"result": null}'
 ENV LOYLEX_DATABASE_PATH=/data/bridge.sqlite
 ENV LOYLEX_LEGACY_DATABASE_PATH=/legacy/loylex.sqlite

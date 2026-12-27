@@ -68,8 +68,12 @@ def client(app: dict[str, Any]) -> TelegramClient:
                           app_version="1.0", receive_updates=False)
 
 
+def encoded(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=plain)
+
+
 def emit(event: dict[str, Any]) -> None:
-    print(json.dumps(event, ensure_ascii=False, default=plain), flush=True)
+    print(encoded(event), flush=True)
 
 
 async def ask(what: str) -> str:
@@ -106,26 +110,49 @@ async def login(order: dict[str, Any]) -> str:
         await telegram.disconnect()
 
 
-async def call(order: dict[str, Any]) -> Any:
-    prepared = request(order["method"], order["params"])
+async def call(telegram: TelegramClient, prepared: Any, delay: int) -> Any:
+    await asyncio.sleep(delay)
+    try:
+        async with asyncio.timeout(CALL_SECONDS):
+            return json.loads(encoded(await telegram(prepared)))
+    except TimeoutError:
+        raise AccountError(f"No answer in {CALL_SECONDS} s; check the result before resubmitting") from None
+
+
+def contains(value: Any, text: str) -> bool:
+    if isinstance(value, dict):
+        return any(contains(item, text) for item in value.values())
+    if isinstance(value, list):
+        return any(contains(item, text) for item in value)
+    return isinstance(value, str) and text in value
+
+
+async def chain(order: dict[str, Any]) -> dict[str, Any]:
+    steps = order["calls"]
+    prepared = [request(step["method"], step["params"]) for step in steps]
     if not (ACCOUNT / "app.json").exists():
         raise AccountError("The account is not connected")
     telegram = client(json.loads((ACCOUNT / "app.json").read_text()))
     await telegram.connect()
+    results: list[Any] = []
     try:
-        async with asyncio.timeout(CALL_SECONDS):
-            return await telegram(prepared)
-    except TimeoutError:
-        raise AccountError(f"No answer in {CALL_SECONDS} s; check the result before resubmitting") from None
+        for number, (step, ready) in enumerate(zip(steps, prepared), 1):
+            results.append(await call(telegram, ready, step["delay"]))
+            if step["expect"] is not None and not contains(results[-1], step["expect"]):
+                raise AccountError(f"the result does not contain {step['expect']!r}")
+        return {"results": results, "stopped": None}
+    except (AccountError, errors.RPCError, ConnectionError, ValueError) as error:
+        return {"results": results, "stopped": f"Stopped at call {number} of {len(steps)}: {error}"}
     finally:
         await telegram.disconnect()
 
 
 async def run(order: dict[str, Any]) -> Any:
     if order["action"] == "check":
-        request(order["method"], order["params"])
+        for step in order["calls"]:
+            request(step["method"], step["params"])
         return None
-    return await {"login": login, "call": call}[order["action"]](order)
+    return await {"login": login, "call": chain}[order["action"]](order)
 
 
 def main() -> None:

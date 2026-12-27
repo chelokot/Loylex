@@ -175,8 +175,8 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
     case "machine-key":
       return { kind: "machine-key" };
     case "telegram":
-      return isText(request.method) && isText(request.params)
-        ? { kind: "telegram", method: request.method, params: request.params }
+      return isText(request.purpose) && isText(request.calls)
+        ? { kind: "telegram", purpose: request.purpose, calls: request.calls }
         : null;
     case "telegram-login":
       return isId(request.apiId) && isText(request.apiHash) && isText(request.phone)

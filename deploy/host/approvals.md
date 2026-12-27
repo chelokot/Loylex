@@ -30,7 +30,7 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 | `machine {machine, command, cwd, timeoutSeconds}` | The machine, cwd, timeout (1 to 3600 s) and the exact command in a code block | The command signed and sent to that computer; result is its exit code and the last 64 KiB of output | 1 hour |
 | `machine-session {machine, minutes}` | The machine and the window (1 to 60 min) | Opens the window: until it ends, `machine-session-run` runs on that machine without a notice of its own. The notice shows the end time, a Close access button and every command with its exit code and the last 1500 characters of output in one `<details>` | 1 hour to approve |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
-| `telegram {method, params}` | The MTProto method and its parameters in a code block | That one call from the operator's Telegram account; result is its JSON | 1 hour |
+| `telegram {purpose, calls}` | The purpose as Loylex states it, every call in plain words written by the host, and the exact calls in `<details>` | Those calls from the operator's Telegram account, one after another; an error or a missing expected text stops the rest; result is the JSON list of results | 1 hour |
 | `telegram-login {apiId, apiHash, phone}` | The app id and the last two digits of the phone | Signs the operator's account in; the notice says when Telegram asks for the code and the cloud password | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
@@ -88,7 +88,7 @@ grant this host `tcp:7477` on that computer.
 
 `src/bridge/telegram-account/client.py` (Telethon) keeps the session and app credentials in
 `/data/telegram-account` of the bridge. Nothing in the bridge starts it: the supervisor runs it with
-`podman exec` for one approved call at a time, and once without connecting, before the notice, to
+`podman exec` for one approved request at a time, and once without connecting, before the notice, to
 refuse a call that does not fit Telegram's schema. A login of any account but the operator's is logged
 out at once. `telegram-login-answer {answer}` (no approval) passes the code or password to a login that
 is waiting for one; the supervisor does not store it. The nightly backup of the bridge volume holds the

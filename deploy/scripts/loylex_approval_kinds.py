@@ -1,5 +1,4 @@
 import base64
-import html
 import json
 import os
 import re
@@ -14,7 +13,9 @@ import loylex_deploy as deploy
 import loylex_github as github
 import loylex_machines as machines
 import loylex_telegram_account as telegram_account
+import loylex_telegram_notice as telegram_notice
 from loylex_approval_host import ApprovalError, command
+from loylex_approval_text import code_block, details, escaped
 
 
 OUTPUT_LIMIT = 64 * 1024
@@ -35,19 +36,6 @@ class Outcome:
     output: str
 
 
-def escaped(text: str) -> str:
-    return re.sub(r"([\\`*_\[\]<>&#|~!(){}$])", r"\\\1", text)
-
-
-def code_block(language: str, text: str) -> str:
-    fence = "`" * max(3, 1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
-    return f"{fence}{language}\n{text}\n{fence}"
-
-
-def details(summary: str, body: str) -> str:
-    return f"<details><summary>{html.escape(summary)}</summary>\n\n{body}\n\n</details>"
-
-
 def tail(text: str) -> str:
     return text[-OUTPUT_LIMIT:]
 
@@ -59,7 +47,7 @@ def validate(request: dict[str, Any]) -> None:
               "machine-session": {"kind", "machine", "minutes"},
               "github": {"kind", "method", "path", "body"},
               "pull-request": {"kind", "repository", "base", "title", "body", "patch"},
-              telegram_account.CALL: {"kind", "method", "params"},
+              telegram_account.CALL: {"kind", "purpose", "calls"},
               telegram_account.LOGIN: {"kind", "apiId", "apiHash", "phone"}}[kind]
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
@@ -83,8 +71,8 @@ def validate(request: dict[str, Any]) -> None:
             raise ApprovalError("method must be POST, PUT, PATCH or DELETE")
         if not isinstance(path, str) or not re.fullmatch(r"/[!-~]{0,2047}", path) or path.startswith("//"):
             raise ApprovalError("path must be an api.github.com path starting with /")
-    if kind == telegram_account.CALL and not all(isinstance(request[key], str) for key in ("method", "params")):
-        raise ApprovalError("method and params must be text; params is a JSON object as text")
+    if kind == telegram_account.CALL and not (isinstance(request["calls"], str) and isinstance(request["purpose"], str) and request["purpose"].strip()):
+        raise ApprovalError("purpose must say in plain words what for, and calls must be a JSON list as text")
     if kind == telegram_account.LOGIN:
         if type(request["apiId"]) is not int or not isinstance(request["apiHash"], str) or not re.fullmatch(r"[0-9a-f]{32}", request["apiHash"]):
             raise ApprovalError("apiId and apiHash must come from my.telegram.org")
@@ -173,9 +161,8 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
         )
         return {**request, "address": machines.address(request["machine"])}, markdown
     if kind == telegram_account.CALL:
-        call = telegram_account.snapshot(request)
-        return call, (f"**Telegram call as the operator**\n\n{escaped(call['method'])}\n\n"
-                      + code_block("json", json.dumps(call["params"], ensure_ascii=False, indent=2)))
+        chain = telegram_account.snapshot(request)
+        return chain, telegram_notice.notice(chain)
     if kind == telegram_account.LOGIN:
         return request, (
             "**Connect the operator's Telegram account**\n\n"
@@ -224,7 +211,8 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
     if kind == "pull-request":
         return open_pull_request(snapshot)
     if kind == telegram_account.CALL:
-        return Outcome(True, None, tail(telegram_account.call(snapshot)))
+        succeeded, output = telegram_account.run_calls(snapshot)
+        return Outcome(succeeded, None, tail(output))
     if kind == "machine":
         exit_code, output = machines.run(snapshot)
         return Outcome(exit_code == 0, exit_code, tail(output))

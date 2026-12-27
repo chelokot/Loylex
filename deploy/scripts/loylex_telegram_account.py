@@ -11,6 +11,8 @@ CALL = "telegram"
 LOGIN = "telegram-login"
 CLIENT = ["podman", "exec", "-i", "loylex-bridge", "python3", "/app/src/bridge/telegram-account/client.py"]
 ANSWER_SECONDS = 600
+CALL_LIMIT = 20
+DELAY_LIMIT_SECONDS = 300
 ANSWERS: queue.SimpleQueue[str] = queue.SimpleQueue()
 ASKING = threading.Event()
 
@@ -39,21 +41,33 @@ def unasked(what: str) -> str:
     raise ApprovalError(f"The Telegram client unexpectedly asked for the {what}")
 
 
+def is_call(value: Any) -> bool:
+    return (isinstance(value, dict) and set(value) == {"method", "params", "delay", "expect"}
+            and isinstance(value["method"], str) and isinstance(value["params"], dict)
+            and type(value["delay"]) is int and value["delay"] >= 0
+            and (value["expect"] is None or isinstance(value["expect"], str)))
+
+
 def snapshot(request: dict[str, Any]) -> dict[str, Any]:
     try:
-        params = json.loads(request["params"])
+        calls = json.loads(request["calls"])
     except ValueError as error:
-        raise ApprovalError(f"params is not JSON: {error}") from None
-    if not isinstance(params, dict):
-        raise ApprovalError("params must be a JSON object")
-    call = {"method": request["method"], "params": params}
-    exchange({"action": "check", **call}, unasked)
-    return {"kind": CALL, **call}
+        raise ApprovalError(f"calls is not JSON: {error}") from None
+    if not isinstance(calls, list) or not 1 <= len(calls) <= CALL_LIMIT or not all(is_call(call) for call in calls):
+        raise ApprovalError(f'calls is a list of 1 to {CALL_LIMIT} objects {{"method": text, "params": object, '
+                            '"delay": seconds before the call, "expect": null or text its result must contain}')
+    if sum(call["delay"] for call in calls) > DELAY_LIMIT_SECONDS:
+        raise ApprovalError(f"The delays may add up to {DELAY_LIMIT_SECONDS} s")
+    exchange({"action": "check", "calls": calls}, unasked)
+    return {"kind": CALL, "purpose": request["purpose"], "calls": calls}
 
 
-def call(saved: dict[str, Any]) -> str:
-    result = exchange({"action": "call", "method": saved["method"], "params": saved["params"]}, unasked)
-    return json.dumps(result, ensure_ascii=False)
+def run_calls(saved: dict[str, Any]) -> tuple[bool, str]:
+    outcome = exchange({"action": "call", "calls": saved["calls"]}, unasked)
+    results = json.dumps(outcome["results"], ensure_ascii=False)
+    if outcome["stopped"] is None:
+        return True, results
+    return False, f"{results}\n{outcome['stopped']}"
 
 
 def login(saved: dict[str, Any], user: int, notify: Callable[[str], None]) -> str:
