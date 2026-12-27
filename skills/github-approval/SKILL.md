@@ -24,6 +24,8 @@ images and the host supervisor rolls out what changed.
      merging on GitHub counts too. A push after the request makes Approve fail: ask again.
    - `check` fails: fix the branch and push again.
 
+The operator and Artem (`849670500`) can each decide any request; mention whoever is around.
+
 # Other approvals
 
 - Host command, run by the supervisor as the `loylex` user:

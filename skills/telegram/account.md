@@ -8,7 +8,7 @@
   snake_case. `params` is JSON as text, so 64-bit ids keep every digit. Peers take a @username or
   `me`; other objects name their type in `_`, as in `{"_":"inputPeerUser","user_id":1,"access_hash":2}`;
   bytes are `{"_":"bytes","base64":"..."}`.
-- Every call needs the operator's button, reads included, whoever asked for it. Read the result with
+- Every call needs its own button, pressed by the operator or Artem, reads included, whoever asked for it. Read the result with
   `loylex approve status ID`. Ask for few calls and small limits, and never repeat a call that may
   have gone through before checking its effect.
 - Results may hold private messages, login codes and bot tokens: give the task only what it needs and
