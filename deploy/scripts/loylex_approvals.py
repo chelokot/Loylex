@@ -9,6 +9,7 @@ from typing import Any
 
 import loylex_approval_kinds as kinds
 import loylex_machines as machines
+import loylex_telegram_account as telegram_account
 from loylex_approval_execution import T3Notices
 from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
@@ -22,9 +23,10 @@ OPERATOR_ID = 426043802
 TELEGRAM_API = "https://api.telegram.org"
 POLL_SECONDS = 30
 LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "pull-request": 86400,
-                    "t3": 3600, SESSION: 3600}
+                    "t3": 3600, SESSION: 3600, telegram_account.CALL: 3600, telegram_account.LOGIN: 3600}
 QUERIES = {"t3-status": t3_status, "t3-connection": t3_connection_status,
-           "machine-status": machines.status, "machine-key": machines.gateway_key}
+           "machine-status": machines.status, "machine-key": machines.gateway_key,
+           "telegram-login-answer": telegram_account.submit_answer}
 SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES, SESSION_RUN}
 ACTIVE_STATES = ("pending", "approved", "executing")
 
@@ -244,6 +246,9 @@ class Approvals(T3Notices, MachineSessions):
                     result = execute_t3(snapshot, lambda machine, state, attempt: self._t3_connection_notice(identifier, machine, state, attempt))
                     self._t3_result_notice(row, snapshot, result)
                     outcome = Outcome(True, None, json.dumps(result, ensure_ascii=False))
+                elif row["kind"] == telegram_account.LOGIN:
+                    outcome = Outcome(True, None, telegram_account.login(
+                        snapshot, OPERATOR_ID, lambda what: self._show(row, f"🔑 Telegram asks for the {what}; send it to Loylex")))
                 else:
                     outcome = kinds.execute(snapshot)
             except (ApprovalError, HttpError) as error:

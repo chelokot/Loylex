@@ -95,6 +95,9 @@ export type ApprovalRequest =
       patch: string;
     }
   | { kind: "t3"; machine: string; action: string; arguments: unknown }
+  | { kind: "telegram"; method: string; params: string }
+  | { kind: "telegram-login"; apiId: number; apiHash: string; phone: string }
+  | { kind: "telegram-login-answer"; answer: string }
   | T3Query
   | MachineQuery;
 
@@ -147,6 +150,8 @@ export type T3ConnectionStatus =
 
 export type MachineStatus = { machine: string; status: Record<string, unknown> };
 
+export type TelegramLoginAnswer = { accepted: true };
+
 export type MachineKey = { publicKey: string; port: number };
 
 export type ApprovalSubmitted<Kind extends ApprovalRequest["kind"] = ApprovalRequest["kind"]> =
@@ -158,4 +163,6 @@ export type ApprovalSubmitted<Kind extends ApprovalRequest["kind"] = ApprovalReq
         ? MachineStatus
         : Kind extends "machine-key"
           ? MachineKey
-          : ApprovalStatus;
+          : Kind extends "telegram-login-answer"
+            ? TelegramLoginAnswer
+            : ApprovalStatus;
