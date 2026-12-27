@@ -91,7 +91,7 @@ class MergeApprovalTest(ApprovalTestCase):
         identifier = self.submit({"kind": "merge", "pr": 12})
         self.assertTrue(self.callback(identifier, action="cancel")["accepted"])
         wait_until(lambda: self.github.pulls[12]["state"] == "CLOSED")
-        self.assertEqual(self.github.mutations, [("addComment", {"id": "PR_12", "body": "Rejected by the operator in Telegram"})])
+        self.assertEqual(self.github.mutations, [("addComment", {"id": "PR_12", "body": "Rejected in Telegram"})])
         self.assertEqual(self.approvals.status(identifier)["state"], "rejected")
 
     def test_closed_pull_request_is_refused_before_any_notice(self) -> None:
@@ -213,7 +213,7 @@ class ApprovalBoundaryTest(ApprovalTestCase):
         harmless = {"blocks": [{"type": "paragraph", "text": "harmless"}]}
         swapped = {"inline_keyboard": [[{"text": "Reject", "callback_data": f"approve:{identifier}"}]]}
         for refused in (
-            {"user": 849670500}, {"message": 999}, {"chat": -101}, {"inaccessible": True},
+            {"user": 544344992}, {"message": 999}, {"chat": -101}, {"inaccessible": True},
             {"changes": {"rich_message": harmless}}, {"changes": {"reply_markup": swapped}},
             {"changes": {"rich_message": harmless, "edit_date": 1_800_000_011}},
         ):
@@ -233,11 +233,21 @@ class ApprovalBoundaryTest(ApprovalTestCase):
         self.assertEqual(self.approvals.status(identifier)["state"], "pending")
         self.assertEqual(self.telegram.sent("editMessageText"), [])
 
+    def test_the_operator_and_artem_each_decide_any_request(self) -> None:
+        self.github.pull(12, "a" * 40)
+        for user in (426043802, 849670500):
+            for request in (command("true"), {"kind": "merge", "pr": 12}):
+                with self.subTest(user=user, kind=request["kind"]):
+                    identifier = self.submit(request)
+                    self.assertTrue(self.callback(identifier, user=user)["accepted"])
+                    self.assertEqual(self.wait_execution(identifier)["state"], "done")
+                    self.github.pull(12, "a" * 40)
+
     def test_expired_and_rejected_requests_never_execute(self) -> None:
         rejected = self.submit(command("true"))
         self.assertTrue(self.callback(rejected, action="cancel")["accepted"])
         self.assertFalse(self.callback(rejected)["accepted"])
-        self.assertEqual(self.approvals.status(rejected)["result"]["output"], "Rejected by the operator")
+        self.assertEqual(self.approvals.status(rejected)["result"]["output"], "Rejected in Telegram")
         expired = self.submit(command("true"))
         self.approvals.database.execute("UPDATE approvals SET created=created-3601 WHERE id=?", (expired,))
         self.assertEqual(self.callback(expired), {"accepted": False, "state": "rejected"})

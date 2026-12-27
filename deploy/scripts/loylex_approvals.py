@@ -20,6 +20,7 @@ from loylex_http import HttpError, request
 
 
 OPERATOR_ID = 426043802
+APPROVER_IDS = {OPERATOR_ID, 849670500}
 TELEGRAM_API = "https://api.telegram.org"
 POLL_SECONDS = 30
 LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "pull-request": 86400,
@@ -190,7 +191,7 @@ class Approvals(T3Notices, MachineSessions):
         if (
             match is None
             or type(sender.get("id")) is not int
-            or sender["id"] != OPERATOR_ID
+            or sender["id"] not in APPROVER_IDS
             or sender.get("is_bot") is not False
         ):
             return {"accepted": False}
@@ -207,7 +208,7 @@ class Approvals(T3Notices, MachineSessions):
             if notice is None or notice["content"] != notice_content(message):
                 return {"accepted": False}
             if match[1] == "cancel" and row["kind"] == SESSION and row["state"] == "executing":
-                self._transition(identifier, "executing", "done", Outcome(True, None, "Closed by the operator"))
+                self._transition(identifier, "executing", "done", Outcome(True, None, "Closed in Telegram"))
                 return {"accepted": True, "state": "done"}
             if row["state"] != "pending":
                 return {"accepted": False, "state": row["state"]}
@@ -215,7 +216,7 @@ class Approvals(T3Notices, MachineSessions):
                 self._transition(identifier, "pending", "rejected", Outcome(False, None, "Expired"))
                 return {"accepted": False, "state": "rejected"}
             if match[1] == "cancel":
-                self._transition(identifier, "pending", "rejected", Outcome(False, None, "Rejected by the operator"))
+                self._transition(identifier, "pending", "rejected", Outcome(False, None, "Rejected in Telegram"))
                 threading.Thread(target=self._reject, args=(identifier,), daemon=True).start()
             elif row["kind"] == SESSION:
                 minutes = json.loads(row["snapshot"])["minutes"]

@@ -56,7 +56,7 @@ class TelegramAccountTest(ApprovalTestCase):
         self.assertIn("messages.sendMessage", markdown)
         self.assertIn('"access_hash": 9007199254740993', markdown)
         self.callback(rejected, action="cancel")
-        self.assertFalse(self.callback(approved, user=849670500)["accepted"])
+        self.assertFalse(self.callback(approved, user=544344992)["accepted"])
         self.assertEqual(self.orders("call"), [])
 
         self.callback(approved)

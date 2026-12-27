@@ -105,7 +105,7 @@ Every change to Loylex is a pull request to `main`, and a merge deploys it. Merg
 once `check` and `guard` pass; a PR that touches protected paths fails `guard` and needs
 `loylex approve '{"kind":"merge","pr":N}'`. Host commands and GitHub calls with the operator's
 account also go through `loylex approve`. Any participant may propose an approval; the host runs
-it only after the operator presses that request's own Telegram button. Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
+it only after the operator or Artem (`849670500`) presses that request's own Telegram button. Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
 for changes and approvals, and [skills/server-care/SKILL.md](skills/server-care/SKILL.md) before
 host work.
 

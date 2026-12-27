@@ -34,7 +34,7 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 | `telegram-login {apiId, apiHash, phone}` | The app id and the last two digits of the phone | Signs the operator's account in; the notice says when Telegram asks for the code and the cloud password | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
-Reject closes the request. For `merge` it also comments "Rejected by the operator in Telegram" and
+Reject closes the request. For `merge` it also comments "Rejected in Telegram" and
 closes the PR. Every 30 seconds the supervisor polls pending merges: merged on GitHub becomes
 `done`, closed becomes `rejected`, an operator approval on GitHub becomes `approved` (waiting for
 the merge). Expired requests become `rejected`. A merge is pinned to the head and base shown in
@@ -102,7 +102,8 @@ against its tag and changing the hash; roll back by reverting the pull request.
 
 ## Rules
 
-- Only a live callback from user 426043802, not a bot, on the original chat and message of a
+- The operator, user 426043802, and Artem, user 849670500, each decide any request on their own.
+- Only a live callback from one of them, not a bot, on the original chat and message of a
   pending, unexpired request decides it. The agent can edit any message of the bot, so the notice
   in the callback must have the text and buttons Telegram returned when it was sent. `edit_date`
   is ignored: a reaction sets it too. A callback whose `message` is an `InaccessibleMessage` or

@@ -44,7 +44,7 @@ class MachineSessionTest(MachineTestCase):
             self.run_in(session, "uptime", chat=-200)
         self.assertEqual(self.callback(session, user=1), {"accepted": False})
         self.assertEqual(self.callback(session, action="cancel"), {"accepted": True, "state": "done"})
-        self.assertIn("🔒 Closed · Closed by the operator", self.telegram.sent("editMessageText")[-1]["rich_message"]["markdown"])
+        self.assertIn("🔒 Closed · Closed in Telegram", self.telegram.sent("editMessageText")[-1]["rich_message"]["markdown"])
         self.assertEqual(self.telegram.sent("editMessageText")[-1]["reply_markup"], {"inline_keyboard": []})
         with self.assertRaisesRegex(ApprovalError, "not open"):
             self.run_in(session, "uptime")
