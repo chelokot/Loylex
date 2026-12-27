@@ -49,6 +49,9 @@ Look up a method on demand instead of guessing parameters: fetch
 for example `https://core.telegram.org/bots/api/methods/sendmessage.md` or
 `https://core.telegram.org/bots/api/types/message.md`.
 
+To act from the operator's own account instead of the bot, read [account.md](account.md): every call
+needs the operator's button.
+
 ## Chat archive: dreamdb
 
 `loylex query COLLECTION ENDPOINT JSON|@FILE` reads the archive. Collections:

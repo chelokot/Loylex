@@ -189,6 +189,9 @@ test("machine commands, sessions and queries reach the supervisor as typed reque
     { kind: "machine-status" },
     { kind: "machine-session", machine: "fedora-pc-odesa" },
     { kind: "machine-session-run", command: "uptime", timeoutSeconds: 30 },
+    { kind: "telegram", method: "messages.sendMessage", params: { peer: "@BotFather" } },
+    { kind: "telegram-login", apiId: 1, apiHash: "a" },
+    { kind: "telegram-login-answer" },
   ])
     expect((await submit(request)).status).toBe(400);
   expect(bridge.supervisor.submitted.map((submission) => submission.request)).toEqual([

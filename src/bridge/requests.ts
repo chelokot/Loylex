@@ -174,6 +174,23 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
       return isText(request.machine) ? { kind: "machine-status", machine: request.machine } : null;
     case "machine-key":
       return { kind: "machine-key" };
+    case "telegram":
+      return isText(request.method) && isText(request.params)
+        ? { kind: "telegram", method: request.method, params: request.params }
+        : null;
+    case "telegram-login":
+      return isId(request.apiId) && isText(request.apiHash) && isText(request.phone)
+        ? {
+            kind: "telegram-login",
+            apiId: request.apiId,
+            apiHash: request.apiHash,
+            phone: request.phone,
+          }
+        : null;
+    case "telegram-login-answer":
+      return isText(request.answer)
+        ? { kind: "telegram-login-answer", answer: request.answer }
+        : null;
     default:
       return null;
   }

@@ -13,6 +13,7 @@ from typing import Any
 import loylex_deploy as deploy
 import loylex_github as github
 import loylex_machines as machines
+import loylex_telegram_account as telegram_account
 from loylex_approval_host import ApprovalError, command
 
 
@@ -57,7 +58,9 @@ def validate(request: dict[str, Any]) -> None:
               "machine": {"kind", "machine", "command", "cwd", "timeoutSeconds"},
               "machine-session": {"kind", "machine", "minutes"},
               "github": {"kind", "method", "path", "body"},
-              "pull-request": {"kind", "repository", "base", "title", "body", "patch"}}[kind]
+              "pull-request": {"kind", "repository", "base", "title", "body", "patch"},
+              telegram_account.CALL: {"kind", "method", "params"},
+              telegram_account.LOGIN: {"kind", "apiId", "apiHash", "phone"}}[kind]
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
     if kind == "merge" and (type(request["pr"]) is not int or request["pr"] <= 0):
@@ -80,6 +83,13 @@ def validate(request: dict[str, Any]) -> None:
             raise ApprovalError("method must be POST, PUT, PATCH or DELETE")
         if not isinstance(path, str) or not re.fullmatch(r"/[!-~]{0,2047}", path) or path.startswith("//"):
             raise ApprovalError("path must be an api.github.com path starting with /")
+    if kind == telegram_account.CALL and not all(isinstance(request[key], str) for key in ("method", "params")):
+        raise ApprovalError("method and params must be text; params is a JSON object as text")
+    if kind == telegram_account.LOGIN:
+        if type(request["apiId"]) is not int or not isinstance(request["apiHash"], str) or not re.fullmatch(r"[0-9a-f]{32}", request["apiHash"]):
+            raise ApprovalError("apiId and apiHash must come from my.telegram.org")
+        if not isinstance(request["phone"], str) or not re.fullmatch(r"\+[0-9]{7,15}", request["phone"]):
+            raise ApprovalError("phone must be an international number starting with +")
     if kind == "pull-request":
         if not isinstance(request["repository"], str) or not REPOSITORY_NAME.fullmatch(request["repository"]):
             raise ApprovalError("repository must be OWNER/NAME")
@@ -162,6 +172,16 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
             "Every command and its result is added here."
         )
         return {**request, "address": machines.address(request["machine"])}, markdown
+    if kind == telegram_account.CALL:
+        call = telegram_account.snapshot(request)
+        return call, (f"**Telegram call as the operator**\n\n{escaped(call['method'])}\n\n"
+                      + code_block("json", json.dumps(call["params"], ensure_ascii=False, indent=2)))
+    if kind == telegram_account.LOGIN:
+        return request, (
+            "**Connect the operator's Telegram account**\n\n"
+            f"App {request['apiId']} · phone ending {request['phone'][-2:]}\n\n"
+            "Telegram sends a login code. The session stays in the bridge, and every later call needs its own approval."
+        )
     if kind == "pull-request":
         repository, base = request["repository"], request["base"]
         base_sha = github.authenticated(f"/repos/{repository}/branches/{base}")["commit"]["sha"]
@@ -203,6 +223,8 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
         return Outcome(200 <= status < 300, None, tail(f"HTTP {status}\n{data.decode(errors='replace')}"))
     if kind == "pull-request":
         return open_pull_request(snapshot)
+    if kind == telegram_account.CALL:
+        return Outcome(True, None, tail(telegram_account.call(snapshot)))
     if kind == "machine":
         exit_code, output = machines.run(snapshot)
         return Outcome(exit_code == 0, exit_code, tail(output))
