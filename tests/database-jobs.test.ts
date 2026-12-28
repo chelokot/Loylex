@@ -181,23 +181,24 @@ test("steering selects targets without cancelling and deduplicates input", () =>
   claim(database);
   database.appendStatus(id, "working", "thread-steer");
   send(database, id, botMessage(11, "progress"));
-  expect(database.queueSteer(-10043, 11, 12, 8, "wrong chat")).toEqual([]);
-  expect(database.queueSteer(-10042, 11, 12, 8, "new input")).toEqual([id]);
-  expect(database.queueSteer(-10042, 11, 12, 8, "new input")).toEqual([id]);
+  expect(database.queueSteer(-10043, 11, 12, 7, "wrong chat")).toEqual([]);
+  expect(database.queueSteer(-10042, 11, 12, 8, "another sender")).toEqual([]);
+  expect(database.queueSteer(-10042, 11, 12, 7, "new input")).toEqual([id]);
+  expect(database.queueSteer(-10042, 11, 12, 7, "new input")).toEqual([id]);
   expect(database.isJobCancelled(id)).toBe(false);
   const entries = database.pendingSteers(id);
   expect(entries).toHaveLength(1);
-  expect(entries[0]).toMatchObject({ messageId: 12, userId: 8, prompt: "new input" });
+  expect(entries[0]).toMatchObject({ messageId: 12, userId: 7, prompt: "new input" });
   const steerId = entries[0]?.id ?? 0;
   expect(database.finishSteer(id, steerId, true)).toBe(12);
   expect(database.finishSteer(id, steerId, true)).toBeNull();
   expect(database.pendingSteers(id)).toEqual([]);
-  database.queueSteer(-10042, 1, 13, 8, "too late");
+  database.queueSteer(-10042, 1, 13, 7, "too late");
   database.complete(id, generation, "thread-steer", null);
   expect(database.pendingSteers(id)).toEqual([]);
   expect(database.failPendingSteers(id)).toEqual([13]);
   expect(database.failPendingSteers(id)).toEqual([]);
-  expect(database.queueSteer(-10042, 11, 14, 8, "finished")).toEqual([]);
+  expect(database.queueSteer(-10042, 11, 14, 7, "finished")).toEqual([]);
   database.close();
 });
 
@@ -267,18 +268,19 @@ test("a reply to a running turn steers it and keeps its own job only as the fall
 test("editing the original request steers its running job, repeatedly, and skips finished jobs", () => {
   const database = setup();
   const id = queued(request(database, message(1, "long task"), "long task"));
-  expect(database.queueEditSteer(-10042, 1, 8, "queued only")).toEqual([]);
+  expect(database.queueEditSteer(-10042, 1, 7, "queued only")).toEqual([]);
   claim(database);
   database.appendStatus(id, "working", "thread-edit");
-  expect(database.queueEditSteer(-10043, 1, 8, "wrong chat")).toEqual([]);
-  expect(database.queueEditSteer(-10042, 1, 8, "first")).toEqual([id]);
+  expect(database.queueEditSteer(-10043, 1, 7, "wrong chat")).toEqual([]);
+  expect(database.queueEditSteer(-10042, 1, 8, "another sender")).toEqual([]);
+  expect(database.queueEditSteer(-10042, 1, 7, "first")).toEqual([id]);
   const first = database.pendingSteers(id)[0];
   expect(first).toMatchObject({ messageId: 1, prompt: "first" });
   database.finishSteer(id, first?.id ?? 0, true);
-  expect(database.queueEditSteer(-10042, 1, 8, "second")).toEqual([id]);
+  expect(database.queueEditSteer(-10042, 1, 7, "second")).toEqual([id]);
   expect(database.pendingSteers(id)[0]).toMatchObject({ prompt: "second" });
   database.complete(id, generation, "thread-edit", null);
-  expect(database.queueEditSteer(-10042, 1, 8, "late")).toEqual([]);
+  expect(database.queueEditSteer(-10042, 1, 7, "late")).toEqual([]);
   database.close();
 });
 

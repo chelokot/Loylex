@@ -49,8 +49,8 @@ Look up a method on demand instead of guessing parameters: fetch
 for example `https://core.telegram.org/bots/api/methods/sendmessage.md` or
 `https://core.telegram.org/bots/api/types/message.md`.
 
-To act from the operator's own account instead of the bot, read [account.md](account.md): every call
-needs the operator's button.
+To act from the operator's own account instead of the bot, read [account.md](account.md): the supervisor
+checks the live sender and posts notices before executing delegated calls.
 
 ## Chat archive: dreamdb
 

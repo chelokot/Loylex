@@ -21,16 +21,33 @@ bridge as `loylex-bridge-supervisor-ca`. Every route needs `Authorization: Beare
 the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, filling a missing
 `cwd` or `body` with `null`.
 
+## Direct access
+
+The bridge issues a random ticket on first delivery of a fresh Telegram message matching
+the reviewed chat and user pairs. The agent keeps it in memory for the original job address.
+It expires after an hour or restart. The session socket strips caller-provided tickets.
+The bridge supplies actor and purpose to the supervisor. POST /v1/approvals/result checks
+the actor before returning a private result. The old GET cannot read direct results.
+
+Machine commands, diagnostics and Telegram chains start only after both audit messages
+are delivered. They show sender, purpose, action and completion without arguments or output.
+Shared machine windows are disabled. The operator can run arbitrary machine commands and
+Telegram chains. Other senders get exact commands and public lookups. A single numeric
+delegation permits editing the pinned bot profile. Login and infrastructure still need
+the operator. Interrupted work is failed on restart and never retried automatically.
+
+Reviewed against adf9e3e. No new packages, images, mounts, endpoints outside the existing
+bridge and supervisor, or changes to signing, deployment or health checks. The host installs
+loylex_*.py through loylex_deploy.py. Revert the PR and redeploy to restore the previous
+snapshot and approval flow. Preserve both private snapshot files for rollback.
+
 ## Kinds
 
 | Kind | Telegram notice | Approve | Lifetime |
 | --- | --- | --- | --- |
 | `merge {pr}` | Title, link, author, head, base (only `main` is accepted), the number of protected paths changed, and the changed paths in `<details>`, protected first, 100 shown | Approve review (unless the operator wrote the PR), then GraphQL `mergePullRequest` with `expectedHeadOid` of the shown head and `REBASE` | 7 days |
 | `command {command, cwd, timeoutSeconds}` | The exact command in a collapsed code block, cwd (`~` when `null`), timeout (1 to 3600 s) | `bash -lc` as `loylex`, process group killed at the timeout; result is the exit code and the last 64 KiB of combined output | 1 hour |
-| `machine {machine, command, cwd, timeoutSeconds}` | The machine, cwd, timeout (1 to 3600 s) and the exact command in a code block | The command signed and sent to that computer; result is its exit code and the last 64 KiB of output | 1 hour |
-| `machine-session {machine, minutes}` | The machine and the window (1 to 60 min) | Opens the window: until it ends, `machine-session-run` runs on that machine without a notice of its own. The notice shows the end time, a Close access button and every command with its exit code and the last 1500 characters of output in one `<details>` | 1 hour to approve |
 | `github {method, path, body}` | Method, path, body as JSON in `<details>` | The call on api.github.com with the operator token; result is the HTTP status and body | 1 hour |
-| `telegram {purpose, calls}` | The purpose as Loylex states it, every call in plain words written by the host, and the exact calls in `<details>` | Those calls from the operator's Telegram account, one after another; an error or a missing expected text stops the rest; result is the JSON list of results | 1 hour |
 | `telegram-login {apiId, apiHash, phone}` | The app id and the last two digits of the phone | Signs the operator's account in; the notice says when Telegram asks for the code and the cloud password | 1 hour |
 | `t3 {machine, action, arguments}` | The T3 operation | The operation on that T3 machine | 1 hour |
 
@@ -61,21 +78,14 @@ Each of the operator's computers runs `machine serve` from
 accepts only requests signed with the host's P-256 key, `~/.config/loylex/machine-key.json`
 (created on first use, never mounted into a container); its public key, from `machine-key`, is
 configured on the computers. The agent container can reach the tailnet itself, so the signature,
-not the source address, keeps it from running anything without an approval. Every request is
+not the source address, keeps it from running anything without a signed order. Every request is
 `POST`, the body is `{"stamp": {address, issuedAt, nonce}, ...}` and the header
 `Loylex-Signature` is the base64url raw ECDSA signature of `PATH\nBODY`. A computer refuses a
 stamp for another address, older than its own start, more than 60 s off its clock, or a nonce it
 has seen.
 
-- `machine` (approved) posts `/run {command, cwd, timeoutSeconds}`. The computer runs
+- `machine` (audited) posts `/run {command, cwd, timeoutSeconds}`. The computer runs
   `bash -lc` in its `dev` container under `timeout`, so a timed-out command exits 124.
-- `machine-session-run {session, command, cwd, timeoutSeconds}` (no approval of its own) posts `/run`
-  to the session's machine, at the address resolved when the session was requested, while the
-  session is open and from the session's chat. One command runs at a time per session; a command
-  started before the window ends runs to its own timeout. Close access or the end of the window
-  (checked on submit, the notice follows within 30 s) refuses further commands. The Close button
-  is checked against the notice as it was last edited. Session commands do not count against the
-  request limits. A supervisor restart closes every open session.
 - `machine-status {machine}` (no approval, 20 a minute) posts `/status` and returns
   `{machine, status}`: system, CPU, memory, disks, GPUs, batteries, top processes and the dev
   container.
@@ -88,11 +98,11 @@ grant this host `tcp:7477` on that computer.
 
 `src/bridge/telegram-account/client.py` (Telethon) keeps the session and app credentials in
 `/data/telegram-account` of the bridge. Nothing in the bridge starts it: the supervisor runs it with
-`podman exec` for one approved request at a time, and once without connecting, before the notice, to
+`podman exec` for one audited request at a time, and once without connecting, before the notice, to
 refuse a call that does not fit Telegram's schema. A login of any account but the operator's is logged
 out at once. `telegram-login-answer {answer}` (no approval) passes the code or password to a login that
 is waiting for one; the supervisor does not store it. The nightly backup of the bridge volume holds the
-session, on the host only. End the session with an approved `auth.logOut` or in Telegram, Devices.
+session, on the host only. End the session with an operator-requested `auth.logOut` or in Telegram, Devices.
 
 Reviewed 2026-12-27: the Telethon 1.46.0 wheel equals Codeberg tag `v1.46.0` (commit `22e39ce3`),
 including the code generated from its schemas. It and pyaes 1.6.1, rsa 4.9.1 and pyasn1 0.6.5 are pure
@@ -102,8 +112,8 @@ against its tag and changing the hash; roll back by reverting the pull request.
 
 ## Rules
 
-- The operator, user 426043802, and Artem, user 849670500, each decide any request on their own.
-- Only a live callback from one of them, not a bot, on the original chat and message of a
+- Only the operator (426043802) decides pending approvals.
+- Only a live callback from the operator, not a bot, on the original chat and message of a
   pending, unexpired request decides it. The agent can edit any message of the bot, so the notice
   in the callback must have the text and buttons Telegram returned when it was sent. `edit_date`
   is ignored: a reaction sets it too. A callback whose `message` is an `InaccessibleMessage` or

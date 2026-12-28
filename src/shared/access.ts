@@ -4,10 +4,10 @@ import { join } from "node:path";
 import type { TelegramMembership, TelegramUpdate } from "./types.ts";
 
 type Snapshot = { chats: number[]; members: number[] };
-const snapshotDigest = "ddf6d269649f95cd3ef03acbfb3c4105a9d41ad12244f70773f8bb9aa1cb373e";
+const snapshotDigest = "e0e0b4814426bcaf767733a1934e1a1661097cfd6bad0a17da83bc9c01b0dfc1";
 
 export function loadAccess(memoryPath: string) {
-  const snapshot = readFileSync(join(memoryPath, "telegram-access-5281.json"));
+  const snapshot = readFileSync(join(memoryPath, "telegram-access-5290.json"));
   if (createHash("sha256").update(snapshot).digest("hex") !== snapshotDigest)
     throw new Error("Telegram access snapshot does not match the reviewed membership");
   return telegramAccess(JSON.parse(snapshot.toString()) as Snapshot);

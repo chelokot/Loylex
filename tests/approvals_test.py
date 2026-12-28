@@ -233,15 +233,13 @@ class ApprovalBoundaryTest(ApprovalTestCase):
         self.assertEqual(self.approvals.status(identifier)["state"], "pending")
         self.assertEqual(self.telegram.sent("editMessageText"), [])
 
-    def test_the_operator_and_artem_each_decide_any_request(self) -> None:
+    def test_only_the_operator_can_approve_privileged_requests(self) -> None:
         self.github.pull(12, "a" * 40)
-        for user in (426043802, 849670500):
-            for request in (command("true"), {"kind": "merge", "pr": 12}):
-                with self.subTest(user=user, kind=request["kind"]):
-                    identifier = self.submit(request)
-                    self.assertTrue(self.callback(identifier, user=user)["accepted"])
-                    self.assertEqual(self.wait_execution(identifier)["state"], "done")
-                    self.github.pull(12, "a" * 40)
+        for request in (command("true"), {"kind": "merge", "pr": 12}):
+            identifier = self.submit(request)
+            self.assertFalse(self.callback(identifier, user=849670500)["accepted"])
+            self.assertTrue(self.callback(identifier)["accepted"])
+            self.assertEqual(self.wait_execution(identifier)["state"], "done")
 
     def test_expired_and_rejected_requests_never_execute(self) -> None:
         rejected = self.submit(command("true"))

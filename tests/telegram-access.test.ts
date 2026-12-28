@@ -93,7 +93,7 @@ test("a modified membership file cannot grant access", () => {
   const dir = mkdtempSync(pathJoin(tmpdir(), "access-"));
   try {
     writeFileSync(
-      pathJoin(dir, "telegram-access-5281.json"),
+      pathJoin(dir, "telegram-access-5290.json"),
       JSON.stringify({ chats: [other.id], members: [outsider.id] }),
     );
     expect(() => loadAccess(dir)).toThrow("does not match");

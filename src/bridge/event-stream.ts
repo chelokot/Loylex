@@ -41,6 +41,7 @@ export class EventStream {
     private readonly log: EventLog,
     private readonly metrics: Metrics,
     private readonly replayedAfterMs: number,
+    private readonly issue?: (id: number) => string | undefined,
   ) {
     log.onAppend(() => this.#pump());
   }
@@ -115,6 +116,7 @@ export class EventStream {
   #wire({ seq, createdAt, ...body }: LoggedEvent, now: number): BridgeEvent {
     return {
       ...body,
+      ...(body.kind === "update" ? { accessTicket: this.issue?.(body.payload.update_id) } : {}),
       seq,
       at: new Date(createdAt).toISOString(),
       replayed: now - createdAt > this.replayedAfterMs,

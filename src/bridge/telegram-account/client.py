@@ -137,7 +137,15 @@ async def chain(order: dict[str, Any]) -> dict[str, Any]:
     results: list[Any] = []
     try:
         for number, (step, ready) in enumerate(zip(steps, prepared), 1):
-            results.append(await call(telegram, ready, step["delay"]))
+            if order.get("publicOnly") and step["method"].startswith("bots."):
+                bot = await telegram.get_entity("@ChatWarsGame")
+                if not isinstance(bot, types.User) or not bot.bot or bot.id != step["params"]["bot"]:
+                    raise AccountError("Delegated bot is unavailable")
+                ready.bot = await telegram.get_input_entity(bot)
+            result = await call(telegram, ready, step["delay"])
+            if order.get("publicOnly") and step["method"] == "contacts.resolveUsername":
+                result = result["peer"]
+            results.append(result)
             if step["expect"] is not None and not contains(results[-1], step["expect"]):
                 raise AccountError(f"the result does not contain {step['expect']!r}")
         return {"results": results, "stopped": None}

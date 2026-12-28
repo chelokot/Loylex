@@ -47,10 +47,14 @@ export class ApprovalClient implements Supervisor {
       replyId: submission.replyTo,
       threadId: submission.messageThreadId,
       operation: submission.request,
+      ...(submission.actor === undefined
+        ? {}
+        : { actor: submission.actor, purpose: submission.purpose ?? "" }),
     });
   }
 
-  status(identifier: string): Promise<ApprovalStatus> {
+  status(identifier: string, actor?: number): Promise<ApprovalStatus> {
+    if (actor !== undefined) return this.request("/v1/approvals/result", { identifier, actor });
     return this.request(`/v1/approvals/${identifier}`, undefined);
   }
 
