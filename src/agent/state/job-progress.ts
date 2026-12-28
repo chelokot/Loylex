@@ -61,7 +61,9 @@ export abstract class StateJobProgress extends StateJobClaims {
           : [
               ...this.activeJobsForMessage(chatId, replyId, ["running"]),
               ...this.activeJobsForMessage(chatId, replyId, ["pending"]),
-            ].slice(0, 1);
+            ]
+              .filter((id) => this.jobAddress(id).userId === userId)
+              .slice(0, 1);
         for (const job of jobs) {
           this.connection
             .query(
@@ -79,7 +81,9 @@ export abstract class StateJobProgress extends StateJobClaims {
   queueEditSteer(chatId: number, messageId: number, userId: number, prompt: string): number[] {
     return this.connection
       .transaction(() => {
-        const running = this.activeJobsForMessage(chatId, messageId, ["running"]);
+        const running = this.activeJobsForMessage(chatId, messageId, ["running"]).filter(
+          (id) => this.jobAddress(id).userId === userId,
+        );
         for (const job of running) {
           // A message can be edited repeatedly; each edit replaces its settled predecessor.
           this.connection

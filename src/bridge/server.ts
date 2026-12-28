@@ -1,4 +1,5 @@
 import type { Server } from "bun";
+import { accessHeader } from "../shared/protocol.ts";
 import type { TelegramUpdate } from "../shared/types.ts";
 import { ArchiveWriter } from "./archive-writer.ts";
 import { BotApi } from "./bot-api.ts";
@@ -10,6 +11,7 @@ import { GitHubApp } from "./github.ts";
 import { json } from "./http-json.ts";
 import { Ingest } from "./ingest.ts";
 import { legacyExport } from "./legacy-export.ts";
+import { LiveAccess } from "./live-access.ts";
 import { Metrics } from "./metrics.ts";
 import {
   approvalSubmission,
@@ -42,7 +44,10 @@ export async function startBridge(
   const metrics = new Metrics();
   const log = new EventLog(config.databasePath);
   const telegram = new BotApi(config.botToken, config.telegramApiUrl, metrics);
-  const stream = new EventStream(log, metrics, config.timings.replayedAfterMs);
+  const access = new LiveAccess();
+  const stream = new EventStream(log, metrics, config.timings.replayedAfterMs, (id) =>
+    access.take(id),
+  );
   const statuses = new Statuses(
     log.database,
     log,
@@ -138,14 +143,25 @@ export async function startBridge(
       handle: async (request) => {
         const body = await fields(request);
         const submission = body && approvalSubmission(body);
-        return submission ? json(await supervisor.submit(submission), 202) : invalid("approval");
+        if (!submission) return invalid("approval");
+        const actor = access.actor(request.headers.get(accessHeader), submission);
+        if (actor !== undefined) {
+          submission.actor = actor;
+          const purpose =
+            submission.request.kind === "telegram"
+              ? submission.request.purpose
+              : (body?.request as Record<string, unknown>).purpose;
+          if (typeof purpose === "string") submission.purpose = purpose;
+        }
+        return json(await supervisor.submit(submission), 202);
       },
     },
     {
       method: "GET",
       pattern: /^\/v1\/approvals\/([a-f0-9]{32})$/,
       name: "/v1/approvals/:id",
-      handle: async (_, [, id = ""]) => json(await supervisor.status(id)),
+      handle: async (request, [, id = ""]) =>
+        json(await supervisor.status(id, access.actor(request.headers.get(accessHeader)))),
     },
     {
       method: null,
@@ -219,7 +235,9 @@ export async function startBridge(
     fetch: route,
     websocket: stream.handlers,
   });
-  const ingest = new Ingest(log, telegram, config.pollTimeoutSeconds, bridgeUpdate);
+  const ingest = new Ingest(log, telegram, config.pollTimeoutSeconds, bridgeUpdate, (update) =>
+    access.receive(update),
+  );
 
   return {
     url: server.url,

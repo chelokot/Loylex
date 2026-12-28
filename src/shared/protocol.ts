@@ -16,10 +16,18 @@ export type BridgeNotice =
   | { notice: "status_expired"; statusId: string; chatId: number; messageId: number | null }
   | { notice: "deleted"; chatId: number; messageIds: number[] };
 
+export const accessHeader = "x-loylex-access";
 export const originHeader = "x-loylex-origin";
 
 export type BridgeEvent =
-  | { seq: number; at: string; replayed: boolean; kind: "update"; payload: TelegramUpdate }
+  | {
+      seq: number;
+      at: string;
+      replayed: boolean;
+      kind: "update";
+      payload: TelegramUpdate;
+      accessTicket?: string | undefined;
+    }
   | {
       seq: number;
       at: string;
@@ -106,6 +114,8 @@ export type ApprovalSubmission = {
   replyTo: number;
   messageThreadId: number | null;
   request: ApprovalRequest;
+  actor?: number;
+  purpose?: string;
 };
 
 export type ApprovalState = "pending" | "approved" | "rejected" | "executing" | "done" | "failed";

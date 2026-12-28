@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { type ApprovalSubmission, originHeader } from "../../shared/protocol.ts";
+import { type ApprovalSubmission, accessHeader, originHeader } from "../../shared/protocol.ts";
 import { isJsonObject } from "../../shared/telegram-api.ts";
 import type { JsonObject, TelegramMessage } from "../../shared/types.ts";
 import { type BridgeClient, jobOrigin } from "../bridge.ts";
@@ -7,7 +7,7 @@ import { runMemory } from "./memory.ts";
 
 export const sessionTokenHeader = "x-loylex-session";
 
-export type ApprovalTarget = Omit<ApprovalSubmission, "request">;
+export type ApprovalTarget = Omit<ApprovalSubmission, "request" | "actor" | "purpose">;
 
 export type SessionRegistry = {
   jobForToken(token: string): number | null;
@@ -20,6 +20,7 @@ export type SessionSocket = { stop(): void };
 
 const bridgeTimeoutMs = 600_000;
 const unforwardedHeaders = [
+  accessHeader,
   sessionTokenHeader,
   originHeader,
   "authorization",
@@ -89,6 +90,7 @@ export function startSessionSocket(options: {
   bridge: BridgeClient;
   sessions: SessionRegistry;
   stateDatabasePath: string;
+  ticketFor?: (target: ApprovalTarget) => string | undefined;
 }): SessionSocket {
   const { bridge, sessions } = options;
 
@@ -127,6 +129,10 @@ export function startSessionSocket(options: {
         );
     if (url.pathname.startsWith("/v1/approvals") && jobId === null) {
       return Response.json({ error: "approvals need a session token" }, { status: 400 });
+    }
+    if (jobId !== null && url.pathname.startsWith("/v1/approvals")) {
+      const ticket = options.ticketFor?.(sessions.approvalTarget(jobId));
+      if (ticket) headers.set(accessHeader, ticket);
     }
     if (jobId !== null && request.method === "POST" && url.pathname === "/v1/approvals") {
       const approvalRequest: unknown = await request.json().catch(() => null);

@@ -15,12 +15,11 @@ from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
 from loylex_approval_notices import RICH_MESSAGE_LIMIT, footer, notice_content
 from loylex_approval_validation import execute_t3, snapshot_t3, t3_connection_status, t3_status, validate_t3
+from loylex_direct_access import DIRECT, OPERATOR_ID, DirectAccess, audit_text
 from loylex_machine_sessions import SESSION, SESSION_RUN, MachineSessions
 from loylex_http import HttpError, request
 
 
-OPERATOR_ID = 426043802
-APPROVER_IDS = {OPERATOR_ID, 849670500}
 TELEGRAM_API = "https://api.telegram.org"
 POLL_SECONDS = 30
 LIFETIME_SECONDS = {"merge": 7 * 86400, "command": 3600, "machine": 3600, "github": 3600, "pull-request": 86400,
@@ -32,7 +31,7 @@ SUBMITTED_KINDS = {*LIFETIME_SECONDS, *QUERIES, SESSION_RUN}
 ACTIVE_STATES = ("pending", "approved", "executing")
 
 
-class Approvals(T3Notices, MachineSessions):
+class Approvals(T3Notices, MachineSessions, DirectAccess):
     def __init__(self, root: Path) -> None:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = threading.RLock()
@@ -46,6 +45,7 @@ class Approvals(T3Notices, MachineSessions):
             thread_id INTEGER, created INTEGER NOT NULL, kind TEXT NOT NULL, snapshot TEXT NOT NULL,
             text TEXT NOT NULL, state TEXT NOT NULL, message_id INTEGER, exit_code INTEGER, output TEXT
         )""")
+        self.database.execute("CREATE TABLE IF NOT EXISTS direct_access (id TEXT PRIMARY KEY, actor INTEGER NOT NULL, dm INTEGER)")
         self.database.execute("CREATE TABLE IF NOT EXISTS notices (approval_id TEXT PRIMARY KEY, content TEXT NOT NULL)")
         self.database.execute("CREATE TABLE IF NOT EXISTS sessions (approval_id TEXT PRIMARY KEY, ends INTEGER NOT NULL)")
         self.database.execute(
@@ -78,7 +78,22 @@ class Approvals(T3Notices, MachineSessions):
             self._render(self._row(identifier))
         return changed
 
+    def submit_live(self, payload: dict[str, Any]) -> dict[str, Any]:
+        kind = payload["operation"]["kind"]
+        if kind in DIRECT | {SESSION, SESSION_RUN, telegram_account.LOGIN, "telegram-login-answer"}:
+            if type(payload.get("actor")) is not int:
+                raise ApprovalError("Start a new request from a live allowed account")
+            if kind in {telegram_account.LOGIN, "telegram-login-answer"} and payload["actor"] != OPERATOR_ID:
+                raise ApprovalError("Only the operator can sign in")
+        return self.submit(payload)
+
     def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
+        actor = payload.get("actor")
+        purpose = payload.get("purpose", "")
+        if "actor" in payload:
+            if type(actor) is not int or actor <= 0:
+                raise ApprovalError("Invalid live sender")
+            payload = {key: value for key, value in payload.items() if key not in {"actor", "purpose"}}
         if set(payload) != {"chatId", "replyId", "threadId", "operation"}:
             raise ApprovalError("Expected chatId, replyId, threadId and operation")
         if type(payload["chatId"]) is not int or type(payload["replyId"]) is not int or payload["replyId"] <= 0:
@@ -89,16 +104,24 @@ class Approvals(T3Notices, MachineSessions):
         if not isinstance(operation, dict) or operation.get("kind") not in SUBMITTED_KINDS:
             raise ApprovalError(f"operation.kind must be one of {', '.join(sorted(SUBMITTED_KINDS))}")
         kind = operation["kind"]
-        if kind in QUERIES:
+        direct = actor is not None and kind in DIRECT
+        if actor is not None and kind in {SESSION, SESSION_RUN}:
+            raise ApprovalError("Use a separate audited machine request for each command")
+        if direct and kind == "machine-status":
+            purpose = purpose or "Проверка состояния компьютера"
+            snapshot = operation
+        elif kind in QUERIES:
             return QUERIES[kind]({key: value for key, value in operation.items() if key != "kind"})
-        if kind == SESSION_RUN:
+        elif kind == SESSION_RUN:
             return self._session_run(payload["chatId"], operation)
-        if kind == "t3":
+        elif kind == "t3":
             snapshot = snapshot_t3(operation)
             text = self._t3_text(snapshot)
         else:
             kinds.validate(operation)
             snapshot, text = kinds.prepare(operation)
+        if direct:
+            text = audit_text(actor, purpose, snapshot)
         if len(text) > RICH_MESSAGE_LIMIT:
             raise ApprovalError("The request is too large to show in Telegram")
         with self.lock:
@@ -114,11 +137,29 @@ class Approvals(T3Notices, MachineSessions):
             identifier = uuid.uuid4().hex
             self.database.execute(
                 "INSERT INTO approvals (id,chat_id,reply_id,thread_id,created,kind,snapshot,text,state) "
-                "VALUES (?,?,?,?,?,?,?,?,'pending')",
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 (identifier, payload["chatId"], payload["replyId"], payload["threadId"], now, kind,
-                 json.dumps(snapshot, ensure_ascii=False), text),
+                 json.dumps(snapshot, ensure_ascii=False), text, "executing" if direct else "pending"),
             )
+            if direct:
+                self.database.execute("INSERT INTO direct_access (id,actor) VALUES (?,?)", (identifier, actor))
             self.database.commit()
+        if direct:
+            try:
+                self._announce(identifier, payload, text)
+            except Exception:
+                self._transition(identifier, "executing", "failed", Outcome(False, None, "Notice delivery failed"))
+                raise
+            if kind == "machine-status":
+                try:
+                    result = machines.status({"machine": operation["machine"]})
+                except Exception:
+                    self._transition(identifier, "executing", "failed", Outcome(False, None, "Machine status failed"))
+                    raise
+                self._transition(identifier, "executing", "done", Outcome(True, None, ""))
+                return result
+            threading.Thread(target=self._execute, args=(identifier,), daemon=True).start()
+            return self.status(identifier)
         try:
             message = self._telegram("sendRichMessage", {
                 "chat_id": payload["chatId"],
@@ -163,6 +204,8 @@ class Approvals(T3Notices, MachineSessions):
         return response["result"]
 
     def _render(self, row: sqlite3.Row) -> None:
+        if self._finish_direct(row):
+            return
         if row["kind"] == SESSION_RUN:
             self._show_session(self._row(json.loads(row["snapshot"])["session"]))
         elif row["kind"] == SESSION:
@@ -191,7 +234,7 @@ class Approvals(T3Notices, MachineSessions):
         if (
             match is None
             or type(sender.get("id")) is not int
-            or sender["id"] not in APPROVER_IDS
+            or sender["id"] != OPERATOR_ID
             or sender.get("is_bot") is not False
         ):
             return {"accepted": False}

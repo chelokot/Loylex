@@ -38,19 +38,32 @@ def say(message: str, delay: int = 0, expect: str | None = None) -> dict[str, An
 
 
 class ChainTest(unittest.TestCase):
-    def run_chain(self, answers: list[Any], *calls: dict[str, Any]) -> dict[str, Any]:
+    def run_chain(self, answers: list[Any], *calls: dict[str, Any], public: bool = False) -> dict[str, Any]:
         self.telegram, self.waits = FakeTelegram(answers), []
         with tempfile.TemporaryDirectory() as account, mock.patch.object(client, "ACCOUNT", Path(account)), \
                 mock.patch.object(client, "client", return_value=self.telegram), \
                 mock.patch.object(client.asyncio, "sleep", side_effect=self.waited):
             (Path(account) / "app.json").write_text("{}")
-            return asyncio.run(client.run({"action": "call", "calls": list(calls)}))
+            return asyncio.run(client.run({"action": "call", "calls": list(calls), "publicOnly": public}))
 
     async def waited(self, seconds: int) -> None:
         self.waits.append((seconds, len(self.telegram.requests)))
 
     def sent(self) -> list[str]:
         return [request.message for request in self.telegram.requests]
+
+    def test_public_lookup_excludes_private_contact_data_before_expect(self) -> None:
+        lookup = {**say(""), "method": "contacts.resolveUsername", "params": {"username": "example"}, "expect": "private"}
+        outcome = self.run_chain([{"peer": {"user_id": 7}, "users": [{"phone": "private"}]}], lookup, public=True)
+        self.assertEqual(outcome["results"], [{"user_id": 7}])
+        self.assertIn("Stopped", outcome["stopped"])
+
+    def test_delegated_profile_checks_the_resolved_bot_id_before_writing(self) -> None:
+        change = {**say(""), "method": "bots.setBotInfo", "params": {"bot": 7, "lang_code": "", "about": "Game"}}
+        with mock.patch.object(FakeTelegram, "get_entity", mock.AsyncMock(return_value=types.User(id=8, bot=True)), create=True):
+            outcome = self.run_chain([], change, public=True)
+            self.assertIn("unavailable", outcome["stopped"])
+            self.assertEqual(self.telegram.requests, [])
 
     def test_calls_run_in_order_after_their_delays(self) -> None:
         outcome = self.run_chain([types.InputPeerSelf(), True], say("one"), say("two", delay=3))

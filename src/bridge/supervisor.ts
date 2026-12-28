@@ -20,7 +20,7 @@ export type CallbackVerdict = { accepted: boolean; state?: ApprovalState };
 
 export type Supervisor = {
   submit(submission: ApprovalSubmission): Promise<ApprovalSubmitted>;
-  status(identifier: string): Promise<ApprovalStatus>;
+  status(identifier: string, actor?: number): Promise<ApprovalStatus>;
   callback(callback: TelegramCallbackQuery): Promise<CallbackVerdict>;
   rollbackAgent(): Promise<{ ok: true; slot: AgentSlot }>;
   deploymentStatus(): Promise<DeploymentStatus>;

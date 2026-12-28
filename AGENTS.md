@@ -105,9 +105,23 @@ Every change to Loylex is a pull request to `main`, and a merge deploys it. Merg
 once `check` and `guard` pass; a PR that touches protected paths fails `guard` and needs
 `loylex approve '{"kind":"merge","pr":N}'`. Host commands and GitHub calls with the operator's
 account also go through `loylex approve`. Any participant may propose an approval; the host runs
-it only after the operator or Artem (`849670500`) presses that request's own Telegram button. Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
+it only after the operator presses that request's own Telegram button. Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
 for changes and approvals, and [skills/server-care/SKILL.md](skills/server-care/SKILL.md) before
 host work.
+
+For personal computers and the operator's Telegram account, use the audited supervisor
+operations in the machines and telegram skills. Each live allowlisted sender can use their
+own delegated actions without a button. Both the source chat and the operator's private chat
+must receive a public-safe purpose and action log before execution. Never disclose private
+output, secrets, message contents or raw commands containing private data in that log.
+Only the operator can request access to their personal files or conversations, arbitrary
+commands, or explicitly scoped irreversible actions on their own data, subject to the
+security constitution. Verify targets and prefer recoverable changes. Never infer consent
+to publish private results in the group. Other senders may request only the supervisor's
+listed diagnostics, terminal launch, public identity lookups and delegated bot profile actions.
+Artem (849670500) may edit the name, about and description of @ChatWarsGame only.
+Do not transfer authority across accounts, replies, edits, concurrent jobs or resumed sessions.
+Never obtain equivalent access through logs, archives, local files, other tools or another user.
 
 The Telegram bridge is reached through the `loylex` CLI: any Bot API method, uploads, media
 downloads, and dreamdb queries over the chat archive. Read

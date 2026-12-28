@@ -24,6 +24,7 @@ export class Ingest {
     private readonly telegram: BotApi,
     private readonly pollTimeoutSeconds: number,
     private readonly handle: (update: TelegramUpdate) => Promise<void>,
+    private readonly received: (update: TelegramUpdate) => void = () => {},
   ) {
     this.done = this.#run();
   }
@@ -42,6 +43,7 @@ export class Ingest {
           this.pollTimeoutSeconds,
           signal,
         );
+        for (const update of updates) this.received(update);
         this.log.appendUpdates(updates);
         for (const update of updates)
           void this.handle(update).catch((error) => report("bridge_update_failed", error));

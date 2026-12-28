@@ -63,7 +63,7 @@ def snapshot(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_calls(saved: dict[str, Any]) -> tuple[bool, str]:
-    outcome = exchange({"action": "call", "calls": saved["calls"]}, unasked)
+    outcome = exchange({"action": "call", "calls": saved["calls"], **({"publicOnly": True} if saved.get("publicOnly") else {})}, unasked)
     results = json.dumps(outcome["results"], ensure_ascii=False)
     if outcome["stopped"] is None:
         return True, results

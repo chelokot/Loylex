@@ -85,7 +85,7 @@ class BridgeHandler(Handler):
             self._respond(200, self.server.supervisor.status)
         elif re.fullmatch(r"/v1/approvals/[a-f0-9]{32}", self.path):
             try:
-                self._json(200, self.server.approvals.status(self.path.rpartition("/")[2]))
+                self._json(200, self.server.approvals.result_for(self.path.rpartition("/")[2]))
             except ApprovalError as error:
                 self._json(404, {"error": str(error)})
         else:
@@ -94,7 +94,8 @@ class BridgeHandler(Handler):
     def do_POST(self) -> None:
         approvals = self.server.approvals
         routes: dict[str, tuple[int, Callable[[], dict[str, Any]]]] = {
-            "/v1/approvals/submit": (202, lambda: approvals.submit(self._payload())),
+            "/v1/approvals/result": (200, lambda: approvals.result_for(**self._payload())),
+            "/v1/approvals/submit": (202, lambda: approvals.submit_live(self._payload())),
             "/v1/approvals/callback": (200, lambda: approvals.callback(self._payload())),
             "/v1/bridge/rollback-agent": (200, self.server.supervisor.rollback_agent),
         }

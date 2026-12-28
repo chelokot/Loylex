@@ -1,28 +1,27 @@
 # The operator's own Telegram account
 
-`loylex telegram` acts as the bot. To act as the operator, ask for a chain of MTProto
-calls, one button for all of them:
+Use `loylex approve` for MTProto. Each chain starts after both the chat and the
+operator's DM receive its public purpose and method list. No button is needed.
+Only the operator can request private account operations. Others may resolve a public
+username (peer ID only) or read the delegated bot profile via bots.getBotInfo.
+Only Artem (849670500) and the operator may change that profile with bots.setBotInfo,
+using bot ID 9205915318, an empty lang_code and nonempty name, about or description.
+Never substitute a username or another account for Artem's ID.
 
 ```bash
-cat > calls.json <<'EOF'
-[{"method":"messages.sendMessage","params":{"peer":"@BotFather","message":"/newbot"},"delay":0,"expect":null},
- {"method":"messages.getHistory","params":{"peer":"@BotFather","offset_id":0,"offset_date":0,"add_offset":0,"limit":1,"max_id":0,"min_id":0,"hash":0},"delay":3,"expect":"choose a name"}]
-EOF
-jq -Rs '{kind:"telegram",purpose:"Создать Артёму бота @ChatWarsGame",calls:.}' calls.json > request.json && loylex approve @request.json
+loylex approve '{"kind":"telegram","purpose":"Проверить публичный ID","calls":"[{\"method\":\"contacts.resolveUsername\",\"params\":{\"username\":\"ChatWarsGame\"},\"delay\":0,\"expect\":null}]"}'
 ```
 
 - `method` and the fields of `params` are those of https://core.telegram.org/methods, fields in
   snake_case. `calls` is JSON as text, so 64-bit ids keep every digit. Peers take a @username or
   `me`; other objects name their type in `_`, as in `{"_":"inputPeerUser","user_id":1,"access_hash":2}`;
   bytes are `{"_":"bytes","base64":"..."}`.
-- `purpose` is one plain sentence in Russian saying what the person gets from this approval. The host
-  puts it on top, describes every call in words and folds the exact calls.
+- `purpose` is a short public description without sensitive details.
 - `delay` is the wait in seconds before a call; a chain has at most 20 calls and 300 s of delays.
   `expect` stops the chain unless the result of its call contains that text: in a dialog, read the
   answer with an `expect` before every message that depends on it. A stopped chain fails and still
   returns the results so far.
-- Every request needs its own button, pressed by the operator or Artem, reads included, whoever
-  asked for it. Read the result with
+- Read the result with
   `loylex approve status ID`. Ask for few calls and small limits, and never repeat a call that may
   have gone through before checking its effect.
 - Results may hold private messages, login codes and bot tokens: give the task only what it needs and
