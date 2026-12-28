@@ -155,3 +155,16 @@ test("runs the second Codex fallback with its own CODEX_HOME and provider tag", 
     await rm(settings.codexHome, { recursive: true, force: true });
   }
 });
+
+test("guest fallback starts an ephemeral read-only thread without shell or apps", async () => {
+  const settings = await config();
+  try {
+    const result = await runCodexAppServer(
+      settings,
+      run({ guest: true, instructions: "guest instructions", prompt: "echo-home" }),
+    );
+    expect(result.answer).toBe(settings.codexHome);
+  } finally {
+    await rm(settings.codexHome, { recursive: true, force: true });
+  }
+});

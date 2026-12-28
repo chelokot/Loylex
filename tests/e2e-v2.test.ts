@@ -298,6 +298,7 @@ test("by default, a group status shows the work while it runs and is removed aft
       .callsOf("editMessageText")
       .map((call) => (call.params.rich_message as { markdown: string }).markdown);
   stack.script = async (run, session) => {
+    await until(() => richTexts(stack, group.id).length === 1);
     await run.onEvent({ kind: "command", text: "uptime", threadId: session.threadId });
     await until(() => statusEdits().length === 1);
     await session.cli("send", String(group.id), "только ответ");
@@ -342,11 +343,9 @@ test("a guest mention outside our chats gets one guest message: its status, then
               markdown: (call.params.rich_message as { markdown: string }).markdown,
             },
       );
-  let silent: { code: number } | null = null;
-  stack.script = async (_run, session) => {
+  stack.guestAnswer = "гостевой ответ";
+  stack.script = async () => {
     await until(() => guestMessages().length === 1);
-    silent = await session.cli("silent");
-    await session.cli("send", String(outsider.id), "гостевой ответ");
   };
   await stack.start();
   const guest = (chat: TelegramChat, guestQueryId: string) =>
@@ -371,7 +370,8 @@ test("a guest mention outside our chats gets one guest message: its status, then
       .slice(1)
       .map(() => "inline-q-group"),
   );
-  expect(silent).toMatchObject({ code: 1 });
+  expect(stack.runs[0]).toMatchObject({ guest: true, resumeThreadId: null });
+  expect(stack.runs[0]?.environment).toEqual({});
   expect(stack.runs).toHaveLength(1);
   expect(stack.runs[0]?.prompt).toContain("исходное сообщение");
   expect(stack.runs[0]?.prompt).toContain("Guest mode");

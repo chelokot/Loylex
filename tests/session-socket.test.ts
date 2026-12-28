@@ -25,8 +25,6 @@ const noSessions: SessionRegistry = {
   approvalTarget: () => ({ chatId: 0, replyTo: 0, messageThreadId: null }),
   recordSent() {},
   markSilent() {},
-  guestChat: () => null,
-  replyAsGuest: async () => {},
 };
 
 function botMessage(messageId: number, extra: JsonObject = {}): JsonObject {
@@ -74,8 +72,6 @@ beforeEach(() => {
       recordSent: (jobId, message, text) =>
         recorded.push({ jobId, messageId: message.message_id, text }),
       markSilent: (jobId) => silenced.push(jobId),
-      guestChat: () => null,
-      replyAsGuest: async () => {},
     },
   });
 });
@@ -228,6 +224,7 @@ test("proxies other bridge routes with the bridge token", async () => {
   ]);
   const anonymous = await postJson("/v1/approvals", { kind: "merge", pr: 12 });
   expect(anonymous.status).toBe(400);
+  expect((await call(`/v1/approvals/${"1".padStart(32, "0")}`)).status).toBe(400);
   const malformed = await postJson("/v1/approvals", [1], "session-7");
   expect(malformed.status).toBe(400);
   expect(bridge.approvals).toHaveLength(1);

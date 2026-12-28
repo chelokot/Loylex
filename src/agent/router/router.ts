@@ -1,3 +1,4 @@
+import { joinedChat } from "../../shared/access.ts";
 import { messageText } from "../../shared/message-text.ts";
 import type { BridgeEvent, BridgeNotice } from "../../shared/protocol.ts";
 import type { TelegramMessage, TelegramUpdate } from "../../shared/types.ts";
@@ -36,6 +37,7 @@ export class Router {
     private readonly telegram: Telegram,
     bot: BotIdentity,
     readonly packer: PackerGame,
+    private readonly allow: (update: TelegramUpdate) => boolean,
   ) {
     this.#mines = new MinesGame(state.connection, telegram);
     this.#activity = createMessageActivity(telegram);
@@ -87,10 +89,16 @@ export class Router {
       return;
     }
     const update = event.payload;
-    const cached = update.message ?? update.edited_message;
+    const allowed = this.allow(update);
+    const cached =
+      allowed &&
+      (update.message ??
+        update.edited_message ??
+        update.channel_post ??
+        update.edited_channel_post);
     if (cached) this.state.cacheMessage(cached, event.seq);
     if (event.seq % messageRetentionCheckEvery === 0) this.state.prune(Date.now());
-    await this.#update(update, event.seq).catch((error: unknown) => {
+    await this.#update(update, event.seq, allowed).catch((error: unknown) => {
       if (!(error instanceof TelegramApiError)) throw error;
       console.error(
         JSON.stringify({
@@ -114,7 +122,25 @@ export class Router {
     log(notice.notice, { cancelled });
   }
 
-  async #update(update: TelegramUpdate, seq: number): Promise<void> {
+  async #update(update: TelegramUpdate, seq: number, allowed: boolean): Promise<void> {
+    if (!allowed && update.my_chat_member && joinedChat(update)) {
+      const chatId = update.my_chat_member.chat.id;
+      try {
+        await this.telegram.sendRich(
+          chatId,
+          "Чтобы добавить этот чат в вайтлист бота, напишите @Chelokot.",
+        );
+      } finally {
+        await this.telegram.call("leaveChat", { chat_id: chatId });
+      }
+      return;
+    }
+    if (update.guest_message) {
+      if (update.guest_message.guest_query_id)
+        await this.#requests.handleGuest(update.update_id, seq, update.guest_message);
+      return;
+    }
+    if (!allowed) return;
     if (update.callback_query) {
       await this.#callback(update, seq);
       return;
@@ -139,9 +165,8 @@ export class Router {
       );
       return;
     }
-    if (update.message) await this.#requests.handle(update.update_id, seq, update.message);
-    if (update.guest_message)
-      await this.#requests.handleGuest(update.update_id, seq, update.guest_message);
+    const message = update.message ?? update.channel_post;
+    if (message) await this.#requests.handle(update.update_id, seq, message);
   }
 
   async #callback(update: TelegramUpdate, seq: number): Promise<void> {

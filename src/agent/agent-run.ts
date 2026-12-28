@@ -12,6 +12,7 @@ export type AgentRun = {
   instructions: string;
   prompt: string;
   resumeThreadId: string | null;
+  guest?: boolean;
   complex?: boolean;
   signal: AbortSignal;
   environment: Record<string, string>;

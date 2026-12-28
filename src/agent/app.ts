@@ -1,3 +1,4 @@
+import { loadAccess } from "../shared/access.ts";
 import type { AgentProvider } from "./agent-run.ts";
 import { BridgeClient } from "./bridge.ts";
 import type { AgentConfig } from "./config.ts";
@@ -26,6 +27,7 @@ export async function startAgent(
   config: AgentConfig,
   runners: Record<AgentProvider, ProviderRunner>,
   generation: number,
+  allow = loadAccess(config.memoryPath),
 ): Promise<AgentApp> {
   const bridge = new BridgeClient(config.bridgeUrl, config.bridgeToken);
   const state = new StateDatabase(config.stateDatabasePath);
@@ -38,7 +40,7 @@ export async function startAgent(
     config.packerGameUrl,
     await loadOrCreateSigningKey(config.packerGameKeyPath),
   );
-  const router = new Router(state, telegram, bot, packer);
+  const router = new Router(state, telegram, bot, packer, allow);
   const runner = new JobRunner({ config, state, bridge, telegram, runners });
   router.onEnqueued = () => runner.wake();
   const socket = startSessionSocket({

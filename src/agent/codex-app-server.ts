@@ -34,6 +34,7 @@ async function runCodexAppServerAttempt(
   provider: CodexProvider,
   codexHome: string,
   {
+    guest,
     instructions,
     prompt,
     resumeThreadId,
@@ -317,7 +318,24 @@ async function runCodexAppServerAttempt(
       serviceTier: config.serviceTier,
       cwd: config.repositoryPath,
       approvalPolicy: "never",
-      sandbox: "danger-full-access",
+      sandbox: guest ? "read-only" : "danger-full-access",
+      ...(guest
+        ? {
+            ephemeral: true,
+            config: {
+              features: {
+                shell_tool: false,
+                unified_exec: false,
+                apps: false,
+                plugins: false,
+                computer_use: false,
+                multi_agent: false,
+              },
+              mcp_servers: {},
+              project_doc_max_bytes: 0,
+            },
+          }
+        : {}),
       developerInstructions: instructions,
     };
     const thread = await request(resumeThreadId ? "thread/resume" : "thread/start", {
