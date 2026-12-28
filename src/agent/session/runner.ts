@@ -35,7 +35,6 @@ export type JobRunnerOptions = {
 export class JobRunner {
   readonly #leaseOwner = randomInt(1, 2 ** 48);
   readonly #sessions = new Map<string, number>();
-  readonly #guests = new Map<number, { chatId: number; status: LiveStatus }>();
   readonly #active = new Set<Promise<void>>();
   readonly #cooldown = new ProviderLimitCooldown();
   readonly #standards: OperatorStandards;
@@ -57,25 +56,6 @@ export class JobRunner {
       replyTo: address.messageId,
       messageThreadId: address.threadId,
     };
-  }
-
-  guestChat(jobId: number): number | null {
-    return this.#guests.get(jobId)?.chatId ?? null;
-  }
-
-  async replyAsGuest(jobId: number, markdown: string): Promise<void> {
-    const guest = this.#guests.get(jobId);
-    if (guest === undefined) throw new Error(`job ${jobId} is not a running guest job`);
-    await guest.status.reply(markdown);
-    this.options.state.recordReply(jobId, guest.chatId, markdown);
-    this.options.state.appendSessionLog({
-      jobId,
-      threadId: null,
-      provider: null,
-      kind: "sent",
-      text: markdown,
-      raw: null,
-    });
   }
 
   recordSent(jobId: number, message: TelegramMessage, text: string): void {
@@ -127,7 +107,8 @@ export class JobRunner {
   async #process(job: AgentJob): Promise<void> {
     const { config, state, bridge, telegram, runners } = this.options;
     const token = randomUUID();
-    this.#sessions.set(token, job.id);
+    const guest = job.guestQueryId !== undefined;
+    if (!guest) this.#sessions.set(token, job.id);
     const cancellation = new AbortController();
     let staged: Awaited<ReturnType<typeof stageAttachments>> | null = null;
     let usage: AgentTokenUsage | null = null;
@@ -136,7 +117,6 @@ export class JobRunner {
     const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
       state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
     const status = new LiveStatus(bridge, state, job);
-    if (job.guestQueryId !== undefined) this.#guests.set(job.id, { chatId: job.chatId, status });
     const observe = async (event: AgentEvent): Promise<void> => {
       if (event.kind !== "reasoning") {
         record(
@@ -151,17 +131,19 @@ export class JobRunner {
     const monitor = this.#monitor(job.id, status, cancellation);
     try {
       await status.start();
-      staged = await stageAttachments(bridge, job);
+      if (!guest) staged = await stageAttachments(bridge, job);
       const executed = await executeJobWithFallback({
         config,
         job,
-        stagedAttachments: staged.files,
+        stagedAttachments: staged?.files ?? [],
         operatorStandards: await this.#standards.current(),
         signal: cancellation.signal,
-        environment: {
-          LOYLEX_SESSION_TOKEN: token,
-          LOYLEX_ROUTER_SOCKET: config.routerSocketPath,
-        },
+        environment: guest
+          ? {}
+          : {
+              LOYLEX_SESSION_TOKEN: token,
+              LOYLEX_ROUTER_SOCKET: config.routerSocketPath,
+            },
         cooldown: this.#cooldown,
         runners,
         isCancelled: async () => cancellation.signal.aborted || state.isJobCancelled(job.id),
@@ -202,7 +184,11 @@ export class JobRunner {
       record("final", executed.result.answer, null);
       usage = executed.usage ?? executed.result.usage ?? usage;
       if (cancellation.signal.aborted) return;
-      if (!state.jobReplied(job.id)) await this.#notify(job, status, missingReplyNotice);
+      if (guest) {
+        await status.reply(executed.result.answer);
+        state.recordReply(job.id, job.chatId, executed.result.answer);
+        record("sent", executed.result.answer, null);
+      } else if (!state.jobReplied(job.id)) await this.#notify(job, status, missingReplyNotice);
       state.complete(job.id, this.#leaseOwner, threadId, usage);
       await status.finish();
     } catch (error) {
@@ -215,7 +201,6 @@ export class JobRunner {
       await status.finish();
     } finally {
       this.#sessions.delete(token);
-      this.#guests.delete(job.id);
       cancellation.abort();
       await monitor;
       await staged?.cleanup();

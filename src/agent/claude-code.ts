@@ -124,6 +124,7 @@ export function isClaudeLimitMessage(text: string): boolean {
 export async function runClaudeCode(
   config: AgentConfig,
   {
+    guest,
     instructions,
     prompt,
     resumeThreadId,
@@ -156,14 +157,22 @@ export async function runClaudeCode(
       config.claudeModel,
       "--effort",
       effort,
-      "--permission-mode",
-      "bypassPermissions",
+      ...(guest
+        ? [
+            "--tools",
+            "",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--permission-mode",
+            "dontAsk",
+          ]
+        : ["--permission-mode", "bypassPermissions"]),
       "--setting-sources",
-      "project",
+      guest ? "" : "project",
       "--strict-mcp-config",
       "--disallowedTools",
       unavailableTools.join(","),
-      "--append-system-prompt",
+      guest ? "--system-prompt" : "--append-system-prompt",
       instructions,
       ...(resumeThreadId ? ["--resume", resumeThreadId] : ["--session-id", threadId]),
     ],

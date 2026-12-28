@@ -280,3 +280,13 @@ test("classifies Claude Code limits and login failures as AgentUnavailableError"
   expect(isClaudeLimitMessage("authentication_failed")).toBe(false);
   expect(isClaudeLimitMessage("ENOENT: no such file")).toBe(false);
 });
+
+test("guest Claude runs without tools, skills or saved sessions", async () => {
+  await withConfig({}, async (config) => {
+    const result = await runClaudeCode(
+      config,
+      run({ guest: true, instructions: "guest instructions", prompt: "rate limit warning" }),
+    );
+    expect(result.answer).toBe("still allowed");
+  });
+});

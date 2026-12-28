@@ -14,9 +14,17 @@ def option(name):
 assert arguments[0] == "--print"
 assert option("--input-format") == "stream-json"
 assert option("--output-format") == "stream-json"
-assert option("--permission-mode") == "bypassPermissions"
-assert option("--setting-sources") == "project"
-assert option("--append-system-prompt") == "standing instructions"
+if option("--system-prompt") == "guest instructions":
+    assert option("--tools") == ""
+    assert option("--permission-mode") == "dontAsk"
+    assert option("--setting-sources") == ""
+    assert "--disable-slash-commands" in arguments
+    assert "--strict-mcp-config" in arguments
+    assert "--no-session-persistence" in arguments
+else:
+    assert option("--permission-mode") == "bypassPermissions"
+    assert option("--setting-sources") == "project"
+    assert option("--append-system-prompt") == "standing instructions"
 assert "AskUserQuestion" in option("--disallowedTools").split(",")
 assert "--replay-user-messages" in arguments
 session = option("--resume") or option("--session-id")

@@ -44,6 +44,8 @@ export async function until(predicate: () => boolean, timeoutMs = 10_000): Promi
 export type HarnessBridge = { readonly url: string; readonly token: string; stop(): unknown };
 
 export class AgentHarness<Bridge extends HarnessBridge = FakeBridge> {
+  allow: Parameters<typeof startAgent>[3] = () => true;
+  guestAnswer = "guest answer";
   readonly runs: AgentRun[] = [];
   readonly apps: AgentApp[] = [];
   script: SessionScript = (_run, session) => session.cli("silent");
@@ -68,12 +70,13 @@ export class AgentHarness<Bridge extends HarnessBridge = FakeBridge> {
       const threadId = run.resumeThreadId ?? `thread-${this.runs.length}`;
       await run.onEvent({ kind: "status", text: "Начинаю работу", threadId });
       await this.script(run, new Session(run, threadId));
-      return { answer: finalAssistantText, threadId };
+      return { answer: run.guest ? this.guestAnswer : finalAssistantText, threadId };
     };
     const app = await startAgent(
       this.config,
       { codex: runner, "codex-fallback": runner, claude: runner, antigravity: runner },
       generation,
+      this.allow,
     );
     this.apps.push(app);
     return app;

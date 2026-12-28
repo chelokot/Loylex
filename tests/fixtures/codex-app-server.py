@@ -28,8 +28,14 @@ for line in sys.stdin:
     result = {}
     if method in ("thread/start", "thread/resume"):
         assert params["approvalPolicy"] == "never"
-        assert params["sandbox"] == "danger-full-access"
-        assert params["developerInstructions"] == "standing instructions"
+        if params["developerInstructions"] == "guest instructions":
+            assert params["sandbox"] == "read-only" and params["ephemeral"]
+            assert not params["config"]["mcp_servers"]
+            for feature in ["shell_tool", "unified_exec", "apps", "plugins", "computer_use", "multi_agent"]:
+                assert params["config"]["features"][feature] is False
+        else:
+            assert params["sandbox"] == "danger-full-access"
+            assert params["developerInstructions"] == "standing instructions"
         result = dict(thread=dict(id="thread-test"))
     elif method == "turn/start":
         result = dict(turn=dict(id="turn-test"))

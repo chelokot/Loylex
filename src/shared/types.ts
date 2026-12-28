@@ -118,7 +118,16 @@ type TelegramMessageGenerationStopped = {
   draft_id: number;
 };
 
+export type TelegramMembership =
+  | { status: "member" | "administrator" | "creator" | "left" | "kicked" }
+  | { status: "restricted"; is_member: boolean };
+
 export type TelegramUpdate = {
+  my_chat_member?: {
+    chat: TelegramChat;
+    old_chat_member: TelegramMembership;
+    new_chat_member: TelegramMembership;
+  };
   update_id: number;
   message?: TelegramMessage;
   edited_message?: TelegramMessage;
