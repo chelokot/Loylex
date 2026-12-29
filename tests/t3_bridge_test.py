@@ -141,6 +141,39 @@ class T3BrokerTests(ApprovalTestCase):
         self.assertEqual(read("home", ARTEM_ID)["state"], "pending")
         self.assertEqual(call.call_count, 3)
 
+    @mock.patch.object(bridge.T3Transport, "call", side_effect=[
+        {"projects": []},
+        {"workspaceRoot": "/var/home/kitkat/Projects/eyri"},
+        {"threadId": "t1", "runId": "r1", "status": "running"},
+        {"items": ["secret output"]},
+    ])
+    def test_live_t3_actions_group_into_hourly_session_with_details(self, call):
+        t3_store_grant("artem", "https://artem.example", "test-token", 600)
+        registry = bridge.t3_read("t3-machines.json", {})
+        registry["artem"]["projects"] = {"p1": "/var/home/kitkat/Projects/eyri"}
+        t3_write("t3-machines.json", registry)
+        def send(op, purpose=""):
+            res = self.approvals.submit_live({"chatId": -100, "replyId": 10, "threadId": 4, "actor": OPERATOR_ID,
+                                              "purpose": purpose, "operation": {**op, "machine": "artem"}})
+            self.assertEqual(self.wait_execution(res["id"])["state"], "done")
+            return res
+        send(operation("projects", {"cursor": 20, "limit": 20}))
+        send(operation("launch", {"projectId": "p1", "title": "Eyri links", "message": "secret prompt",
+                                  "modelSelection": {"instanceId": "ag", "model": "gemini-4-neon"}}),
+             purpose="Проверить дизайн PillShade")
+        send(operation("read", {"threadId": "secret-thread"}), purpose="Прочитать ответ")
+        sent = self.telegram.sent("sendRichMessage")
+        self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID])
+        for edit in self.telegram.sent("editMessageText")[-2:]:
+            text = edit["rich_message"]["markdown"]
+            self.assertIn("T3 · artem", text)
+            self.assertEqual(text.count("✅"), 3)
+            self.assertIn(r"projects \(offset 20\) — Список проектов", text)
+            self.assertIn(r"launch \(Eyri links, gemini-4-neon\) — Проверить дизайн PillShade", text)
+            self.assertIn("read — Прочитать ответ", text)
+            self.assertNotIn("secret", text)
+        self.assertEqual(call.call_count, 4)
+
     def test_artem_requires_live_allowed_sender_even_for_status(self):
         for kind in ("t3", "t3-status", "t3-connection"):
             for sender in ({}, {"actor": 123}, {"actor": str(ARTEM_ID)}):

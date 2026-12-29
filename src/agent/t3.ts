@@ -26,6 +26,7 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   disconnect MACHINE
   result APPROVAL_ID
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
+  Add --purpose TEXT to any T3 action to describe it in the session audit log.
 Live operator requests on enrolled operator machines run after dual notices.
 Only Artem and the operator can use artem. Enrolled actions run after dual notices.
 Artem approves enrollment for artem. Other machines retain operator approval.
@@ -45,8 +46,25 @@ function integer(value: string | undefined, fallback?: number): number {
   return result;
 }
 
-export function t3Request(args: string[]): ApprovalRequest {
-  const [command, machine, ...rest] = args;
+function extractPurpose(args: string[]): { positional: string[]; purpose?: string } {
+  const positional: string[] = [];
+  let purpose: string | undefined;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--purpose") {
+      const value = args[i + 1];
+      if (purpose !== undefined || !value || !value.trim()) throw new Error(t3Usage);
+      purpose = value;
+      i += 1;
+    } else {
+      positional.push(args[i] as string);
+    }
+  }
+  return purpose === undefined ? { positional } : { positional, purpose };
+}
+
+export function t3Request(args: string[]): ApprovalRequest & { purpose?: string } {
+  const { positional, purpose } = extractPurpose(args);
+  const [command, machine, ...rest] = positional;
   if (!machine || !/^[a-zA-Z0-9_-]{1,80}$/.test(machine)) throw new Error(t3Usage);
   const arity: Record<string, [number, number]> = {
     connect: [1, 1],
@@ -144,7 +162,13 @@ export function t3Request(args: string[]): ApprovalRequest {
     default:
       throw new Error(t3Usage);
   }
-  return { kind: "t3", machine, action, arguments: arguments_ };
+  return {
+    kind: "t3",
+    machine,
+    action,
+    arguments: arguments_,
+    ...(purpose === undefined ? {} : { purpose }),
+  };
 }
 
 export function exportBytes(approval: ApprovalStatus, expectedPath: string): Uint8Array {

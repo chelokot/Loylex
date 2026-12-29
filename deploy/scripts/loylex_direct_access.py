@@ -1,6 +1,7 @@
 import re
 import sqlite3
 import time
+from pathlib import PurePosixPath
 from typing import Any
 
 from loylex_approval_host import ApprovalError
@@ -44,6 +45,28 @@ def permitted_call(actor: int, method: str, params: dict[str, Any]) -> bool:
             and all(isinstance(params[key], str) and params[key].strip() for key in fields))
 
 
+def _t3_audit_line(reason: str, snapshot: dict[str, Any]) -> str:
+    action = snapshot["action"]
+    args = snapshot["arguments"]
+    details: list[str] = []
+    if action == "launch" and isinstance(args.get("title"), str) and args["title"] != "Задача из Telegram":
+        details.append(args["title"][:80])
+    selection = args.get("modelSelection")
+    if isinstance(selection, dict) and isinstance(selection.get("model"), str):
+        details.append(selection["model"])
+    if action == "export" and isinstance(args.get("path"), str):
+        details.append(args["path"])
+    if action == "register" and isinstance(args.get("workspaceRoot"), str):
+        folder = PurePosixPath(args["workspaceRoot"].rstrip("/")).name
+        if folder:
+            details.append(folder)
+    cursor = args.get("cursor")
+    if action in {"projects", "list"} and isinstance(cursor, int) and cursor > 0:
+        details.append(f"offset {cursor}")
+    head = f"{action} ({', '.join(details)})" if details else action
+    return f"{head} — {reason}"
+
+
 def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
     if type(actor) is not int or actor <= 0 or not isinstance(purpose, str) or not 1 <= len(purpose.strip()) <= 240:
         raise ApprovalError("A live sender and a short public purpose are required")
@@ -53,7 +76,7 @@ def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
     elif snapshot["kind"] == "pull-request":
         action = "GitHub · создание PR"
     elif snapshot["kind"] == "t3":
-        action = f"T3 · {snapshot['machine']} · {snapshot['action']}"
+        return escaped(_t3_audit_line(reason, snapshot))
     elif snapshot["kind"] == "telegram":
         calls = snapshot["calls"]
         if actor != OPERATOR_ID:
@@ -124,7 +147,12 @@ class DirectAccess:
                     raise
 
     def _append_audit(self, identifier: str, payload: dict[str, Any], actor: int, snapshot: dict[str, Any]) -> None:
-        target = "Telegram" if snapshot["kind"] == "telegram" else snapshot["machine"]
+        if snapshot["kind"] == "telegram":
+            target = "Telegram"
+        elif snapshot["kind"] == "t3":
+            target = f"T3 · {snapshot['machine']}"
+        else:
+            target = snapshot["machine"]
         with self.audit_lock:
             with self.lock, self.database:
                 root = self.database.execute("""
