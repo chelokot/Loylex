@@ -5,7 +5,6 @@ import os
 import shutil
 import sys
 import tarfile
-import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -34,42 +33,46 @@ def allowed_member(rel_path: str) -> bool:
 
 
 def sync_from_tarball(data: bytes, target_dir: Path) -> int:
-    target_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".loylex-private-sync-", dir=str(target_dir.parent)))
-    extracted = 0
-    try:
-        (staging / "skills").mkdir(parents=True, exist_ok=True)
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-            for member in archive.getmembers():
-                if not member.isfile():
-                    continue
-                rel = member.name.partition("/")[2]
-                if not rel or not allowed_member(rel):
-                    continue
-                stream = archive.extractfile(member)
-                if stream is None:
-                    continue
-                dest = staging / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(stream.read())
-                os.chmod(dest, 0o644)
-                extracted += 1
-        os.chmod(staging, 0o755)
-        for root, dirs, _ in os.walk(staging):
-            for d in dirs:
-                os.chmod(Path(root) / d, 0o755)
-        backup = target_dir.with_name(target_dir.name + ".old")
-        if backup.exists():
-            shutil.rmtree(backup)
-        if target_dir.exists():
-            target_dir.rename(backup)
-        staging.rename(target_dir)
-        if backup.exists():
-            shutil.rmtree(backup)
-        return extracted
-    except Exception:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
+    target_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(target_dir, 0o755)
+    (target_dir / "skills").mkdir(parents=True, exist_ok=True)
+    os.chmod(target_dir / "skills", 0o755)
+
+    wanted: dict[Path, bytes] = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive.getmembers():
+            if not member.isfile():
+                continue
+            rel = member.name.partition("/")[2]
+            if not rel or not allowed_member(rel):
+                continue
+            stream = archive.extractfile(member)
+            if stream is None:
+                continue
+            wanted[Path(rel)] = stream.read()
+
+    for rel, content in wanted.items():
+        dest = target_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(dest.parent, 0o755)
+        tmp = dest.with_name(f".{dest.name}.new")
+        tmp.write_bytes(content)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dest)
+
+    # Remove stale files/dirs inside target_dir without replacing target_dir's own inode
+    wanted_abs = {target_dir / rel for rel in wanted}
+    for root, dirs, files in os.walk(target_dir, topdown=False):
+        root_path = Path(root)
+        for name in files:
+            p = root_path / name
+            if p not in wanted_abs:
+                p.unlink(missing_ok=True)
+        for name in dirs:
+            d = root_path / name
+            if d != target_dir / "skills" and not any(d.iterdir()):
+                shutil.rmtree(d, ignore_errors=True)
+    return len(wanted)
 
 
 def download_tarball(repo: str, ref: str) -> bytes:
