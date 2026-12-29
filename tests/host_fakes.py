@@ -105,6 +105,7 @@ class FakeGitHub(FakeServer):
         self.trees: dict[str, dict[str, Any]] = {}
         self.tarballs: dict[str, bytes] = {}
         self.viewer = "chelokot"
+        self.check = "success"
         self.pulls: dict[int, dict[str, Any]] = {}
         self.branches: dict[str, str] = {}
         self.mutations: list[tuple[str, dict[str, Any]]] = []
@@ -134,6 +135,8 @@ class FakeGitHub(FakeServer):
         if path.startswith("/chelokot/Loylex/tar.gz/"):
             return 200, self.tarballs[path.rpartition("/")[2]]
         assert headers["authorization"] == "Bearer operator-token"
+        if path.startswith("/repos/chelokot/Loylex/commits/") and path.endswith("/check-runs?check_name=check"):
+            return 200, {"check_runs": [{"name": "check", "app": {"slug": "github-actions"}, "conclusion": self.check}]}
         if path == "/user":
             return 200, {"login": self.viewer}
         if "/branches/" in path:

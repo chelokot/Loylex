@@ -14,6 +14,37 @@ class DirectAccessTest(MachineTestCase):
         return self.approvals.submit_live({"chatId": -100, "replyId": 10, "threadId": 4,
                                            "actor": actor, "purpose": "Проверка", "operation": operation})
 
+    def test_direct_merge_pins_reviewed_commit_and_requires_both_notices(self):
+        head = "a" * 40
+        self.github.pull(7, head, changes={"deploy/host/approvals.md": "docs"})
+        request = {"kind": "merge", "pr": 7, "expectedHead": head}
+        for actor, sha in [(ARTEM_ID, head), (OPERATOR_ID, "b" * 40)]:
+            with self.assertRaises(ApprovalError):
+                self.send({**request, "expectedHead": sha}, actor)
+        with self.assertRaises(ApprovalError):
+            self.approvals.submit_live({"chatId": -100, "replyId": 10, "threadId": None, "operation": request})
+        self.assertEqual(self.telegram.calls, [])
+        self.github.check = "failure"
+        failed = self.send(request, OPERATOR_ID)
+        self.assertEqual(self.wait_execution(failed["id"])["state"], "failed")
+        self.assertEqual(self.github.mutations, [])
+        self.github.check = "success"
+        result = self.send(request, OPERATOR_ID)
+        self.assertEqual(self.wait_execution(result["id"])["state"], "done")
+        self.assertEqual(self.github.mutations[-1], ("mergePullRequest", {"id": "PR_7", "head": head}))
+        sent = self.telegram.sent("sendRichMessage")[-2:]
+        self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID])
+        self.assertNotIn("reply_markup", str(sent))
+        self.assertIn(head[:12], str(sent))
+
+    def test_access_policy_cannot_be_merged_directly(self):
+        head = "a" * 40
+        self.github.pull(9, head, changes={"deploy/scripts/loylex_approvals.py": "changed"})
+        with self.assertRaisesRegex(ApprovalError, "operator button"):
+            self.send({"kind": "merge", "pr": 9, "expectedHead": head}, OPERATOR_ID)
+        self.assertEqual(self.send({"kind": "merge", "pr": 9}, OPERATOR_ID)["state"], "pending")
+        self.assertEqual(self.github.mutations, [])
+
     def test_operator_command_has_two_notices_before_execution_and_private_output(self):
         def run(snapshot):
             self.assertEqual(len(self.telegram.sent("sendRichMessage")), 2)

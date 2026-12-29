@@ -47,6 +47,16 @@ class PullRequestApprovalTest(ApprovalTestCase):
         self.assertEqual((method, path), ("POST", f"/repos/{repository}/pulls"))
         return status["result"]["output"], json.loads(body)
 
+    def test_live_operator_opens_pr_with_a_private_patch_and_no_button(self) -> None:
+        from loylex_direct_access import OPERATOR_ID
+        result = self.approvals.submit_live({"actor": OPERATOR_ID, "purpose": "Update clip duration",
+            "chatId": -100, "replyId": 10, "threadId": None, "operation": self.request("ExposedCat/tool")})
+        self.assertEqual(self.wait_execution(result["id"])["state"], "done")
+        sent = self.telegram.sent("sendRichMessage")
+        self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID])
+        self.assertNotIn("reply_markup", str(sent))
+        self.assertNotIn("clip.ts", str(sent))
+
     def test_notice_shows_the_title_the_pinned_base_and_the_whole_diff(self) -> None:
         self.submit(self.request("ExposedCat/tool"))
         markdown = self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"]

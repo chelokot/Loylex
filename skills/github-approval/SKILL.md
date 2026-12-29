@@ -1,6 +1,6 @@
 ---
 name: github-approval
-description: Change Loylex through a pull request, merge it, and ask the operator for merges of protected paths, host commands or GitHub calls that need the operator's account.
+description: Change Loylex through a pull request, merge it, and audit protected merges, host commands or GitHub calls that need the operator's account.
 ---
 
 # Changing Loylex
@@ -18,7 +18,12 @@ images and the host supervisor rolls out what changed.
 3. Wait for the `check` and `guard` checks.
    - Both pass: merge it yourself with
      `PUT /v1/github/repos/chelokot/Loylex/pulls/N/merge {"merge_method": "rebase"}`.
-   - `guard` fails: the PR touches a protected path (`.github/protected-paths`). Ask the operator:
+   - If only `guard` fails on protected paths and the live requester is the operator,
+     use `loylex approve '{"kind":"merge","pr":N,"expectedHead":"FULL_REVIEWED_SHA","purpose":"PUBLIC_REASON"}'`.
+     The supervisor checks the pinned commit and CI and logs to both chats before merging.
+     If the head moves, review the new diff and wait for its checks again.
+   - For the security constitution, authentication, approval checks, other senders or a
+     manual-review response, request the operator button with
      `loylex approve '{"kind":"merge","pr":N}'`. The operator sees the title, link and files in
      Telegram; Approve merges the head that was shown, Reject comments and closes it. Approving or
      merging on GitHub counts too. A push after the request makes Approve fail: ask again.
@@ -35,8 +40,9 @@ Only the operator may decide a protected request.
   `loylex approve '{"kind":"github","method":"POST","path":"/repos/OWNER/NAME/issues","body":{"title":"..."}}'`.
 - Pull request to another repository (one you cannot push to): commit in a clone, then send
   `{"kind":"pull-request","repository":"OWNER/NAME","base":"main","title":"...","body":"...","patch":"..."}`
-  with `patch` = `git format-patch --stdout BASE..HEAD` against the current tip of `base`. The
-  operator sees the diff; the host applies it with `git am`, pushes it to the operator's fork
+  with `patch` = `git format-patch --stdout BASE..HEAD` against the current tip of `base`.
+  Include a short public `purpose` for a live operator request. Both chats receive the audit
+  without the patch. Other senders need the operator to approve the diff. The host applies it with `git am`, pushes it to the operator's fork
   (the repository itself when the operator owns it) and opens the PR. Every notice fits one
   Telegram message (32 KiB), so a bigger diff must be split into several pull requests.
 

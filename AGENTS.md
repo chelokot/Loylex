@@ -102,10 +102,14 @@ Podman socket, host PID namespace, host devices, or the Telegram bot token. Do n
 bypass those boundaries. Root or sudo inside your rootless container is not host root.
 
 Every change to Loylex is a pull request to `main`, and a merge deploys it. Merge your own PR
-once `check` and `guard` pass; a PR that touches protected paths fails `guard` and needs
-`loylex approve '{"kind":"merge","pr":N}'`. Host commands and GitHub calls with the operator's
-account also go through `loylex approve`. Any participant may propose an approval; the host runs
-it only after the operator presses that request's own Telegram button. Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
+once `check` and `guard` pass. For a protected PR from a live operator request use the
+audited merge with the reviewed head SHA after `check` passes. Always use the operator button
+for changes to the security constitution, authentication, or approval checks, and when the
+supervisor requires manual review. Other senders can only propose protected merges.
+The operator's live requests for work on an enrolled operator T3 computer and for opening
+external PRs use the same dual audit as machine commands. Artem decides his own T3 requests.
+Host commands and arbitrary GitHub API calls still require the operator's button.
+Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
 for changes and approvals, and [skills/server-care/SKILL.md](skills/server-care/SKILL.md) before
 host work.
 

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "deploy/scripts"))
 import loylex_approval_validation as bridge
 from loylex_approval_host import ApprovalError, t3_write
 from loylex_approval_execution import t3_store_grant
-from loylex_direct_access import ARTEM_ID
+from loylex_direct_access import ARTEM_ID, OPERATOR_ID
 from approval_fixtures import ApprovalTestCase
 
 ENTRY = {"endpoint": "https://home.example/mcp", "tokenSecret": "loylex-t3-home", "projects": {"project-1": "/home/user/project"}}
@@ -107,6 +107,30 @@ class T3BrokerTests(ApprovalTestCase):
         other = self.submit({**request, "action": "disconnect"})
         self.assertTrue(self.callback(other, user=ARTEM_ID, action="cancel")["accepted"])
         self.assertEqual(self.approvals.status(other)["state"], "rejected")
+
+    @mock.patch.object(bridge.T3Transport, "call", return_value={"items": ["private output"]})
+    def test_live_operator_reads_only_own_t3_directly(self, call):
+        for machine in ("home", "artem"):
+            t3_store_grant(machine, f"https://{machine}.example", "test-token", 600)
+        def read(machine, actor):
+            return self.approvals.submit_live({"chatId": -100, "replyId": 10, "threadId": None, "actor": actor,
+                "operation": {**operation("read", {"threadId": "private-thread"}), "machine": machine}})
+        with mock.patch.object(self.approvals, "_announce", side_effect=ApprovalError("DM unavailable")):
+            with self.assertRaisesRegex(ApprovalError, "DM unavailable"):
+                read("home", OPERATOR_ID)
+        call.assert_not_called()
+        identifier = read("home", OPERATOR_ID)["id"]
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
+        self.assertIn("private output", self.approvals.result_for(identifier, OPERATOR_ID)["result"]["output"])
+        with self.assertRaises(ApprovalError):
+            self.approvals.result_for(identifier, ARTEM_ID)
+        sent = self.telegram.sent("sendRichMessage")
+        self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID])
+        self.assertNotIn("private", str(self.telegram.calls))
+        self.assertNotIn("reply_markup", str(sent))
+        for machine, actor in [("artem", OPERATOR_ID), ("artem", ARTEM_ID), ("home", ARTEM_ID)]:
+            self.assertEqual(read(machine, actor)["state"], "pending")
+        call.assert_called_once()
 
     def test_t3_delegation_cannot_claim_old_grants_or_tailnet_peers(self):
         t3_write("t3-machines.json", {"artem": ENTRY})

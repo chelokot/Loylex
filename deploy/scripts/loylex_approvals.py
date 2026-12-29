@@ -15,7 +15,7 @@ from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
 from loylex_approval_notices import RICH_MESSAGE_LIMIT, footer, notice_content
 from loylex_approval_validation import execute_t3, snapshot_t3, t3_approver, t3_connection_status, t3_status, validate_t3
-from loylex_direct_access import DIRECT, OPERATOR_ID, DirectAccess, audit_text
+from loylex_direct_access import DIRECT, DIRECT_T3, OPERATOR_ID, DirectAccess, audit_text
 from loylex_machine_sessions import SESSION, SESSION_RUN, MachineSessions
 from loylex_http import HttpError, request
 
@@ -105,6 +105,10 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             raise ApprovalError(f"operation.kind must be one of {', '.join(sorted(SUBMITTED_KINDS))}")
         kind = operation["kind"]
         direct = actor is not None and kind in DIRECT
+        if kind == "merge" and "expectedHead" in operation:
+            if actor != OPERATOR_ID:
+                raise ApprovalError("A direct merge requires a live operator request")
+            direct = True
         if actor is not None and kind in {SESSION, SESSION_RUN}:
             raise ApprovalError("Use a separate audited machine request for each command")
         if direct and kind == "machine-status":
@@ -117,10 +121,17 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
         elif kind == "t3":
             snapshot = snapshot_t3(operation)
             snapshot["approver"] = t3_approver(snapshot["machine"])
-            text = self._t3_text(snapshot)
+            direct = (actor == OPERATOR_ID and snapshot["approver"] == OPERATOR_ID
+                      and snapshot["action"] in DIRECT_T3)
+            if direct:
+                purpose = purpose or DIRECT_T3[snapshot["action"]]
+            else:
+                text = self._t3_text(snapshot)
         else:
             kinds.validate(operation)
             snapshot, text = kinds.prepare(operation)
+            if kind == "pull-request" and actor == OPERATOR_ID:
+                direct = True
         if direct:
             text = audit_text(actor, purpose, snapshot)
         if len(text) > RICH_MESSAGE_LIMIT:

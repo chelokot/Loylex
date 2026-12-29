@@ -16,9 +16,10 @@ The original chat sees the sign-in code, account email, endpoint and approval de
 2. Approve starting sign-in. Open the T3 Connect link and confirm the public code.
 3. Approve the concrete computer after checking the displayed T3 account email
    and endpoint. Only this second approval creates the full-access MCP grant.
-4. Select/register a project once, then ask for tasks naturally. Each launch,
-   follow-up, read or stop retains its own live approval. Free status
-   never reads messages. Approved read results go to the requesting agent.
+4. Select/register a project once, then ask for tasks naturally. Live operator
+   requests on enrolled operator machines run after notices in the source chat
+   and operator DM. Results are restricted to that sender. Other requests still
+   require the machine owner's button. Free status never reads messages.
 
 The host temporarily holds account access in memory for at most ten minutes;
 restart or expiry requires a new sign-in. It never persists a refresh token.
@@ -47,7 +48,7 @@ loylex t3 result APPROVAL_ID
 
 Target confirmation is proposed automatically after sign-in; never self-approve
 it. A wrong/duplicate computer or different account must be resolved before
-approving. Existing task approval checks and full-access/default mode checks
+approving. Full-access/default mode checks
 remain unchanged. A managed policy/provider refusal is not downgraded or bypassed.
 
 MCP grants currently last 30 days. Reconnect on expiry or remote revocation;

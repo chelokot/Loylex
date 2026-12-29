@@ -3,6 +3,7 @@ import sqlite3
 from typing import Any
 
 from loylex_approval_host import ApprovalError
+from loylex_github import REPOSITORY
 from loylex_approval_text import escaped
 from loylex_http import HttpError
 
@@ -11,6 +12,12 @@ OPERATOR_ID = 426043802
 ARTEM_ID = 849670500
 CHAT_WARS = 9205915318
 DIRECT = {"machine", "telegram", "machine-status"}
+DIRECT_T3 = {
+    "projects": "Список проектов", "capabilities": "Возможности T3", "register": "Регистрация проекта",
+    "launch": "Запуск задачи", "list": "Список сессий", "read": "Чтение сессии",
+    "send": "Продолжение задачи", "export": "Экспорт файла", "interrupt": "Остановка задачи",
+    "disconnect": "Отключение компьютера",
+}
 COMMANDS = {"uptime", "free -h", "df -h /", "uname -sr", "nproc", "host-spawn ptyxis --new-window"}
 
 
@@ -32,7 +39,13 @@ def permitted_call(actor: int, method: str, params: dict[str, Any]) -> bool:
 def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
     if type(actor) is not int or actor <= 0 or not isinstance(purpose, str) or not 1 <= len(purpose.strip()) <= 240:
         raise ApprovalError("A live sender and a short public purpose are required")
-    if snapshot["kind"] == "telegram":
+    if snapshot["kind"] == "merge":
+        action = f"Слияние PR · {snapshot['head'][:12]} · https://github.com/{REPOSITORY}/pull/{snapshot['pr']}"
+    elif snapshot["kind"] == "pull-request":
+        action = "GitHub · создание PR"
+    elif snapshot["kind"] == "t3":
+        action = f"T3 · {snapshot['machine']} · {snapshot['action']}"
+    elif snapshot["kind"] == "telegram":
         calls = snapshot["calls"]
         if actor != OPERATOR_ID:
             if not all(permitted_call(actor, step["method"], step["params"]) for step in calls):
