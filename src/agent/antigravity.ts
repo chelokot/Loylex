@@ -48,7 +48,7 @@ type AntigravityEvent =
   | { event: "step_update"; step_update?: AntigravityStepUpdate }
   | { event: "result"; result?: AntigravityResult };
 
-const limitMessagePatterns = [
+const unavailableMessagePatterns = [
   /rate[-\s]?limit/i,
   /too many requests/i,
   /\b429\b/,
@@ -57,11 +57,19 @@ const limitMessagePatterns = [
   /usage limit/i,
   /out of (?:credits|quota)/i,
   /model quota/i,
+  /\b401\b/,
+  /unauthorized|unauthenticated/i,
+  /authentication\s+(?:required|failed)/i,
+  /oauth session expired/i,
+  /invalid_grant/i,
+  /not logged in|login required/i,
 ];
 
-export function isAntigravityLimitMessage(message: string): boolean {
-  return limitMessagePatterns.some((pattern) => pattern.test(message));
+export function isAntigravityUnavailableMessage(message: string): boolean {
+  return unavailableMessagePatterns.some((pattern) => pattern.test(message));
 }
+
+type AntigravityProvider = "antigravity" | "antigravity-fallback";
 
 function nonNeg(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
@@ -132,12 +140,22 @@ function describeAntigravityTool(
 function antigravityEnv(
   config: AgentConfig,
   environment: Record<string, string>,
+  antigravityHome: string,
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined) env[key] = value;
   }
   Object.assign(env, environment);
+  const baseHome = env.HOME || "/home/loylex";
+  env.XDG_CONFIG_HOME ||= `${baseHome}/.config`;
+  env.XDG_DATA_HOME ||= `${baseHome}/.local/share`;
+  env.XDG_STATE_HOME ||= `${baseHome}/.local/state`;
+  env.XDG_CACHE_HOME ||= `${baseHome}/.cache`;
+  env.GIT_CONFIG_GLOBAL ||= `${baseHome}/.gitconfig`;
+  env.HOME = antigravityHome;
+  env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = "1";
+  env.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
   env.LOYLEX_MEMORY_PATH = config.memoryPath;
   if (config.antigravityProxy) {
     const noProxy = "localhost,127.0.0.1,bridge,loylex-bridge,host.containers.internal";
@@ -151,8 +169,10 @@ function antigravityEnv(
   return env;
 }
 
-export async function runAntigravity(
+async function runAntigravityWithHome(
   config: AgentConfig,
+  provider: AntigravityProvider,
+  antigravityHome: string,
   {
     instructions,
     prompt,
@@ -184,7 +204,7 @@ export async function runAntigravity(
   ];
   const child = Bun.spawn(args, {
     cwd: config.repositoryPath,
-    env: antigravityEnv(config, environment),
+    env: antigravityEnv(config, environment, antigravityHome),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
@@ -318,8 +338,8 @@ export async function runAntigravity(
           if (result.status !== "SUCCESS") {
             const detail =
               result.error?.trim() || `Antigravity turn failed (${result.status ?? "unknown"})`;
-            terminalError = isAntigravityLimitMessage(detail)
-              ? new AgentUnavailableError("antigravity", detail)
+            terminalError = isAntigravityUnavailableMessage(detail)
+              ? new AgentUnavailableError(provider, detail)
               : new Error(detail);
             completed = true;
             onReady(null);
@@ -347,8 +367,8 @@ export async function runAntigravity(
     if (exitCode !== 0) {
       const detail = stderr.trim();
       const message = `Antigravity exited with ${exitCode}${detail ? `: ${detail}` : ""}`;
-      if (isAntigravityLimitMessage(message)) {
-        throw new AgentUnavailableError("antigravity", message);
+      if (isAntigravityUnavailableMessage(message)) {
+        throw new AgentUnavailableError(provider, message);
       }
       throw new Error(message);
     }
@@ -369,4 +389,20 @@ export async function runAntigravity(
     }
     await stderrReader;
   }
+}
+
+export async function runAntigravity(config: AgentConfig, run: AgentRun): Promise<AgentRunResult> {
+  return runAntigravityWithHome(config, "antigravity", config.antigravityHome, run);
+}
+
+export async function runAntigravityFallback(
+  config: AgentConfig,
+  run: AgentRun,
+): Promise<AgentRunResult> {
+  return runAntigravityWithHome(
+    config,
+    "antigravity-fallback",
+    config.antigravityFallbackHome,
+    run,
+  );
 }

@@ -19,6 +19,8 @@ export function testAgentConfig(home: string, overrides: Partial<AgentConfig>): 
     claudeOauthToken: null,
     claudeProxy: null,
     antigravityBinary: "agy",
+    antigravityHome: `${home}/antigravity`,
+    antigravityFallbackHome: `${home}/antigravity-fallback`,
     antigravityModel: "test-agy-model",
     antigravityEffort: null,
     antigravityProxy: null,

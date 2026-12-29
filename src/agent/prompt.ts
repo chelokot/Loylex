@@ -5,13 +5,16 @@ import type { StagedAttachment } from "./attachments.ts";
 const codexImageGeneration =
   "The built-in image generation tool displays its result inside the agent session, but that does not deliver the image to Telegram. After generating or editing a static image, take the final file from $CODEX_HOME/generated_images.";
 
+const antigravityImageGeneration =
+  "Generate or edit static images with your built-in generate_image tool (which saves the output file to disk), inspect the saved image, and deliver it with `loylex upload CHAT_ID PATH [CAPTION]`.";
+
 const imageGeneration: Record<AgentProvider, string> = {
   codex: codexImageGeneration,
   "codex-fallback": codexImageGeneration,
   claude:
     'Generate or edit images with the installed Codex CLI: run `codex exec --skip-git-repo-check "DETAILED IMAGE REQUEST. Use the built-in image generation tool, not code. Print only the absolute path of the final image."`, adding `--image PATH` for each input image to edit. It prints the path of the new file under $CODEX_HOME/generated_images; inspect the image before sending it.',
-  antigravity:
-    "Generate or edit static images with your built-in generate_image tool (which saves the output file to disk), inspect the saved image, and deliver it with `loylex upload CHAT_ID PATH [CAPTION]`.",
+  antigravity: antigravityImageGeneration,
+  "antigravity-fallback": antigravityImageGeneration,
 };
 
 // Constant per provider and standards text, so every turn of a conversation shares one cached

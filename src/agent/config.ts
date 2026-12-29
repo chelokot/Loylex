@@ -19,6 +19,8 @@ export type AgentConfig = {
   claudeOauthToken: string | null;
   claudeProxy: string | null;
   antigravityBinary: string;
+  antigravityHome: string;
+  antigravityFallbackHome: string;
   antigravityModel: string;
   antigravityEffort: string | null;
   antigravityProxy: string | null;
@@ -56,9 +58,12 @@ function provider(): AgentProvider {
     value !== "codex" &&
     value !== "codex-fallback" &&
     value !== "claude" &&
-    value !== "antigravity"
+    value !== "antigravity" &&
+    value !== "antigravity-fallback"
   ) {
-    throw new Error("LOYLEX_AGENT_PROVIDER must be claude, codex, codex-fallback, or antigravity");
+    throw new Error(
+      "LOYLEX_AGENT_PROVIDER must be claude, codex, codex-fallback, antigravity, or antigravity-fallback",
+    );
   }
   return value;
 }
@@ -100,6 +105,9 @@ export function loadAgentConfig(): AgentConfig {
     claudeOauthToken: claudeOauthToken(),
     claudeProxy: process.env.CLAUDE_HTTPS_PROXY ?? null,
     antigravityBinary: process.env.ANTIGRAVITY_BINARY ?? "agy",
+    antigravityHome: process.env.ANTIGRAVITY_HOME ?? "/home/loylex/.antigravity",
+    antigravityFallbackHome:
+      process.env.ANTIGRAVITY_FALLBACK_HOME ?? "/home/loylex/.antigravity-fallback",
     antigravityModel: process.env.ANTIGRAVITY_MODEL ?? "gemini-4-neon-medium",
     antigravityEffort: process.env.ANTIGRAVITY_EFFORT || null,
     antigravityProxy: process.env.ANTIGRAVITY_HTTPS_PROXY ?? null,

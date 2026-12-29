@@ -121,11 +121,30 @@ test("loadAgentConfig defaults to Claude Code and still allows explicit Codex ro
       LOYLEX_BRIDGE_TOKEN_FILE: undefined,
       LOYLEX_AGENT_PROVIDER: "antigravity",
       CODEX_FALLBACK_HOME: undefined,
+      ANTIGRAVITY_HOME: undefined,
+      ANTIGRAVITY_FALLBACK_HOME: undefined,
     },
     () => {
       const cfg = loadAgentConfig();
       expect(cfg.provider).toBe("antigravity");
       expect(cfg.codexFallbackHome).toBe("/home/loylex/.codex-fallback");
+      expect(cfg.antigravityHome).toBe("/home/loylex/.antigravity");
+      expect(cfg.antigravityFallbackHome).toBe("/home/loylex/.antigravity-fallback");
+    },
+  );
+  await withEnv(
+    {
+      LOYLEX_BRIDGE_TOKEN: "test-token",
+      LOYLEX_BRIDGE_TOKEN_FILE: undefined,
+      LOYLEX_AGENT_PROVIDER: "antigravity-fallback",
+      ANTIGRAVITY_HOME: "/tmp/custom-agy",
+      ANTIGRAVITY_FALLBACK_HOME: "/tmp/custom-agy-fallback",
+    },
+    () => {
+      const cfg = loadAgentConfig();
+      expect(cfg.provider).toBe("antigravity-fallback");
+      expect(cfg.antigravityHome).toBe("/tmp/custom-agy");
+      expect(cfg.antigravityFallbackHome).toBe("/tmp/custom-agy-fallback");
     },
   );
 });
@@ -200,6 +219,9 @@ test("falls back from Claude Code to Codex on limit, arms cooldown, and returns 
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
+      },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
       },
     };
 
@@ -326,6 +348,9 @@ test("resumed Claude thread transfers full context, prior turns, and interrupted
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
       },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
+      },
     };
 
     const result = await executeJobWithFallback({
@@ -401,6 +426,9 @@ test("does not fall back on non-limit errors or cancellation, and keeps Codex th
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
+      },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
       },
     };
 
@@ -485,6 +513,9 @@ test("reports combined error and resets temporary Claude thread ID if Codex fall
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
+      },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
       },
     };
 
