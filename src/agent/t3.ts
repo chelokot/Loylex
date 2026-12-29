@@ -12,7 +12,10 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   capabilities MACHINE
   projects MACHINE [CURSOR]
   use MACHINE PROJECT_ID EXACT_PROJECT_FOLDER
-  run MACHINE PROJECT_ID MESSAGE
+  run MACHINE PROJECT_ID MESSAGE [MODEL_JSON]
+  model MACHINE PROJECT_ID THREAD_ID [MODEL_JSON]
+  MODEL_JSON: {"instanceId":"…","model":"…","options":{"optionId":"value"}}
+  Use exact IDs and values from capabilities. Omit MODEL_JSON on model to inspect.
   send MACHINE PROJECT_ID THREAD_ID MESSAGE
   sessions MACHINE PROJECT_ID [CURSOR]
   status MACHINE THREAD_ID
@@ -53,7 +56,8 @@ export function t3Request(args: string[]): ApprovalRequest {
     capabilities: [0, 0],
     projects: [0, 1],
     use: [2, 2],
-    run: [2, 2],
+    run: [2, 3],
+    model: [2, 3],
     send: [3, 3],
     sessions: [1, 2],
     status: [1, 1],
@@ -94,8 +98,15 @@ export function t3Request(args: string[]): ApprovalRequest {
       arguments_ = { projectId: first, workspaceRoot: second };
       break;
     case "run":
-      action = "launch";
-      arguments_ = { projectId: first, title: "Задача из Telegram", message: second };
+    case "model":
+      action = command === "run" ? "launch" : "model";
+      arguments_ = {
+        projectId: first,
+        ...(command === "run"
+          ? { title: "Задача из Telegram", message: second }
+          : { threadId: second }),
+        ...(third === undefined ? {} : { modelSelection: JSON.parse(third) as unknown }),
+      };
       break;
     case "send":
       arguments_ = { projectId: first, threadId: second, message: third };

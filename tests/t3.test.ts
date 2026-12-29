@@ -71,6 +71,26 @@ describe("T3 CLI approval routing", () => {
       arguments: { workspaceRoot: "C:\\Users\\Andrey\\project" },
     });
   });
+  test("launch and inspect or change a thread model using provider-specific options", () => {
+    const modelSelection = {
+      instanceId: "provider",
+      model: "gemini-4-neon",
+      options: { effort: "high" },
+    };
+    const selection = JSON.stringify(modelSelection);
+    expect(t3Request(["run", "artem", "p", "check", selection])).toMatchObject({
+      action: "launch",
+      arguments: { message: "check", modelSelection },
+    });
+    const args = ["model", "artem", "p", "t"];
+    expect(t3Request(args)).toEqual({
+      kind: "t3",
+      machine: "artem",
+      action: "model",
+      arguments: { projectId: "p", threadId: "t" },
+    });
+    expect(t3Request([...args, selection])).toMatchObject({ arguments: { modelSelection } });
+  });
   test("bad arity, aliases and pagination fail locally", () => {
     for (const args of [
       ["run", "home"],
