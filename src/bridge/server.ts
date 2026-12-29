@@ -44,7 +44,7 @@ export async function startBridge(
   const metrics = new Metrics();
   const log = new EventLog(config.databasePath);
   const telegram = new BotApi(config.botToken, config.telegramApiUrl, metrics);
-  const access = new LiveAccess();
+  const access = new LiveAccess(log.database, config.bridgeToken);
   const stream = new EventStream(log, metrics, config.timings.replayedAfterMs, (id) =>
     access.take(id),
   );

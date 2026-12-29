@@ -28,6 +28,12 @@ export abstract class StateSchema extends StateConnection {
       );
       INSERT OR IGNORE INTO router_state (id, handled_seq) VALUES (1, 0);
 
+      CREATE TABLE IF NOT EXISTS live_tickets (
+        event_seq INTEGER PRIMARY KEY, update_id INTEGER NOT NULL,
+        nonce TEXT NOT NULL, expires INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS ticket_expiry ON live_tickets(expires);
+
       CREATE TABLE IF NOT EXISTS update_effects (
         update_id INTEGER PRIMARY KEY,
         result_json TEXT NOT NULL,
@@ -98,6 +104,11 @@ export abstract class StateSchema extends StateConnection {
         created_at INTEGER NOT NULL,
         guest_query_id TEXT
       );
+      CREATE TRIGGER IF NOT EXISTS forget_finished_ticket AFTER UPDATE OF state ON jobs
+      WHEN NEW.state NOT IN ('running','pending')
+      BEGIN
+        DELETE FROM live_tickets WHERE event_seq = NEW.event_seq AND update_id = NEW.update_id;
+      END;
       CREATE INDEX IF NOT EXISTS jobs_state_created_idx ON jobs(state, created_at);
       CREATE INDEX IF NOT EXISTS jobs_resume_thread_idx
         ON jobs(state, resume_thread_id, created_at, id);

@@ -1,4 +1,5 @@
 import { loadAccess } from "../shared/access.ts";
+import { liveTicket } from "../shared/live-ticket.ts";
 import type { AgentProvider } from "./agent-run.ts";
 import { BridgeClient } from "./bridge.ts";
 import type { AgentConfig } from "./config.ts";
@@ -43,9 +44,11 @@ export async function startAgent(
   const router = new Router(state, telegram, bot, packer, allow);
   const runner = new JobRunner({ config, state, bridge, telegram, runners });
   router.onEnqueued = () => runner.wake();
-  const tickets = new Map<string, string>();
   const socket = startSessionSocket({
-    ticketFor: ({ chatId, replyTo }) => tickets.get(`${chatId}:${replyTo}`),
+    ticketFor: (jobId) => {
+      const nonce = state.jobTicketNonce(jobId);
+      return nonce && liveTicket(config.bridgeToken, nonce);
+    },
     path: config.routerSocketPath,
     bridge,
     sessions: runner,
@@ -55,16 +58,7 @@ export async function startAgent(
     bridgeUrl: config.bridgeUrl,
     token: config.bridgeToken,
     generation,
-    handle: (event) => {
-      if (event.kind === "update" && event.accessTicket && allow(event.payload)) {
-        const message = event.payload.message ?? event.payload.channel_post;
-        if (message) {
-          tickets.set(`${message.chat.id}:${message.message_id}`, event.accessTicket);
-          if (tickets.size > 4096) tickets.delete(tickets.keys().next().value as string);
-        }
-      }
-      return router.handle(event);
-    },
+    handle: (event) => router.handle(event),
   });
   const jobs = runner.run();
   const stopScoreSync = packer.start();

@@ -24,8 +24,12 @@ the agent's `ApprovalSubmission {chatId, replyTo, messageThreadId, request}`, fi
 ## Direct access
 
 The bridge issues a random ticket on first delivery of a fresh Telegram message matching
-the reviewed chat and user pairs. The agent keeps it in memory for the original job address.
-It expires after an hour or restart. The session socket strips caller-provided tickets.
+the reviewed chat and user pairs. The router stores a random nonce in a separate SQLite table keyed by event sequence
+and update ID. Only a running job matching both can use it. The bearer ticket is derived with HMAC using the existing bridge secret and never stored. Finishing the job removes it.
+The bridge persists the digest, sender, chat, message and original one-hour deadline.
+A restart no longer revokes this grant. A new job, edit or manual resume cannot inherit it.
+No command is replayed. Reverting the change restores restart revocation. The two additive
+tables and cleanup trigger can remain unused on rollback. The session socket strips caller-provided tickets.
 The bridge supplies actor and purpose to the supervisor. POST /v1/approvals/result checks
 the actor before returning a private result. The old GET cannot read direct results.
 

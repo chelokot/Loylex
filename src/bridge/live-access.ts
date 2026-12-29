@@ -1,4 +1,6 @@
+import type { Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
+import { accessLifetimeMs, liveTicket } from "../shared/live-ticket.ts";
 import type { ApprovalSubmission } from "../shared/protocol.ts";
 import type { TelegramUpdate } from "../shared/types.ts";
 
@@ -41,44 +43,76 @@ const allowed = new Set<string>([
 type Grant = { actor: number; chatId: number; replyTo: number; expires: number };
 
 export class LiveAccess {
-  readonly #pending = new Map<number, string>();
-  readonly #grants = new Map<string, Grant>();
+  readonly #pending = new Map<number, Grant>();
+
+  constructor(
+    private readonly db: Database,
+    private readonly key: string,
+  ) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS live_grants (
+        digest TEXT PRIMARY KEY, actor INTEGER NOT NULL, chatId INTEGER NOT NULL,
+        replyTo INTEGER NOT NULL, expires INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS live_grant_expiry ON live_grants(expires);
+    `);
+  }
 
   receive(update: TelegramUpdate) {
     const message = update.message ?? update.channel_post;
     if (!message?.from || message.sender_chat || !Number.isSafeInteger(message.from.id)) return;
     const chatId = message.chat.id;
     const actor = message.from.id;
-    if (!allowed.has(createHash("sha256").update(`${chatId}:${actor}`).digest("hex"))) return;
+    if (!allowed.has(digest(`${chatId}:${actor}`))) return;
     const now = Date.now();
     if (Math.abs(now - message.date * 1000) > 60_000) return;
-    for (const [key, grant] of this.#grants) {
-      if (grant.expires > now && this.#grants.size < 4096) break;
-      this.#grants.delete(key);
-    }
-    const ticket = randomUUID();
-    this.#pending.set(update.update_id, ticket);
-    if (this.#pending.size > 4096)
-      this.#pending.delete(this.#pending.keys().next().value as number);
-    this.#grants.set(ticket, {
+    this.#pending.set(update.update_id, {
       actor,
       chatId,
       replyTo: message.message_id,
-      expires: now + 3600000,
+      expires: now + accessLifetimeMs,
     });
+    if (this.#pending.size > 4096)
+      this.#pending.delete(this.#pending.keys().next().value as number);
   }
 
   take(id: number) {
-    const ticket = this.#pending.get(id);
+    const grant = this.#pending.get(id);
     this.#pending.delete(id);
-    return ticket;
+    const now = Date.now();
+    if (!grant || grant.expires <= now) return;
+    const nonce = randomUUID();
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM live_grants WHERE expires <= ?").run(now);
+      this.db
+        .query("INSERT INTO live_grants VALUES (?, ?, ?, ?, ?)")
+        .run(
+          digest(liveTicket(this.key, nonce)),
+          grant.actor,
+          grant.chatId,
+          grant.replyTo,
+          grant.expires,
+        );
+      this.db.exec(
+        "DELETE FROM live_grants WHERE rowid IN (SELECT rowid FROM live_grants ORDER BY expires DESC, rowid DESC LIMIT -1 OFFSET 4096)",
+      );
+    })();
+    return nonce;
   }
 
   actor(ticket: string | null, target?: ApprovalSubmission) {
     if (!ticket) return;
-    const grant = this.#grants.get(ticket);
-    if (!grant || grant.expires <= Date.now()) return;
+    const grant = this.db
+      .query<Grant, [string, number]>(
+        "SELECT actor, chatId, replyTo, expires FROM live_grants WHERE digest = ? AND expires > ?",
+      )
+      .get(digest(ticket), Date.now());
+    if (!grant || !allowed.has(digest(`${grant.chatId}:${grant.actor}`))) return;
     if (target && (target.chatId !== grant.chatId || target.replyTo !== grant.replyTo)) return;
     return grant.actor;
   }
+}
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest("hex");
 }
