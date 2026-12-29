@@ -1,9 +1,37 @@
+import { accessLifetimeMs } from "../../shared/live-ticket.ts";
 import type { TelegramMessage } from "../../shared/types.ts";
 import { jobMedia } from "./records.ts";
 import { StateThreads } from "./threads.ts";
 import type { EnqueueResult, JobRequest, JobSummary, JobSummaryRow } from "./types.ts";
 
 export abstract class StateJobs extends StateThreads {
+  saveTicketNonce(seq: number, updateId: number, nonce: string): void {
+    const now = Date.now();
+    this.connection.query("DELETE FROM live_tickets WHERE expires <= ?").run(now);
+    this.connection
+      .query("INSERT OR IGNORE INTO live_tickets VALUES (?, ?, ?, ?)")
+      .run(seq, updateId, nonce, now + accessLifetimeMs);
+  }
+
+  discardUnclaimedTicket(seq: number): void {
+    this.connection
+      .query(`
+      DELETE FROM live_tickets WHERE event_seq = ? AND NOT EXISTS (
+        SELECT 1 FROM jobs WHERE jobs.update_id = live_tickets.update_id AND jobs.event_seq = live_tickets.event_seq
+      )
+    `)
+      .run(seq);
+  }
+
+  jobTicketNonce(jobId: number): string | undefined {
+    return this.connection
+      .query<{ nonce: string }, [number, number]>(`
+      SELECT nonce FROM live_tickets JOIN jobs USING (event_seq, update_id)
+      WHERE jobs.id = ? AND jobs.state = 'running' AND expires > ?
+    `)
+      .get(jobId, Date.now())?.nonce;
+  }
+
   enqueue(request: JobRequest): EnqueueResult {
     const { message } = request;
     const userId = message.from?.id ?? null;

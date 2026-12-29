@@ -90,7 +90,7 @@ export function startSessionSocket(options: {
   bridge: BridgeClient;
   sessions: SessionRegistry;
   stateDatabasePath: string;
-  ticketFor?: (target: ApprovalTarget) => string | undefined;
+  ticketFor?: (jobId: number) => string | undefined;
 }): SessionSocket {
   const { bridge, sessions } = options;
 
@@ -131,7 +131,7 @@ export function startSessionSocket(options: {
       return Response.json({ error: "approvals need a session token" }, { status: 400 });
     }
     if (jobId !== null && url.pathname.startsWith("/v1/approvals")) {
-      const ticket = options.ticketFor?.(sessions.approvalTarget(jobId));
+      const ticket = options.ticketFor?.(jobId);
       if (ticket) headers.set(accessHeader, ticket);
     }
     if (jobId !== null && request.method === "POST" && url.pathname === "/v1/approvals") {

@@ -97,6 +97,9 @@ export class Router {
         update.channel_post ??
         update.edited_channel_post);
     if (cached) this.state.cacheMessage(cached, event.seq);
+    if (allowed && event.accessTicket && (update.message || update.channel_post)) {
+      this.state.saveTicketNonce(event.seq, update.update_id, event.accessTicket);
+    }
     if (event.seq % messageRetentionCheckEvery === 0) this.state.prune(Date.now());
     await this.#update(update, event.seq, allowed).catch((error: unknown) => {
       if (!(error instanceof TelegramApiError)) throw error;
@@ -110,7 +113,9 @@ export class Router {
         }),
       );
     });
-    this.state.commitEvent(event.seq, () => {});
+    this.state.commitEvent(event.seq, () => {
+      if (event.accessTicket) this.state.discardUnclaimedTicket(event.seq);
+    });
   }
 
   #notice(seq: number, notice: BridgeNotice): void {
