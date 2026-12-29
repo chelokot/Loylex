@@ -7,6 +7,7 @@ from loylex_approval_host import ApprovalError
 from loylex_github import REPOSITORY
 from loylex_approval_text import escaped
 from loylex_http import HttpError
+from loylex_machine_sessions import SESSION_RUN
 
 
 OPERATOR_ID = 426043802
@@ -66,6 +67,17 @@ def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
 
 
 class DirectAccess:
+    def _hourly_limit_reached(self, actor: int | None, kind: str, now: int) -> bool:
+        if actor == OPERATOR_ID and kind == "machine":
+            return False
+        recent = self.database.execute(
+            """SELECT COUNT(*) FROM approvals a WHERE created>? AND kind!=?
+               AND NOT (kind='machine' AND EXISTS (
+                   SELECT 1 FROM direct_access d WHERE d.id=a.id AND d.actor=?
+               ))""", (now - 3600, SESSION_RUN, OPERATOR_ID)
+        ).fetchone()[0]
+        return recent >= 30
+
     def result_for(self, identifier: str, actor: int | None = None) -> dict[str, Any]:
         with self.lock:
             audit = self.database.execute("SELECT actor FROM direct_access WHERE id=?", (identifier,)).fetchone()
