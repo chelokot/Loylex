@@ -95,6 +95,34 @@ class T3ManagementTests(unittest.TestCase):
         with mock.patch.object(policy, 'call_t3', return_value={'workspaceRoot': '/other'}), self.assertRaises(host.ApprovalError):
             policy.execute_t3(saved)
 
+    def test_model_selection_reaches_launch_and_configure_without_changing_modes(self):
+        self.entry['projects']['p'] = '/project'
+        host.t3_write('t3-machines.json', {'home': self.entry})
+        selection = {'instanceId': 'provider', 'model': 'gemini-4-neon', 'options': {'effort': 'high', 'fast': False}}
+        project = {'workspaceRoot': '/project'}
+        shell = {'threadId': 't', 'runtimeMode': 'full-access', 'interactionMode': 'default'}
+        launch = dict(projectId='p', title='test', message='check', modelSelection=selection)
+        saved = policy.snapshot_t3(self.operation('launch', launch))
+        with mock.patch.object(policy, 'call_t3', side_effect=[project, {'threadId': 't'}]) as call:
+            policy.execute_t3(saved)
+            args = call.call_args.args[2]
+            self.assertEqual(args['modelSelection'], selection)
+            self.assertEqual(args['runtimeMode'], 'full-access')
+            self.assertEqual(args['workspaceStrategy'], {'type': 'root'})
+        for args in [dict(threadId='t'), dict(threadId='t', modelSelection=selection)]:
+            saved = policy.snapshot_t3(self.operation('model', dict(projectId='p', **args)))
+            with mock.patch.object(policy, 'call_t3', side_effect=[project, {'threads': [shell]}, {}]) as call:
+                policy.execute_t3(saved)
+                self.assertEqual(call.call_args.args[1:], ('t3_thread_configure', args))
+        with mock.patch.object(policy, 'call_t3', side_effect=[project, {'threads': []}]), self.assertRaises(host.ApprovalError):
+            policy.execute_t3(saved)
+
+    def test_model_cannot_override_access_or_forward_nested_objects(self):
+        base = dict(instanceId='provider', model='m')
+        for value in [None, {}, dict(base, runtimeMode='full-access'), dict(base, options={'x': {}}), dict(base, model=' ')]:
+            with self.subTest(value=value), self.assertRaises(host.ApprovalError):
+                policy.validate_t3(self.operation('model', dict(projectId='p', threadId='t', modelSelection=value)))
+
     def test_disconnect_persists_and_cancels_inflight_login(self):
         host.t3_write('t3-pending.json', {'home': {'state': 'unused'}})
         saved = policy.snapshot_t3(self.operation('disconnect', {}))

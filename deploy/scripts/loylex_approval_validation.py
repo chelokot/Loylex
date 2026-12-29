@@ -29,11 +29,12 @@ IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:%-]{1,256}\Z")
 NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}\Z")
 STATUSES = {"idle", "queued", "preparing", "starting", "running", "waiting", "completed",
             "failed", "cancelled", "interrupted", "rolled_back"}
-TOOLS = {"launch": "t3_thread_launch", "export": "t3_thread_launch", "send": "t3_thread_send", "read": "t3_thread_read",
+TOOLS = {"model": "t3_thread_configure", "launch": "t3_thread_launch", "export": "t3_thread_launch", "send": "t3_thread_send", "read": "t3_thread_read",
          "list": "t3_thread_list", "interrupt": "t3_thread_interrupt",
          "projects": "t3_project_list", "capabilities": "orchestrator_capabilities"}
 FIELDS = {
-    "launch": ({"projectId", "title", "message"}, set()),
+    "launch": ({"projectId", "title", "message"}, {"modelSelection"}),
+    "model": ({"projectId", "threadId"}, {"modelSelection"}),
     "send": ({"projectId", "threadId", "message"}, set()),
     "read": ({"threadId"}, {"afterPosition", "itemId", "textOffset", "limit", "maxCharsPerItem"}),
     "export": ({"projectId", "path"}, set()),
@@ -53,6 +54,19 @@ STATUS_LOCK = threading.Lock()
 STATUS_TIMES: deque[float] = deque()
 
 
+def validate_model(selection: dict) -> None:
+    def text(value: Any) -> bool:
+        return isinstance(value, str) and 0 < len(value) <= 256 and value == value.strip() and value.isprintable()
+
+    if not isinstance(selection, dict) or not {"instanceId", "model"} <= set(selection) <= {"instanceId", "model", "options"}:
+        raise ApprovalError("Expected T3 instanceId, model and optional options")
+    options = selection.get("options", {})
+    if not text(selection["instanceId"]) or not text(selection["model"]) or not isinstance(options, dict) or len(options) > 32:
+        raise ApprovalError("Invalid T3 model selection")
+    if any(not text(key) or not (isinstance(value, bool) or text(value)) for key, value in options.items()):
+        raise ApprovalError("Invalid T3 model option")
+
+
 def validate_t3(operation: dict) -> None:
     if set(operation) != {"kind", "machine", "action", "arguments"} or operation["kind"] != "t3":
         raise ApprovalError("Invalid T3 operation fields")
@@ -68,7 +82,9 @@ def validate_t3(operation: dict) -> None:
     if not required <= set(args) <= required | optional:
         raise ApprovalError("Invalid T3 arguments")
     for key, value in args.items():
-        if key in {"afterPosition", "textOffset", "cursor", "limit", "maxCharsPerItem"}:
+        if key == "modelSelection":
+            validate_model(value)
+        elif key in {"afterPosition", "textOffset", "cursor", "limit", "maxCharsPerItem"}:
             maximum = 50000 if key == "maxCharsPerItem" else 100 if key == "limit" else 1000000000
             minimum = 1 if key in {"limit", "maxCharsPerItem"} else 0
             if type(value) is not int or not minimum <= value <= maximum:
@@ -145,7 +161,7 @@ def snapshot_t3(operation: dict) -> dict:
                 'enrollment': 'Temporary T3 account login. A separate confirmation is required before a full-access MCP grant is created.'}
     entry = connection(operation["machine"])
     project = operation["arguments"].get("projectId")
-    if operation["action"] in {"launch", "send", "export"} and project not in entry["projects"]:
+    if operation["action"] in {"launch", "send", "export", "model"} and project not in entry["projects"]:
         raise ApprovalError("T3 project folder must be registered on the host")
     target = {key: entry[key] for key in ("endpoint", "tokenSecret", "grantId") if key in entry}
     return {**({"exportPrompt": export_prompt(operation["arguments"]["path"])} if operation["action"] == "export" else {}), **operation, "connection": target, "requestKey": uuid.uuid4().hex,
@@ -230,12 +246,13 @@ def execute_t3(saved: dict, notify: Any = None) -> dict:
             registry[operation['machine']] = entry
             t3_write('t3-machines.json', registry)
             return {'machine': operation['machine'], 'state': 'project_registered' if action == 'register' else 'disconnected'}
-    if action in {"launch", "send", "export"}:
+    if action in {"launch", "send", "export", "model"}:
         project_id = args["projectId"]
         actual = call_t3(entry, "t3_project_read", {"projectId": project_id})
         if actual.get("workspaceRoot") != saved["workspaceRoot"]:
             raise ApprovalError("T3 project folder changed; submit a new request")
-        args["clientRequestId"] = saved["requestKey"]
+        if action != "model":
+            args["clientRequestId"] = saved["requestKey"]
     if action == 'export':
         path = args.pop('path')
         if saved.get('exportPrompt') != export_prompt(path):
@@ -243,22 +260,23 @@ def execute_t3(saved: dict, notify: Any = None) -> dict:
         args.update(title='Export ' + path, message=export_prompt(path))
     if action in {'launch', 'export'}:
         args.update(runtimeMode="full-access", interactionMode="default", workspaceStrategy={"type": "root"})
-    elif action == "send":
+    elif action in {"send", "model"}:
         project_id = args.pop("projectId")
         found = False
         for cursor in range(0, 1000, 100):
             shells = call_t3(entry, "t3_thread_list", {"projectId": project_id, "cursor": cursor, "limit": 100})
             for shell in shells.get("threads", []):
                 if shell.get("threadId") == args["threadId"]:
-                    if shell.get("runtimeMode") != "full-access" or shell.get("interactionMode") != "default":
-                        raise ApprovalError("T3 session is not in full-access/default mode; no message sent")
+                    if (action == "send" or "modelSelection" in args) and (shell.get("runtimeMode") != "full-access" or shell.get("interactionMode") != "default"):
+                        raise ApprovalError("T3 session is not in full-access/default mode; operation cancelled")
                     found = True
                     break
             if found or shells.get("nextCursor") is None:
                 break
         if not found:
-            raise ApprovalError("T3 session not found in first 1000 project sessions; no message sent")
-        args["mode"] = "queue"
+            raise ApprovalError("T3 session not found in first 1000 project sessions; operation cancelled")
+        if action == "send":
+            args["mode"] = "queue"
     elif action == "read":
         args.update(view="messages", runLimit=1)
         args.setdefault("limit", 20)
