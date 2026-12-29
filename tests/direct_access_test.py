@@ -108,6 +108,60 @@ class DirectAccessTest(MachineTestCase):
             self.assertEqual(self.wait_execution(identifier)["state"], "done")
             self.assertNotIn("publicOnly", exchange.call_args.args[0])
 
+    @mock.patch("loylex_machines.run", return_value=(0, "private"))
+    def test_hourly_audit_groups_concurrent_commands_and_expires(self, run):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(2) as pool:
+            jobs = list(pool.map(lambda cmd: self.send(self.operation(cmd), OPERATOR_ID), ["uptime", "nproc"]))
+        for job in jobs:
+            self.wait_execution(job["id"])
+        self.assertEqual(len(self.telegram.sent("sendRichMessage")), 2)
+        for edit in self.telegram.sent("editMessageText")[-2:]:
+            text = edit["rich_message"]["markdown"]
+            self.assertEqual(text.count("✅"), 2)
+            self.assertIn("uptime", text)
+            self.assertIn("nproc", text)
+            self.assertNotIn("private", text)
+        with self.approvals.database:
+            self.approvals.database.execute("UPDATE approvals SET created=created-3600")
+        self.wait_execution(self.send(self.operation(), OPERATOR_ID)["id"])
+        self.assertEqual(len(self.telegram.sent("sendRichMessage")), 4)
+
+    @mock.patch("loylex_machines.run", return_value=(0, ""))
+    def test_existing_log_requires_both_edits_and_isolates_senders(self, run):
+        safe = {**self.operation("uptime"), "cwd": None}
+        for actor in (OPERATOR_ID, ARTEM_ID):
+            self.wait_execution(self.send(safe, actor)["id"])
+        self.assertEqual(len(self.telegram.sent("sendRichMessage")), 4)
+        send = self.approvals._telegram
+
+        def fail_dm(method, payload):
+            if payload["chat_id"] == OPERATOR_ID:
+                raise HttpError("unavailable")
+            return send(method, payload)
+
+        with mock.patch.object(self.approvals, "_telegram", side_effect=fail_dm), self.assertRaises(HttpError):
+            self.send(safe)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("❌", str(self.telegram.sent("editMessageText")[-1]))
+
+    @mock.patch.object(account, "exchange", return_value={"results": [True], "stopped": None})
+    def test_private_telegram_log_is_single_and_has_no_buttons(self, exchange):
+        for method in ("messages.getHistory", "messages.getDialogs"):
+            calls = [{"method": method, "params": {"peer": "me"}, "delay": 0, "expect": None}]
+            result = self.approvals.submit_live({
+                "chatId": OPERATOR_ID, "replyId": 10, "threadId": None, "actor": OPERATOR_ID,
+                "purpose": "Проверка", "operation": {"kind": "telegram", "purpose": "Проверка", "calls": json.dumps(calls)},
+            })
+            self.wait_execution(result["id"])
+        self.assertEqual(len(self.telegram.sent("sendRichMessage")), 1)
+        self.assertNotIn("reply_markup", str(self.telegram.calls))
+        text = self.telegram.sent("editMessageText")[-1]["rich_message"]["markdown"]
+        self.assertIn("messages.getHistory", text)
+        self.assertIn("messages.getDialogs", text)
+        self.assertNotIn("peer", text)
+
 
 if __name__ == "__main__":
     unittest.main()
