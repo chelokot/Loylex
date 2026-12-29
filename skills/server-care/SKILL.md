@@ -22,7 +22,7 @@ authentication plan.
 You cannot reach the host directly. Two paths change it:
 
 - Code and configuration: a pull request to `main`. A merge deploys it; `deploy/` is a protected
-  path, so it needs the operator's merge approval. Read [../github-approval/SKILL.md](../github-approval/SKILL.md).
+  path. Follow the audited merge or manual review procedure in [../github-approval/SKILL.md](../github-approval/SKILL.md).
 - A one-off host command (inspect PM3 or Podman state, read a log, restart a unit):
   `loylex approve '{"kind":"command","command":"podman ps","cwd":null,"timeoutSeconds":60}'`.
   The operator sees the exact command and approves it; the supervisor runs it once with

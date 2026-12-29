@@ -76,7 +76,7 @@ type T3Query =
 type MachineQuery = { kind: "machine-status"; machine: string } | { kind: "machine-key" };
 
 export type ApprovalRequest =
-  | { kind: "merge"; pr: number }
+  | { kind: "merge"; pr: number; expectedHead?: string }
   | { kind: "command"; command: string; cwd: string | null; timeoutSeconds: number }
   | {
       kind: "machine";

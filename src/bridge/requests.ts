@@ -89,7 +89,11 @@ function approvalRequest(value: unknown): ApprovalRequest | null {
   const request = value as Fields;
   switch (request.kind) {
     case "merge":
-      return isId(request.pr) ? { kind: "merge", pr: request.pr } : null;
+      if (!isId(request.pr)) return null;
+      if (request.expectedHead === undefined) return { kind: "merge", pr: request.pr };
+      return isText(request.expectedHead) && /^[a-f0-9]{40}$/.test(request.expectedHead)
+        ? { kind: "merge", pr: request.pr, expectedHead: request.expectedHead }
+        : null;
     case "command": {
       const cwd = request.cwd ?? null;
       return isText(request.command) &&

@@ -1,6 +1,16 @@
 import { afterAll, expect, test } from "bun:test";
 import { ApprovalClient } from "../src/bridge/approvals.ts";
+import { approvalSubmission } from "../src/bridge/requests.ts";
 import type { TelegramCallbackQuery } from "../src/shared/types.ts";
+
+test("merge keeps the reviewed SHA and discards caller-provided identity", () => {
+  const request = { kind: "merge", pr: 7, expectedHead: "a".repeat(40) } as const;
+  const submission = { chatId: -100, replyTo: 10, messageThreadId: null, request };
+  expect(approvalSubmission({ ...submission, actor: 426043802 })).toEqual(submission);
+  expect(
+    approvalSubmission({ ...submission, request: { ...request, expectedHead: "main" } }),
+  ).toBeNull();
+});
 
 const identifier = "a".repeat(32);
 const received: Array<{

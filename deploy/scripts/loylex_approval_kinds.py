@@ -24,6 +24,12 @@ SESSION_MINUTES = 60
 GITHUB_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 MERGE_REJECTION_COMMENT = "Rejected in Telegram"
 BASE_BRANCH = "main"
+MANUAL_REVIEW = (
+    "AGENTS.md", "CLAUDE.md", "instructions/**", ".github/**", "skills/github-approval/**",
+    "deploy/scripts/loylex_approval*.py", "deploy/scripts/loylex_direct_access.py",
+    "deploy/scripts/loylex_supervisor_http.py", "src/bridge/live-access.ts", "src/bridge/server.ts",
+    "src/bridge/requests.ts", "src/shared/access.ts", "src/agent/session/socket.ts",
+)
 PULL_REQUEST_FIELDS = "id state headRefOid baseRefName baseRefOid author { login }"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
 BRANCH_NAME = re.compile(r"(?!.*\.\.)[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
@@ -49,6 +55,10 @@ def validate(request: dict[str, Any]) -> None:
               "pull-request": {"kind", "repository", "base", "title", "body", "patch"},
               telegram_account.CALL: {"kind", "purpose", "calls"},
               telegram_account.LOGIN: {"kind", "apiId", "apiHash", "phone"}}[kind]
+    if kind == "merge" and "expectedHead" in request:
+        fields.add("expectedHead")
+        if not isinstance(request["expectedHead"], str) or not re.fullmatch("[a-f0-9]{40}", request["expectedHead"]):
+            raise ApprovalError("Expected the full reviewed commit SHA")
     if set(request) != fields:
         raise ApprovalError(f"A {kind} request has exactly these fields: {', '.join(sorted(fields))}")
     if kind == "merge" and (type(request["pr"]) is not int or request["pr"] <= 0):
@@ -127,6 +137,11 @@ def prepare(request: dict[str, Any]) -> tuple[dict[str, Any], str]:
             raise ApprovalError(f"Pull request #{number} targets {pull['baseRefName']}; only merges into {BASE_BRANCH} are approved")
         head, base = pull["headRefOid"], pull["baseRefOid"]
         protected, others = merge_paths(number, base, head)
+        if "expectedHead" in request:
+            if request["expectedHead"] != head:
+                raise ApprovalError("The reviewed pull request head changed")
+            if deploy.touched(set(protected + others), MANUAL_REVIEW):
+                raise ApprovalError("Access controls require the operator button; submit without expectedHead")
         author = pull["author"]["login"] if pull["author"] is not None else "ghost"
         files = [*(f"- **{escaped(path)}**" for path in protected), *(f"- {escaped(path)}" for path in others)]
         if len(files) > SHOWN_FILES:
@@ -193,6 +208,11 @@ def execute(snapshot: dict[str, Any]) -> Outcome:
         pull = pull_request(snapshot["pr"], PULL_REQUEST_FIELDS)
         if (pull["headRefOid"], pull["baseRefName"], pull["baseRefOid"]) != (snapshot["head"], BASE_BRANCH, snapshot["base"]):
             raise ApprovalError("The pull request head or base changed after the request; ask for a new approval")
+        if "expectedHead" in snapshot:
+            checks = github.authenticated(f"/repos/{github.REPOSITORY}/commits/{snapshot['head']}/check-runs?check_name=check")
+            runs = [run for run in checks["check_runs"] if run["name"] == "check" and run["app"]["slug"] == "github-actions"]
+            if len(runs) != 1 or runs[0]["conclusion"] != "success":
+                raise ApprovalError("The reviewed commit needs a successful GitHub Actions check")
         if pull["author"] is None or pull["author"]["login"] != pull["viewer"]:
             github.graphql(
                 "mutation($id: ID!, $head: GitObjectID!) { addPullRequestReview(input: "

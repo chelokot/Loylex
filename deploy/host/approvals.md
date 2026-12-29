@@ -41,6 +41,19 @@ bridge and supervisor, or changes to signing, deployment or health checks. The h
 loylex_*.py through loylex_deploy.py. Revert the PR and redeploy to restore the previous
 snapshot and approval flow. Preserve both private snapshot files for rollback.
 
+## Operator requests
+
+On a live operator ticket the same dual notice and private result apply to enrolled
+operator T3 actions, opening a PR with a public purpose, and merging a reviewed PR
+with `expectedHead` and a public purpose. Enrollment and Artem's buttons stay separate.
+A direct merge checks the full SHA against GitHub, excludes manual review paths, and
+requires a successful GitHub Actions `check` on that commit. Without a live operator
+ticket a pinned merge is rejected. Without the pin the existing button flow applies.
+
+Reviewed against 9cd8ed6. The supervisor uses the existing GitHub client and checks API,
+delivery path, ticket lifetime and SQLite tables. No new dependencies, permissions,
+credentials, images or installation steps. Revert and redeploy to restore button handling.
+
 ## Kinds
 
 | Kind | Telegram notice | Approve | Lifetime |
@@ -67,7 +80,7 @@ MCP client on `https://PEER.<MagicDNS suffix>`, keeps the PKCE verifier and stat
 T3 page and replies with the `http://127.0.0.1/t3-native-enrollment?…` address it redirects to;
 `t3 confirm-pair MACHINE ADDRESS` (approved) consumes the attempt once, checks issuer and state and
 exchanges the code with the host's verifier, so the code is useless on its own. The grant is stored
-like a T3 Connect grant and every later operation still needs its own approval. A `*.ts.net` name
+like a T3 Connect grant and later operations follow the same rules. A `*.ts.net` name
 is resolved from the peer list of `tailscale status --json` under the tailnet's MagicDNS suffix,
 never from DNS, and the tailnet policy must grant this host `tcp:443` on that computer.
 
@@ -112,8 +125,8 @@ against its tag and changing the hash; roll back by reverting the pull request.
 
 ## Rules
 
-- Only the operator (426043802) decides pending approvals.
-- Only a live callback from the operator, not a bot, on the original chat and message of a
+- The operator (426043802) decides pending approvals except T3 alias `artem` (849670500).
+- Only a live callback from the designated human approver, on the original chat and message of a
   pending, unexpired request decides it. The agent can edit any message of the bot, so the notice
   in the callback must have the text and buttons Telegram returned when it was sent. `edit_date`
   is ignored: a reaction sets it too. A callback whose `message` is an `InaccessibleMessage` or

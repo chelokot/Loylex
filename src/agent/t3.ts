@@ -22,12 +22,14 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   disconnect MACHINE
   result APPROVAL_ID
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
-Every operation except connection/status needs approval from Artem for MACHINE artem (T3 Connect only), otherwise from the operator.
+Live operator requests on enrolled operator machines run after dual notices.
+Artem approves operations on MACHINE artem (T3 Connect only). Other requests need operator approval.
+Connection/status checks need no button.
 Connect: approve → open T3 Connect login link → confirm device code → done.
 Pair (tailnet): approve → operator approves on the computer's T3 page → confirm-pair with the 127.0.0.1 address.
 No domain, callback setup, SSH or local command is needed.
 T3 access lasts up to 30 days. Reconnect after expiry/revocation.
-Export starts a task for one non-secret project file up to 32 KiB. Approve read
+Export starts a task for one non-secret project file up to 32 KiB. Request read
 separately (including each continuation), then save-export and upload the file.`;
 
 function integer(value: string | undefined, fallback?: number): number {
