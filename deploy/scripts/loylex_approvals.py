@@ -35,6 +35,7 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
     def __init__(self, root: Path) -> None:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = threading.RLock()
+        self.audit_lock = threading.Lock()
         self.execution_lock = threading.Lock()
         self.database = sqlite3.connect(root / "approvals.sqlite", check_same_thread=False)
         self.database.row_factory = sqlite3.Row
@@ -46,6 +47,10 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             text TEXT NOT NULL, state TEXT NOT NULL, message_id INTEGER, exit_code INTEGER, output TEXT
         )""")
         self.database.execute("CREATE TABLE IF NOT EXISTS direct_access (id TEXT PRIMARY KEY, actor INTEGER NOT NULL, dm INTEGER)")
+        self.database.execute("""CREATE TABLE IF NOT EXISTS audit_entries (
+            id TEXT PRIMARY KEY, session TEXT NOT NULL, target TEXT NOT NULL
+        )""")
+        self.database.execute("CREATE INDEX IF NOT EXISTS audit_session ON audit_entries(session)")
         self.database.execute("CREATE TABLE IF NOT EXISTS notices (approval_id TEXT PRIMARY KEY, content TEXT NOT NULL)")
         self.database.execute("CREATE TABLE IF NOT EXISTS sessions (approval_id TEXT PRIMARY KEY, ends INTEGER NOT NULL)")
         self.database.execute(
@@ -158,7 +163,10 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             self.database.commit()
         if direct:
             try:
-                self._announce(identifier, payload, text)
+                if kind in DIRECT:
+                    self._append_audit(identifier, payload, actor, snapshot)
+                else:
+                    self._announce(identifier, payload, text)
             except Exception:
                 self._transition(identifier, "executing", "failed", Outcome(False, None, "Notice delivery failed"))
                 raise

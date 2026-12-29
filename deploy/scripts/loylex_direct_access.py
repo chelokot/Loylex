@@ -1,5 +1,6 @@
 import re
 import sqlite3
+import time
 from typing import Any
 
 from loylex_approval_host import ApprovalError
@@ -39,6 +40,7 @@ def permitted_call(actor: int, method: str, params: dict[str, Any]) -> bool:
 def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
     if type(actor) is not int or actor <= 0 or not isinstance(purpose, str) or not 1 <= len(purpose.strip()) <= 240:
         raise ApprovalError("A live sender and a short public purpose are required")
+    reason = " ".join(purpose.split())
     if snapshot["kind"] == "merge":
         action = f"Слияние PR · {snapshot['head'][:12]} · https://github.com/{REPOSITORY}/pull/{snapshot['pr']}"
     elif snapshot["kind"] == "pull-request":
@@ -51,17 +53,16 @@ def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
             if not all(permitted_call(actor, step["method"], step["params"]) for step in calls):
                 raise ApprovalError("This Telegram action is outside the sender's delegation")
             snapshot["publicOnly"] = True
-        action = "Telegram · " + " → ".join(step["method"] for step in calls)
+        methods = " → ".join(step["method"] for step in calls)
+        return escaped(f"{methods} — {reason}")
+    elif snapshot["kind"] == "machine-status":
+        return escaped(f"Статус — {reason}")
     else:
-        action = snapshot["machine"]
-        if snapshot["kind"] == "machine-status":
-            action += " · состояние системы"
-        else:
-            command = snapshot["command"]
-            if actor != OPERATOR_ID and (command not in COMMANDS or snapshot["cwd"] is not None):
-                raise ApprovalError("Only delegated computer actions are available to this sender")
-            action += " · " + (command if command in COMMANDS else "команда оператора")
-    return f"**{escaped(action)}** · ID {actor}\n\n{escaped(' '.join(purpose.split()))}"
+        command = snapshot["command"]
+        if actor != OPERATOR_ID and (command not in COMMANDS or snapshot["cwd"] is not None):
+            raise ApprovalError("Only delegated computer actions are available to this sender")
+        return escaped(f"{command} — {reason}" if command in COMMANDS else reason)
+    return f"**{escaped(action)}** · ID {actor}\n\n{escaped(reason)}"
 
 
 class DirectAccess:
@@ -74,6 +75,53 @@ class DirectAccess:
                 raise ApprovalError("Legacy private results require the operator")
             return self.status(identifier)
 
+    def _audit_log(self, session: str) -> str:
+        with self.lock:
+            rows = self.database.execute("""
+                SELECT e.target, d.actor, a.created, a.state, a.text FROM audit_entries e
+                JOIN approvals a USING(id) JOIN direct_access d USING(id)
+                WHERE e.session=? ORDER BY e.rowid
+            """, (session,)).fetchall()
+        first = rows[0]
+        end = time.strftime("%H:%M", time.gmtime(first["created"] + 3600))
+        lines = [f"**{escaped(first['target'])}** · ID {first['actor']} · до {end} UTC"]
+        icons = {"executing": "⏳", "done": "✅", "failed": "❌"}
+        for row in rows:
+            stamp = time.strftime("%H:%M:%S", time.gmtime(row["created"]))
+            lines.append(f"{icons[row['state']]} {stamp} {row['text']}")
+        return "\n\n".join(lines)
+
+    def _edit_audit(self, session: str, text: str, required: bool) -> None:
+        row = self._row(session)
+        with self.lock:
+            dm = self.database.execute("SELECT dm FROM direct_access WHERE id=?", (session,)).fetchone()[0]
+        for chat, message in ((row["chat_id"], row["message_id"]), (OPERATOR_ID, dm)):
+            if message is None:
+                continue
+            try:
+                self._telegram("editMessageText", {"chat_id": chat, "message_id": message,
+                                                   "rich_message": {"markdown": text}})
+            except HttpError:
+                if required:
+                    raise
+
+    def _append_audit(self, identifier: str, payload: dict[str, Any], actor: int, snapshot: dict[str, Any]) -> None:
+        target = "Telegram" if snapshot["kind"] == "telegram" else snapshot["machine"]
+        with self.audit_lock:
+            with self.lock, self.database:
+                root = self.database.execute("""
+                    SELECT a.id FROM audit_entries e JOIN approvals a USING(id) JOIN direct_access d USING(id)
+                    WHERE e.id=e.session AND e.target=? AND d.actor=? AND a.chat_id=? AND a.thread_id IS ?
+                      AND a.created>? AND a.message_id IS NOT NULL AND (a.chat_id=? OR d.dm IS NOT NULL)
+                    ORDER BY e.rowid DESC LIMIT 1
+                """, (target, actor, payload["chatId"], payload["threadId"], int(time.time()) - 3600, OPERATOR_ID)).fetchone()
+                session = root[0] if root else identifier
+                self.database.execute("INSERT INTO audit_entries VALUES (?,?,?)", (identifier, session, target))
+            if root:
+                self._edit_audit(session, self._audit_log(session), required=True)
+            else:
+                self._announce(identifier, payload, self._audit_log(session))
+
     def _announce(self, identifier: str, payload: dict[str, Any], text: str) -> None:
         group = self._telegram("sendRichMessage", {
             "chat_id": payload["chatId"], "rich_message": {"markdown": text},
@@ -82,22 +130,22 @@ class DirectAccess:
         })
         with self.lock, self.database:
             self.database.execute("UPDATE approvals SET message_id=? WHERE id=?", (group["message_id"], identifier))
+        if payload["chatId"] == OPERATOR_ID:
+            return
         private = self._telegram("sendRichMessage", {"chat_id": OPERATOR_ID, "rich_message": {"markdown": text}})
         with self.lock, self.database:
             self.database.execute("UPDATE direct_access SET dm=? WHERE id=?", (private["message_id"], identifier))
 
     def _finish_direct(self, row: sqlite3.Row) -> bool:
         with self.lock:
-            audit = self.database.execute("SELECT dm FROM direct_access WHERE id=?", (row["id"],)).fetchone()
+            audit = self.database.execute("SELECT e.session FROM direct_access d LEFT JOIN audit_entries e USING(id) WHERE d.id=?", (row["id"],)).fetchone()
         if not audit:
             return False
+        session = audit["session"]
+        if session:
+            with self.audit_lock:
+                self._edit_audit(session, self._audit_log(session), required=False)
+            return True
         line = "✅ Выполнено" if row["state"] == "done" else "❌ Не выполнено"
-        for chat, message in ((row["chat_id"], row["message_id"]), (OPERATOR_ID, audit["dm"])):
-            if message is None:
-                continue
-            try:
-                self._telegram("editMessageText", {"chat_id": chat, "message_id": message,
-                                                   "rich_message": {"markdown": f"{row['text']}\n\n{line}"}})
-            except HttpError:
-                continue
+        self._edit_audit(row["id"], f"{row['text']}\n\n{line}", required=False)
         return True
