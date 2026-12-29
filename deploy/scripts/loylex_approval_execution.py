@@ -138,14 +138,21 @@ def t3_store_grant(machine: str, origin: str, token: str, expires: int) -> None:
     import secrets
     import time
     from loylex_approval_host import t3_write
+    from loylex_approval_validation import check_t3_owner, t3_approver
+    from loylex_direct_access import OPERATOR_ID
     registry = t3_read('t3-machines.json', {})
     if len(registry) >= 20 and machine not in registry:
         raise ApprovalError('T3 computer limit reached')
     old = registry.get(machine)
+    if old is not None:
+        check_t3_owner(machine, old)
     grant = secrets.token_hex(16)
     credentials = t3_read('t3-credentials.json', {})
     credentials[machine] = {'accessToken': token, 'expiresAt': int(time.time()) + expires, 'grantId': grant}
     t3_write('t3-credentials.json', credentials)
     registry[machine] = {'endpoint': origin + '/mcp', 'grantId': grant,
                          'projects': old['projects'] if old and old['endpoint'] == origin + '/mcp' else {}}
+    approver = t3_approver(machine)
+    if approver != OPERATOR_ID:
+        registry[machine]['approver'] = approver
     t3_write('t3-machines.json', registry)

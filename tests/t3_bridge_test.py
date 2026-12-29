@@ -7,7 +7,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "deploy/scripts"))
 import loylex_approval_validation as bridge
-from loylex_approval_host import ApprovalError
+from loylex_approval_host import ApprovalError, t3_write
+from loylex_approval_execution import t3_store_grant
+from loylex_direct_access import ARTEM_ID
 from approval_fixtures import ApprovalTestCase
 
 ENTRY = {"endpoint": "https://home.example/mcp", "tokenSecret": "loylex-t3-home", "projects": {"project-1": "/home/user/project"}}
@@ -84,6 +86,43 @@ class T3PolicyTests(unittest.TestCase):
 
 
 class T3BrokerTests(ApprovalTestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(Path, "home", return_value=self.host.home))
+
+    @mock.patch.object(bridge.T3Transport, "call", return_value={"projects": []})
+    def test_artem_alone_decides_his_t3_requests(self, call):
+        t3_store_grant("artem", "https://artem.example", "test-token", 600)
+        request = {**operation("projects", {}), "machine": "artem"}
+        identifier = self.submit(request)
+        self.assertIn("только Артём", self.telegram.sent("sendRichMessage")[-1]["rich_message"]["markdown"])
+        self.assertFalse(self.callback(identifier)["accepted"])
+        self.assertFalse(self.callback(identifier, action="cancel")["accepted"])
+        self.assertFalse(self.callback(identifier, user=ARTEM_ID, message=9999)["accepted"])
+        call.assert_not_called()
+        self.assertTrue(self.callback(identifier, user=ARTEM_ID)["accepted"])
+        self.assertEqual(self.wait_execution(identifier)["state"], "done")
+        self.assertFalse(self.callback(identifier, user=ARTEM_ID)["accepted"])
+        call.assert_called_once()
+        other = self.submit({**request, "action": "disconnect"})
+        self.assertTrue(self.callback(other, user=ARTEM_ID, action="cancel")["accepted"])
+        self.assertEqual(self.approvals.status(other)["state"], "rejected")
+
+    def test_t3_delegation_cannot_claim_old_grants_or_tailnet_peers(self):
+        t3_write("t3-machines.json", {"artem": ENTRY})
+        for request in [operation(), operation("connect", {"environmentName": "pc"}),
+                        operation("pair", {"peer": "home"}), operation("confirm-pair", {"redirect": "url"})]:
+            with self.subTest(request=request), self.assertRaises(ApprovalError):
+                self.submit({**request, "machine": "artem"})
+        self.assertEqual(self.telegram.calls, [])
+
+    def test_only_exact_artem_alias_delegates_connect(self):
+        for machine in ("artem", "artem-pc"):
+            identifier = self.submit({**operation("connect", {"environmentName": "artem"}), "machine": machine})
+            self.assertEqual(self.callback(identifier, user=ARTEM_ID, action="cancel")["accepted"], machine == "artem")
+        command = self.submit({"kind": "command", "command": "true", "cwd": None, "timeoutSeconds": 30})
+        self.assertFalse(self.callback(command, user=ARTEM_ID)["accepted"])
+
     @mock.patch.object(bridge, "connection", return_value=ENTRY)
     @mock.patch.object(bridge, "call_t3")
     def test_live_button_executes_saved_t3_operation_once(self, call, connection):
