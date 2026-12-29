@@ -4,12 +4,20 @@ The user signs in through T3 Connect. No domain, TLS proxy, callback server, SSH
 or command on the computer is needed. The computer must already have T3 Connect
 enabled and remain online.
 
+Use the reserved local alias `artem` for Artem's computer, e.g.
+`loylex t3 device-connect artem EXACT_T3_NAME`. Only Artem (Telegram ID
+849670500) can approve or reject either sign-in step and each subsequent
+operation for this alias. All other aliases require the operator. A T3 label,
+endpoint or requester cannot select the approver. Existing operator grants
+cannot be reassigned. Tailnet pairing is unavailable for this alias.
+The original chat sees the sign-in code, account email, endpoint and approval details.
+
 1. Ask Loylex to connect a computer by its exact T3 name, or send its Copy MCP URL.
 2. Approve starting sign-in. Open the T3 Connect link and confirm the public code.
 3. Approve the concrete computer after checking the displayed T3 account email
    and endpoint. Only this second approval creates the full-access MCP grant.
 4. Select/register a project once, then ask for tasks naturally. Each launch,
-   follow-up, read or stop retains its own live operator approval. Free status
+   follow-up, read or stop retains its own live approval. Free status
    never reads messages. Approved read results go to the requesting agent.
 
 The host temporarily holds account access in memory for at most ten minutes;

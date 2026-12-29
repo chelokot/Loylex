@@ -14,7 +14,7 @@ from loylex_approval_execution import T3Notices
 from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
 from loylex_approval_notices import RICH_MESSAGE_LIMIT, footer, notice_content
-from loylex_approval_validation import execute_t3, snapshot_t3, t3_connection_status, t3_status, validate_t3
+from loylex_approval_validation import execute_t3, snapshot_t3, t3_approver, t3_connection_status, t3_status, validate_t3
 from loylex_direct_access import DIRECT, OPERATOR_ID, DirectAccess, audit_text
 from loylex_machine_sessions import SESSION, SESSION_RUN, MachineSessions
 from loylex_http import HttpError, request
@@ -116,6 +116,7 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             return self._session_run(payload["chatId"], operation)
         elif kind == "t3":
             snapshot = snapshot_t3(operation)
+            snapshot["approver"] = t3_approver(snapshot["machine"])
             text = self._t3_text(snapshot)
         else:
             kinds.validate(operation)
@@ -183,6 +184,8 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
     @staticmethod
     def _t3_text(snapshot: dict[str, Any]) -> str:
         header = f"**T3 · {kinds.escaped(snapshot['action'])} · {kinds.escaped(snapshot['machine'])}**"
+        if snapshot["approver"] != OPERATOR_ID:
+            header += "\n\nПодтвердить или отклонить может только Артём."
         if snapshot["action"] == "confirm-connect":
             target = snapshot["confirmation"]
             header += "".join("\n\n" + kinds.escaped(line) for line in (
@@ -234,7 +237,6 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
         if (
             match is None
             or type(sender.get("id")) is not int
-            or sender["id"] != OPERATOR_ID
             or sender.get("is_bot") is not False
         ):
             return {"accepted": False}
@@ -243,6 +245,12 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             try:
                 row = self._row(identifier)
             except ApprovalError:
+                return {"accepted": False}
+            if row["kind"] == "t3":
+                snapshot = json.loads(row["snapshot"])
+                if sender["id"] != t3_approver(snapshot["machine"]) or sender["id"] != snapshot.get("approver", OPERATOR_ID):
+                    return {"accepted": False}
+            elif sender["id"] != OPERATOR_ID:
                 return {"accepted": False}
             if message.get("chat", {}).get("id") != row["chat_id"] or message.get("message_id") != row["message_id"]:
                 return {"accepted": False}
@@ -260,7 +268,8 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
                 return {"accepted": False, "state": "rejected"}
             if match[1] == "cancel":
                 self._transition(identifier, "pending", "rejected", Outcome(False, None, "Rejected in Telegram"))
-                threading.Thread(target=self._reject, args=(identifier,), daemon=True).start()
+                if row["kind"] == "merge":
+                    threading.Thread(target=self._reject, args=(identifier,), daemon=True).start()
             elif row["kind"] == SESSION:
                 minutes = json.loads(row["snapshot"])["minutes"]
                 self.database.execute("INSERT INTO sessions (approval_id, ends) VALUES (?,?)",

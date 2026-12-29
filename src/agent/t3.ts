@@ -22,7 +22,7 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   disconnect MACHINE
   result APPROVAL_ID
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
-Every operation except connection/status needs its own live operator approval.
+Every operation except connection/status needs approval from Artem for MACHINE artem (T3 Connect only), otherwise from the operator.
 Connect: approve → open T3 Connect login link → confirm device code → done.
 Pair (tailnet): approve → operator approves on the computer's T3 page → confirm-pair with the 127.0.0.1 address.
 No domain, callback setup, SSH or local command is needed.

@@ -18,6 +18,7 @@ import loylex_approval_validation as policy
 import loylex_approval_execution as execution
 import loylex_supervisor_http as http
 from approval_fixtures import ApprovalTestCase
+from loylex_direct_access import ARTEM_ID, OPERATOR_ID
 
 ORIGIN = 'https://home.example'
 ENV = {'environmentId': 'env-1', 'label': 'laptop-fedora', 'endpoint': {'httpBaseUrl': ORIGIN}}
@@ -253,13 +254,16 @@ class ConnectBrokerTests(ApprovalTestCase):
     def test_confirmation_snapshot_is_private_metadata_only_and_second_button_is_required(self):
         oauth = mock.Mock()
         oauth.confirmation.return_value = {'attemptId': 'attempt', 'accountEmail': 'owner@example.com', 'environmentId': 'e', 'endpoint': ORIGIN + '/mcp'}
-        oauth.complete.return_value = {'machine': 'home', 'state': 'connected'}
         with mock.patch.object(http, 'T3_OAUTH', oauth):
-            identifier = self.submit({'kind': 't3', 'machine': 'home', 'action': 'confirm-connect', 'arguments': {'attemptId': 'attempt'}})
-            oauth.complete.assert_not_called()
-            self.assertTrue(self.callback(identifier)['accepted'])
-            self.assertEqual(self.wait_execution(identifier)['state'], 'done')
-            oauth.complete.assert_called_once_with('home', oauth.confirmation.return_value)
+            for machine, user, other in [('home', OPERATOR_ID, ARTEM_ID), ('artem', ARTEM_ID, OPERATOR_ID)]:
+                oauth.complete.reset_mock()
+                oauth.complete.return_value = {'machine': machine, 'state': 'connected'}
+                identifier = self.submit({'kind': 't3', 'machine': machine, 'action': 'confirm-connect', 'arguments': {'attemptId': 'attempt'}})
+                self.assertFalse(self.callback(identifier, user=other)['accepted'])
+                oauth.complete.assert_not_called()
+                self.assertTrue(self.callback(identifier, user=user)['accepted'])
+                self.assertEqual(self.wait_execution(identifier)['state'], 'done')
+                oauth.complete.assert_called_once_with(machine, oauth.confirmation.return_value)
 
 
 class ProofKeyTests(unittest.TestCase):

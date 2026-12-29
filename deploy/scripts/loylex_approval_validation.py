@@ -8,6 +8,11 @@ import uuid
 from typing import Any
 
 from loylex_approval_host import ApprovalError, T3Transport, encoded, secret, t3_read, t3_write, t3_endpoint
+from loylex_direct_access import ARTEM_ID, OPERATOR_ID
+
+
+def t3_approver(machine: str) -> int:
+    return ARTEM_ID if machine == "artem" else OPERATOR_ID
 
 
 # T3 operation policy. No new installation paths are required on existing hosts.
@@ -47,6 +52,8 @@ def validate_t3(operation: dict) -> None:
     action, args = operation["action"], operation["arguments"]
     if not isinstance(action, str) or action not in FIELDS or not isinstance(args, dict):
         raise ApprovalError("Unsupported T3 operation")
+    if t3_approver(operation["machine"]) == ARTEM_ID and action in {"pair", "confirm-pair"}:
+        raise ApprovalError("Use T3 Connect for Artem's computer")
     required, optional = FIELDS[action]
     if not required <= set(args) <= required | optional:
         raise ApprovalError("Invalid T3 arguments")
@@ -75,6 +82,11 @@ def validate_t3(operation: dict) -> None:
         raise ApprovalError("Text continuation requires itemId")
 
 
+def check_t3_owner(machine: str, entry: dict) -> None:
+    if entry.get("approver", OPERATOR_ID) != t3_approver(machine):
+        raise ApprovalError("T3 registration belongs to another approver")
+
+
 def connection(machine: str) -> dict:
     registry = t3_read('t3-machines.json', {})
     if not isinstance(registry, dict) or len(registry) > 20:
@@ -82,7 +94,8 @@ def connection(machine: str) -> dict:
     entry = registry.get(machine)
     if not isinstance(entry, dict) or entry.get('disabled'):
         raise ApprovalError("T3 computer disconnected; use loylex t3 connect")
-    fields = set(entry)
+    check_t3_owner(machine, entry)
+    fields = set(entry) - {"approver"}
     if fields not in ({'endpoint', 'tokenSecret', 'projects'}, {'endpoint', 'grantId', 'projects'}):
         raise ApprovalError("Invalid T3 computer registration")
     if 'tokenSecret' in entry and (not isinstance(entry['tokenSecret'], str) or not re.fullmatch(r'loylex-t3-[a-z0-9-]+', entry['tokenSecret'])):
@@ -110,7 +123,10 @@ def snapshot_t3(operation: dict) -> dict:
         from loylex_supervisor_http import T3_OAUTH
         flow = T3_OAUTH.configuration()
         old = t3_read('t3-machines.json', {}).get(operation['machine'])
-        return {**operation, 'oldDigest': hashlib.sha256(encoded(old)).hexdigest(), 'loginFlow': flow, 'enrollment': 'Temporary T3 account login to identify a computer; a separate operator confirmation is required before a full-access MCP grant is created.'}
+        if old is not None:
+            check_t3_owner(operation["machine"], old)
+        return {**operation, 'oldDigest': hashlib.sha256(encoded(old)).hexdigest(), 'loginFlow': flow,
+                'enrollment': 'Temporary T3 account login. A separate confirmation is required before a full-access MCP grant is created.'}
     entry = connection(operation["machine"])
     project = operation["arguments"].get("projectId")
     if operation["action"] in {"launch", "send", "export"} and project not in entry["projects"]:
