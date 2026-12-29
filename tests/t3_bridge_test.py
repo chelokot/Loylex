@@ -65,8 +65,9 @@ class T3PolicyTests(unittest.TestCase):
     @mock.patch.object(bridge, "call_t3")
     def test_full_access_launch_and_changed_target_fail_closed(self, call, connection):
         saved = bridge.snapshot_t3(operation())
-        call.side_effect = [{"workspaceRoot": "/home/user/project"}, {"threadId": "mcp:thread", "runId": "r", "status": "running", "text": "private"}]
-        self.assertEqual(bridge.execute_t3(saved), {"threadId": "mcp:thread", "runId": "r", "status": "running"})
+        run_id = "run:thread:mcp%3Alaunch%3Aa0185b555033e77df71c9a42986b240ddd18aefaee0ac14e1bc592de8987d027:ordinal:1"
+        call.side_effect = [{"workspaceRoot": "/home/user/project"}, {"threadId": "mcp:thread", "runId": run_id, "status": "running", "text": "private"}]
+        self.assertEqual(bridge.execute_t3(saved), {"threadId": "mcp:thread", "runId": run_id, "status": "running"})
         args = call.call_args.args[2]
         self.assertEqual(args["runtimeMode"], "full-access")
         self.assertEqual(args["interactionMode"], "default")

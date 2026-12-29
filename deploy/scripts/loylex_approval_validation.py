@@ -25,7 +25,7 @@ def t3_approver(machine: str) -> int:
 
 
 # T3 operation policy. No new installation paths are required on existing hosts.
-IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:-]{1,256}\Z")
+IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:%-]{1,256}\Z")
 NAME = re.compile(r"[a-zA-Z0-9_-]{1,80}\Z")
 STATUSES = {"idle", "queued", "preparing", "starting", "running", "waiting", "completed",
             "failed", "cancelled", "interrupted", "rolled_back"}
