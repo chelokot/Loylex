@@ -147,8 +147,7 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             active = self.database.execute(
                 f"SELECT chat_id FROM approvals WHERE state IN {ACTIVE_STATES} AND kind!=?", (SESSION_RUN,)
             ).fetchall()
-            hourly_limit = self._hourly_limit_reached(actor, kind, now)
-            if len(active) >= 10 or sum(row[0] == payload["chatId"] for row in active) >= 3 or hourly_limit:
+            if len(active) >= 10 or sum(row[0] == payload["chatId"] for row in active) >= 3:
                 raise ApprovalError("Approval queue limit reached; wait or cancel existing requests")
             identifier = uuid.uuid4().hex
             self.database.execute(

@@ -66,18 +66,15 @@ class DirectAccessTest(MachineTestCase):
                 self.approvals.result_for(identifier, actor)
 
     @mock.patch("loylex_machines.run", return_value=(0, ""))
-    def test_operator_machine_commands_do_not_consume_or_require_hourly_quota(self, run):
+    def test_hourly_approval_volume_is_not_capped(self, run):
         self.approvals.database.executemany(
             """INSERT INTO approvals (id,chat_id,reply_id,created,kind,snapshot,text,state)
-               VALUES (?,-100,10,unixepoch(),'command','{}','','done')""", [(str(i),) for i in range(29)]
+               VALUES (?,-100,10,unixepoch(),'command','{}','','done')""", [(str(i),) for i in range(35)]
         )
-        self.wait_execution(self.send(self.operation(), OPERATOR_ID)["id"])
         safe = {**self.operation("uptime"), "cwd": None}
-        self.wait_execution(self.send(safe)["id"])
-        with self.assertRaisesRegex(ApprovalError, "queue limit"):
-            self.send(safe)
+        self.assertEqual(self.wait_execution(self.send(safe)["id"])["state"], "done")
         self.assertEqual(self.wait_execution(self.send(self.operation(), OPERATOR_ID)["id"])["state"], "done")
-        self.assertEqual(run.call_count, 3)
+        self.assertEqual(run.call_count, 2)
 
     def test_failed_dm_prevents_execution(self):
         send = self.approvals._telegram
