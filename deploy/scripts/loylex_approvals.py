@@ -162,7 +162,7 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
             self.database.commit()
         if direct:
             try:
-                if kind in DIRECT:
+                if kind in DIRECT | {"t3"}:
                     self._append_audit(identifier, payload, actor, snapshot)
                 else:
                     self._announce(identifier, payload, text)

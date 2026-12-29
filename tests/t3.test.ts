@@ -124,6 +124,24 @@ describe("T3 CLI approval routing", () => {
     expect(calls[0]?.[0]).toBe("/v1/approvals");
     expect(calls[0]?.[2]).toBeUndefined();
   });
+  test("extracts optional --purpose for session audit log", () => {
+    expect(t3Request(["run", "artem", "p1", "hello", "--purpose", "Проверить дизайн"])).toEqual({
+      kind: "t3",
+      machine: "artem",
+      action: "launch",
+      arguments: { projectId: "p1", title: "Задача из Telegram", message: "hello" },
+      purpose: "Проверить дизайн",
+    });
+    expect(t3Request(["--purpose", "Список проектов", "projects", "artem", "20"])).toEqual({
+      kind: "t3",
+      machine: "artem",
+      action: "projects",
+      arguments: { cursor: 20, limit: 20 },
+      purpose: "Список проектов",
+    });
+    expect(() => t3Request(["projects", "artem", "--purpose"])).toThrow();
+    expect(() => t3Request(["projects", "artem", "--purpose", "a", "--purpose", "b"])).toThrow();
+  });
 });
 
 describe("approved file export", () => {
