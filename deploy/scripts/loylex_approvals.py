@@ -15,7 +15,7 @@ from loylex_approval_host import ApprovalError, encoded, secret
 from loylex_approval_kinds import Outcome
 from loylex_approval_notices import RICH_MESSAGE_LIMIT, footer, notice_content
 from loylex_approval_validation import execute_t3, snapshot_t3, t3_approver, t3_connection_status, t3_status, validate_t3
-from loylex_direct_access import DIRECT, DIRECT_T3, OPERATOR_ID, DirectAccess, audit_text
+from loylex_direct_access import check_t3_sender, DIRECT, DIRECT_T3, OPERATOR_ID, DirectAccess, audit_text
 from loylex_machine_sessions import SESSION, SESSION_RUN, MachineSessions
 from loylex_http import HttpError, request
 
@@ -84,7 +84,9 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
         return changed
 
     def submit_live(self, payload: dict[str, Any]) -> dict[str, Any]:
-        kind = payload["operation"]["kind"]
+        op = payload["operation"]
+        kind = op["kind"]
+        check_t3_sender(op, payload.get("actor"))
         if kind in DIRECT | {SESSION, SESSION_RUN, telegram_account.LOGIN, "telegram-login-answer"}:
             if type(payload.get("actor")) is not int:
                 raise ApprovalError("Start a new request from a live allowed account")
@@ -126,8 +128,7 @@ class Approvals(T3Notices, MachineSessions, DirectAccess):
         elif kind == "t3":
             snapshot = snapshot_t3(operation)
             snapshot["approver"] = t3_approver(snapshot["machine"])
-            direct = (actor == OPERATOR_ID and snapshot["approver"] == OPERATOR_ID
-                      and snapshot["action"] in DIRECT_T3)
+            direct = actor in (OPERATOR_ID, snapshot["approver"]) and snapshot["action"] in DIRECT_T3
             if direct:
                 purpose = purpose or DIRECT_T3[snapshot["action"]]
             else:

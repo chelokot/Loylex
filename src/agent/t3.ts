@@ -27,7 +27,8 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   result APPROVAL_ID
   save-export APPROVAL_ID OUTPUT_FILE EXPECTED_RELATIVE_PATH
 Live operator requests on enrolled operator machines run after dual notices.
-Artem approves operations on MACHINE artem. Other requests need operator approval.
+Only Artem and the operator can use artem. Enrolled actions run after dual notices.
+Artem approves enrollment for artem. Other machines retain operator approval.
 Connection/status checks need no button.
 Connect: approve → open T3 Connect login link → confirm device code → done.
 Pair: approve → owner approves on the computer's T3 page → confirm-pair with the 127.0.0.1 address.

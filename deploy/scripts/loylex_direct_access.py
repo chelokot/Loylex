@@ -23,6 +23,12 @@ DIRECT_T3 = {
 COMMANDS = {"uptime", "free -h", "df -h /", "uname -sr", "nproc", "host-spawn ptyxis --new-window"}
 
 
+def check_t3_sender(operation: dict[str, Any], actor: int | None) -> None:
+    if operation["kind"] in {"t3", "t3-status", "t3-connection"} and operation.get("machine") == "artem":
+        if type(actor) is not int or actor not in (ARTEM_ID, OPERATOR_ID):
+            raise ApprovalError("Expected Artem or operator")
+
+
 def permitted_call(actor: int, method: str, params: dict[str, Any]) -> bool:
     if method == "contacts.resolveUsername":
         return (set(params) == {"username"} and isinstance(params["username"], str)

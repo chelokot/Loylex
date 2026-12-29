@@ -6,8 +6,8 @@ enabled and remain online.
 
 Use the reserved local alias `artem` for Artem's computer, e.g.
 `loylex t3 device-connect artem EXACT_T3_NAME`. Only Artem (Telegram ID
-849670500) can approve or reject either sign-in step and each subsequent
-operation for this alias. All other aliases require the operator. A T3 label,
+849670500) can approve or reject either sign-in step. Only live requests from
+Artem or the operator can use this alias, including status. All other aliases require the operator. A T3 label,
 endpoint or requester cannot select the approver. Existing operator grants
 cannot be reassigned. Tailnet pairing is unavailable for this alias.
 The original chat sees the sign-in code, account email, endpoint and approval details.
@@ -17,7 +17,8 @@ The original chat sees the sign-in code, account email, endpoint and approval de
 3. Approve the concrete computer after checking the displayed T3 account email
    and endpoint. Only this second approval creates the full-access MCP grant.
 4. Select/register a project once, then ask for tasks naturally. Live operator
-   requests on enrolled operator machines run after notices in the source chat
+   requests on enrolled machines and Artem’s requests on his own enrolled PC
+   run after notices in the source chat
    and operator DM. Results are restricted to that sender. Other requests still
    require the machine owner's button. Free status never reads messages.
 

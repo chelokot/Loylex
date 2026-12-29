@@ -110,7 +110,7 @@ class T3BrokerTests(ApprovalTestCase):
         self.assertEqual(self.approvals.status(other)["state"], "rejected")
 
     @mock.patch.object(bridge.T3Transport, "call", return_value={"items": ["private output"]})
-    def test_live_operator_reads_only_own_t3_directly(self, call):
+    def test_live_t3_access_is_scoped_to_machine_and_requester(self, call):
         for machine in ("home", "artem"):
             t3_store_grant(machine, f"https://{machine}.example", "test-token", 600)
         def read(machine, actor):
@@ -129,9 +129,23 @@ class T3BrokerTests(ApprovalTestCase):
         self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID])
         self.assertNotIn("private", str(self.telegram.calls))
         self.assertNotIn("reply_markup", str(sent))
-        for machine, actor in [("artem", OPERATOR_ID), ("artem", ARTEM_ID), ("home", ARTEM_ID)]:
-            self.assertEqual(read(machine, actor)["state"], "pending")
-        call.assert_called_once()
+        for actor, other in [(OPERATOR_ID, ARTEM_ID), (ARTEM_ID, OPERATOR_ID)]:
+            identifier = read("artem", actor)["id"]
+            self.assertEqual(self.wait_execution(identifier)["state"], "done")
+            self.assertIn("private output", self.approvals.result_for(identifier, actor)["result"]["output"])
+            with self.assertRaises(ApprovalError):
+                self.approvals.result_for(identifier, other)
+        sent = self.telegram.sent("sendRichMessage")
+        self.assertEqual([item["chat_id"] for item in sent], [-100, OPERATOR_ID] * 3)
+        self.assertNotIn("reply_markup", str(sent))
+        self.assertEqual(read("home", ARTEM_ID)["state"], "pending")
+        self.assertEqual(call.call_count, 3)
+
+    def test_artem_requires_live_allowed_sender_even_for_status(self):
+        for kind in ("t3", "t3-status", "t3-connection"):
+            for sender in ({}, {"actor": 123}, {"actor": str(ARTEM_ID)}):
+                with self.assertRaisesRegex(ApprovalError, "Expected Artem or operator"):
+                    self.approvals.submit_live({**sender, "operation": {"kind": kind, "machine": "artem"}})
 
     @mock.patch.object(bridge, "KITKAT_PAIR_UNTIL", float("inf"))
     def test_only_artem_can_decide_direct_pairing(self):
