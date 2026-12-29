@@ -8,6 +8,25 @@ rm -f "$worker_ready_path"
 mkdir -p "$CODEX_HOME" /memory/buckets /memory/journal /memory/knowledge "$(dirname "$repository_path")" \
   "$(dirname "${LOYLEX_STATE_PATH:-/home/loylex/state/loylex.sqlite}")"
 
+if [[ -d /private-skills/skills ]]; then
+  for target_dir in "$CODEX_HOME/skills" "$HOME/.claude/skills" "$HOME/.agents/skills" "$HOME/.gemini/antigravity/skills"; do
+    mkdir -p "$target_dir"
+    for existing in "$target_dir"/*; do
+      [[ -L "$existing" ]] || continue
+      dest="$(readlink "$existing")"
+      case "$dest" in
+        /private-skills/skills/*)
+          [[ -f "$dest/SKILL.md" ]] || rm -f "$existing"
+          ;;
+      esac
+    done
+    for skill_dir in /private-skills/skills/personal-*; do
+      [[ -f "$skill_dir/SKILL.md" ]] || continue
+      ln -sfn "$skill_dir" "$target_dir/$(basename "$skill_dir")"
+    done
+  done
+fi
+
 if [[ ! -f /memory/buckets/index.json ]]; then
   cp -a /opt/loylex/memory-seed/. /memory/
 fi

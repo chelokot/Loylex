@@ -20,6 +20,7 @@ COMPONENT_PATHS = {
 HOST_FILES = (
     ("deploy/scripts/loylex-supervisor", ".local/bin", 0o755),
     ("deploy/scripts/loylex-backup", ".local/bin", 0o755),
+    ("deploy/scripts/loylex-sync-private-skills", ".local/bin", 0o755),
     ("deploy/scripts/loylex_*.py", ".local/bin", 0o755),
     ("deploy/compose/compose.yaml", "stack", 0o644),
     ("deploy/systemd/loylex-*", ".config/systemd/user", 0o644),
@@ -27,6 +28,7 @@ HOST_FILES = (
 COMPOSE = "stack/compose.yaml"
 UNITS = ("deploy/systemd/*",)
 BACKUP_UNITS = ("deploy/systemd/loylex-backup.*",)
+PRIVATE_SKILLS_UNITS = ("deploy/systemd/loylex-private-skills.*",)
 SUPERVISOR_FILES = ("deploy/scripts/loylex-supervisor", "deploy/scripts/loylex_*.py", "deploy/systemd/loylex-supervisor.service")
 
 FileState = tuple[bytes, int] | None

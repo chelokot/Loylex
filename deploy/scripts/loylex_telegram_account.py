@@ -1,7 +1,11 @@
 import json
 import queue
+import ssl
 import subprocess
 import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
 from typing import Any, Callable
 
 from loylex_approval_host import ApprovalError
@@ -10,6 +14,7 @@ from loylex_approval_host import ApprovalError
 CALL = "telegram"
 LOGIN = "telegram-login"
 CLIENT = ["podman", "exec", "-i", "loylex-bridge", "python3", "/app/src/bridge/telegram-account/client.py"]
+HUB_CONFIG_PATH = Path.home() / ".config/loylex/personal-hub-tg.json"
 ANSWER_SECONDS = 600
 CALL_LIMIT = 20
 DELAY_LIMIT_SECONDS = 300
@@ -17,7 +22,60 @@ ANSWERS: queue.SimpleQueue[str] = queue.SimpleQueue()
 ASKING = threading.Event()
 
 
+def _hub_config() -> dict[str, Any] | None:
+    if not HUB_CONFIG_PATH.exists():
+        return None
+    try:
+        data = json.loads(HUB_CONFIG_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("url"), str) and isinstance(data.get("token"), str):
+            return data
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _hub_exchange(cfg: dict[str, Any], order: dict[str, Any]) -> Any:
+    payload = json.dumps(order).encode("utf-8")
+    req = urllib.request.Request(
+        cfg["url"],
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {cfg['token']}",
+        },
+    )
+    timeout = DELAY_LIMIT_SECONDS + 45
+    ctx = ssl.create_default_context()
+    if cfg.get("insecure"):
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and "error" in parsed:
+                raise ApprovalError(str(parsed["error"])) from None
+        except ValueError:
+            pass
+        raise ApprovalError(f"Personal Hub Telegram RPC failed (HTTP {error.code})") from None
+    except (OSError, ValueError) as error:
+        raise ApprovalError(f"Personal Hub Telegram RPC unreachable: {error}") from None
+    if "error" in body:
+        raise ApprovalError(str(body["error"]))
+    if "result" in body:
+        return body["result"]
+    raise ApprovalError("Personal Hub Telegram RPC returned neither result nor error")
+
+
 def exchange(order: dict[str, Any], answer: Callable[[str], str]) -> Any:
+    if order.get("action") in ("check", "call"):
+        cfg = _hub_config()
+        if cfg is not None:
+            return _hub_exchange(cfg, order)
     with subprocess.Popen(CLIENT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
         try:
             process.stdin.write(json.dumps(order) + "\n")

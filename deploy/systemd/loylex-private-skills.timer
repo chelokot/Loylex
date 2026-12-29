@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly sync of personal private skills for Loylex
+
+[Timer]
+OnBootSec=2m
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
