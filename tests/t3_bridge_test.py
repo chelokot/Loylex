@@ -132,6 +132,14 @@ class T3BrokerTests(ApprovalTestCase):
             self.assertEqual(read(machine, actor)["state"], "pending")
         call.assert_called_once()
 
+    @mock.patch.object(bridge, "KITKAT_PAIR_UNTIL", float("inf"))
+    def test_only_artem_can_decide_direct_pairing(self):
+        with mock.patch.object(bridge, "check_kitkat_origin"):
+            identifier = self.submit({**operation("pair", {"peer": "https://kitkat.example/mcp"}), "machine": "artem"})
+        self.assertFalse(self.callback(identifier, user=OPERATOR_ID, action="cancel")["accepted"])
+        self.assertTrue(self.callback(identifier, user=ARTEM_ID, action="cancel")["accepted"])
+
+    @mock.patch.object(bridge, "KITKAT_PAIR_UNTIL", float("inf"))
     def test_t3_delegation_cannot_claim_old_grants_or_tailnet_peers(self):
         t3_write("t3-machines.json", {"artem": ENTRY})
         for request in [operation(), operation("connect", {"environmentName": "pc"}),

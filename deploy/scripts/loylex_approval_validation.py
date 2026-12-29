@@ -11,6 +11,15 @@ from loylex_approval_host import ApprovalError, T3Transport, encoded, secret, t3
 from loylex_direct_access import ARTEM_ID, OPERATOR_ID
 
 
+KITKAT_ORIGIN_SHA256 = "6ee475fbe0a6f34d1e44983f48fb62614af396281e0f40cd63faea67274e14ea"
+KITKAT_PAIR_UNTIL = 1798561914
+
+
+def check_kitkat_origin(origin: str) -> None:
+    if hashlib.sha256(origin.encode()).hexdigest() != KITKAT_ORIGIN_SHA256:
+        raise ApprovalError("Expected the approved kitkat-pc origin")
+
+
 def t3_approver(machine: str) -> int:
     return ARTEM_ID if machine == "artem" else OPERATOR_ID
 
@@ -53,7 +62,8 @@ def validate_t3(operation: dict) -> None:
     if not isinstance(action, str) or action not in FIELDS or not isinstance(args, dict):
         raise ApprovalError("Unsupported T3 operation")
     if t3_approver(operation["machine"]) == ARTEM_ID and action in {"pair", "confirm-pair"}:
-        raise ApprovalError("Use T3 Connect for Artem's computer")
+        if time.time() >= KITKAT_PAIR_UNTIL:
+            raise ApprovalError("kitkat-pc pairing window closed")
     required, optional = FIELDS[action]
     if not required <= set(args) <= required | optional:
         raise ApprovalError("Invalid T3 arguments")
@@ -76,8 +86,11 @@ def validate_t3(operation: dict) -> None:
             raise ApprovalError("Choose exactly one T3 endpoint or environment name")
         if "endpoint" in args:
             t3_endpoint(args["endpoint"])
-    if action == "pair" and not NAME.fullmatch(args["peer"]):
-        raise ApprovalError("Invalid tailnet computer name")
+    if action == "pair":
+        if t3_approver(operation["machine"]) == ARTEM_ID:
+            check_kitkat_origin(t3_endpoint(args["peer"]))
+        elif not NAME.fullmatch(args["peer"]):
+            raise ApprovalError("Invalid tailnet computer name")
     if "textOffset" in args and "itemId" not in args:
         raise ApprovalError("Text continuation requires itemId")
 
@@ -118,7 +131,10 @@ def snapshot_t3(operation: dict) -> dict:
         from loylex_supervisor_http import T3_OAUTH
         return {**operation, 'confirmation': T3_OAUTH.confirmation(operation['machine'], operation['arguments']['attemptId'])}
     if operation['action'] in {'pair', 'confirm-pair'}:
-        return {**operation, 'oldDigest': hashlib.sha256(encoded(t3_read('t3-machines.json', {}).get(operation['machine']))).hexdigest()}
+        old = t3_read('t3-machines.json', {}).get(operation['machine'])
+        if old is not None:
+            check_t3_owner(operation['machine'], old)
+        return {**operation, 'oldDigest': hashlib.sha256(encoded(old)).hexdigest()}
     if operation['action'] == 'connect':
         from loylex_supervisor_http import T3_OAUTH
         flow = T3_OAUTH.configuration()
@@ -254,8 +270,6 @@ def execute_t3(saved: dict, notify: Any = None) -> dict:
 
 
 def pair_t3(operation: dict, old_digest: str) -> dict:
-    # A tailnet computer has no relay: its own OAuth page approves the grant in the operator's
-    # browser, and the PKCE verifier never leaves this host, so the returned code is useless alone.
     from urllib.parse import urlencode
     from loylex_approval_execution import t3_mcp_authorization, t3_mcp_token, t3_store_grant
     from loylex_approval_host import t3_tailnet_origin
@@ -266,7 +280,8 @@ def pair_t3(operation: dict, old_digest: str) -> dict:
             raise ApprovalError('T3 connection target changed; submit a new request')
         pairing = t3_read('t3-pairing.json', {})
         if operation['action'] == 'pair':
-            origin = t3_tailnet_origin(operation['arguments']['peer'])
+            peer = operation['arguments']['peer']
+            origin = t3_endpoint(peer) if t3_approver(machine) == ARTEM_ID else t3_tailnet_origin(peer)
             authorization = t3_mcp_authorization(T3_OAUTH, origin)
             pairing[machine] = {'origin': origin, 'authorization': authorization, 'expiresAt': int(time.time()) + 600}
             t3_write('t3-pairing.json', pairing)
@@ -276,6 +291,8 @@ def pair_t3(operation: dict, old_digest: str) -> dict:
         t3_write('t3-pairing.json', pairing)
         if pending is None or pending['expiresAt'] <= time.time():
             raise ApprovalError('T3 pairing expired or was already used; start it again')
+        if t3_approver(machine) == ARTEM_ID:
+            check_kitkat_origin(pending['origin'])
         token, expires = t3_mcp_token(T3_OAUTH, pending['origin'], pending['authorization'], operation['arguments']['redirect'])
         t3_store_grant(machine, pending['origin'], token, expires)
         return {'machine': machine, 'state': 'connected'}

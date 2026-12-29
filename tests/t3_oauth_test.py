@@ -207,6 +207,29 @@ class TailnetPairingTests(NativeFixture):
         with mock.patch.object(http.T3_OAUTH, 'request', side_effect=self.t3_request):
             return policy.execute_t3(policy.snapshot_t3(self.operation('confirm-pair', {'redirect': redirect})))
 
+    def test_kitkat_pairing_is_pinned_and_time_limited(self):
+        self.ORIGIN = 'https://kitkat.example'
+        pin = hashlib.sha256(self.ORIGIN.encode()).hexdigest()
+        def request(action, args):
+            return {**self.operation(action, args), 'machine': 'artem'}
+        pair = request('pair', {'peer': self.ORIGIN + '/mcp'})
+        with mock.patch.object(policy, 'KITKAT_ORIGIN_SHA256', pin), mock.patch.object(time, 'time', return_value=policy.KITKAT_PAIR_UNTIL - 60) as now, mock.patch.object(http.T3_OAUTH, 'request', side_effect=self.t3_request):
+            for peer in ['home', 'https://other.example/mcp']:
+                with self.assertRaises(host.ApprovalError):
+                    policy.snapshot_t3(request('pair', {'peer': peer}))
+            result = policy.execute_t3(policy.snapshot_t3(pair))
+            from urllib.parse import parse_qs, urlsplit
+            query = parse_qs(urlsplit(result['authorizationUrl']).query)
+            self.challenge = query['code_challenge'][0]
+            redirect = http.T3OAuth.CALLBACK + '?' + urlencode({'iss': self.ORIGIN, 'state': query['state'][0], 'code': 'one-time-code'})
+            confirm = policy.snapshot_t3(request('confirm-pair', {'redirect': redirect}))
+            policy.execute_t3(confirm)
+            self.assertEqual(policy.connection('artem')['approver'], ARTEM_ID)
+            saved = policy.snapshot_t3(pair)
+            now.return_value = policy.KITKAT_PAIR_UNTIL
+            with self.assertRaisesRegex(host.ApprovalError, 'window closed'):
+                policy.execute_t3(saved)
+
     def test_operator_browser_approval_completes_with_the_verifier_kept_on_the_host(self):
         query = self.pair()
         redirect = http.T3OAuth.CALLBACK + '?' + urlencode({'iss': self.ORIGIN, 'state': query['state'], 'code': 'one-time-code'})
