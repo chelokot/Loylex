@@ -21,7 +21,7 @@ class T3Notices:
             if snapshot['action'] == 'pair':
                 self._telegram('sendMessage', {
                     'chat_id': row['chat_id'],
-                    'text': 'Открой ссылку с устройства в тейлнете, выбери Full access и подтверди. Браузер уйдёт на 127.0.0.1 и не откроется: скопируй этот адрес и пришли его реплаем. Без ключа с хоста код в нём бесполезен. Ссылка живёт 10 минут.',
+                    'text': 'Открой ссылку на подключаемом компьютере, выбери Full access и подтверди. Браузер уйдёт на 127.0.0.1 и не откроется: скопируй этот адрес и пришли его реплаем. Без ключа с хоста код в нём бесполезен. Ссылка живёт 10 минут.',
                     'reply_parameters': {'message_id': row['reply_id']},
                     **({'message_thread_id': row['thread_id']} if row['thread_id'] is not None else {}),
                     'reply_markup': {'inline_keyboard': [[{'text': 'Подключить T3', 'url': result['authorizationUrl']}]]}})
