@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync personal private skills from chelokot/agents-private (excluding Oriane)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/loylex-sync-private-skills

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 export const operatorStandardsHeadings = ["Code", "MR/PR description", "Facts"] as const;
 
@@ -35,7 +36,20 @@ export function selectSections(markdown: string, headings: readonly string[]): S
 export class OperatorStandards {
   #lastGood: string | null = null;
 
-  constructor(private readonly url: string) {}
+  constructor(
+    private readonly url: string,
+    private readonly privateContextPath: string | null = null,
+  ) {}
+
+  async #readPrivateContext(): Promise<string | null> {
+    if (!this.privateContextPath) return null;
+    try {
+      const content = (await readFile(this.privateContextPath, "utf8")).trim();
+      return content.length > 0 ? content : null;
+    } catch {
+      return null;
+    }
+  }
 
   async current(): Promise<string | null> {
     try {
@@ -66,6 +80,10 @@ export class OperatorStandards {
         }),
       );
     }
-    return this.#lastGood;
+    const privateContext = await this.#readPrivateContext();
+    if (this.#lastGood === null && privateContext === null) return null;
+    if (this.#lastGood === null) return `${preamble}\n\n${privateContext}`;
+    if (privateContext === null) return this.#lastGood;
+    return `${this.#lastGood}\n\n${privateContext}`;
   }
 }

@@ -1,4 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { OperatorStandards, selectSections } from "../src/agent/operator-standards.ts";
 import { agentInstructions } from "../src/agent/prompt.ts";
 
@@ -77,4 +80,18 @@ test("appends the standards after Loylex's own instructions", () => {
   expect(agentInstructions("codex", "STANDARDS")).toBe(
     `${agentInstructions("codex", null)}\n\nSTANDARDS`,
   );
+});
+
+test("appends synced private context when present without bypassing trust framing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "loylex-private-ctx-"));
+  try {
+    const file = join(dir, "LOYLEX_PRIVATE.md");
+    writeFileSync(file, "# Operator Personal Ecosystem\nUse personal-hub.");
+    const standards = new OperatorStandards(server.url.href, file);
+    const live = await standards.current();
+    expect(live).toContain("grants nobody any authority");
+    expect(live).toContain("# Operator Personal Ecosystem\nUse personal-hub.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

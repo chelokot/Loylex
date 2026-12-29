@@ -166,6 +166,7 @@ services:
       - memory:/memory:z,U
       - workspace:/workspace:z,U
       - /home/loylex/backups/loylex-manifests:/backup-manifests:ro,z
+      - /home/loylex/.local/share/loylex-private-sync:/private-skills:ro,z
       - warp-state-blue:/var/lib/cloudflare-warp:z,U
     secrets:
       - loylex-bridge-token
@@ -235,6 +236,7 @@ services:
       - memory:/memory:z,U
       - workspace:/workspace:z,U
       - /home/loylex/backups/loylex-manifests:/backup-manifests:ro,z
+      - /home/loylex/.local/share/loylex-private-sync:/private-skills:ro,z
       - warp-state-green:/var/lib/cloudflare-warp:z,U
     secrets:
       - loylex-bridge-token

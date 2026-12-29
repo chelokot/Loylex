@@ -177,6 +177,8 @@ class Supervisor:
             run_command(["systemctl", "--user", "daemon-reload"])
         if deploy.touched(paths, deploy.BACKUP_UNITS):
             run_command(["systemctl", "--user", "restart", "loylex-backup.timer"])
+        if deploy.touched(paths, deploy.PRIVATE_SKILLS_UNITS):
+            run_command(["systemctl", "--user", "enable", "--now", "loylex-private-skills.timer"])
         if deploy.touched(paths, deploy.SUPERVISOR_FILES):
             run_command(["systemd-run", "--user", "--on-active=10s", "systemctl", "--user", "restart", "loylex-supervisor.service"])
 

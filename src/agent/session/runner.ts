@@ -42,7 +42,10 @@ export class JobRunner {
   #wake: (() => void) | null = null;
 
   constructor(private readonly options: JobRunnerOptions) {
-    this.#standards = new OperatorStandards(options.config.operatorStandardsUrl);
+    this.#standards = new OperatorStandards(
+      options.config.operatorStandardsUrl,
+      options.config.privateContextPath,
+    );
   }
 
   jobForToken(token: string): number | null {
