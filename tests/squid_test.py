@@ -39,3 +39,19 @@ class SquidAccessTest(unittest.TestCase):
             with self.subTest(destination=destination):
                 self.assertEqual(decision(CONTAINERS, destination), "allow")
         self.assertEqual(decision("203.0.113.9", "160.79.104.10"), "deny")
+
+    def test_anthropic_and_antigravity_domains_relay_through_home_peers(self) -> None:
+        text = CONFIG.read_text()
+        for domain in (
+            ".anthropic.com",
+            ".claude.ai",
+            ".claude.com",
+            ".googleapis.com",
+            ".googleusercontent.com",
+            "accounts.google.com",
+        ):
+            with self.subTest(domain=domain):
+                self.assertIn(domain, text)
+        self.assertIn("cache_peer_access fedora-pc-odesa allow relayed_providers", text)
+        self.assertIn("cache_peer_access fedora-laptop-brasov allow relayed_providers", text)
+        self.assertIn("always_direct allow !relayed_providers", text)

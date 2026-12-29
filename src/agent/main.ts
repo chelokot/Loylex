@@ -1,5 +1,5 @@
 import { unlink, writeFile } from "node:fs/promises";
-import { runAntigravity } from "./antigravity.ts";
+import { runAntigravity, runAntigravityFallback } from "./antigravity.ts";
 import { startAgent } from "./app.ts";
 import { runClaudeCode } from "./claude-code.ts";
 import { runCodexAppServer, runCodexFallbackAppServer } from "./codex-app-server.ts";
@@ -20,6 +20,7 @@ const agent = await startAgent(
     "codex-fallback": runCodexFallbackAppServer,
     claude: runClaudeCode,
     antigravity: runAntigravity,
+    "antigravity-fallback": runAntigravityFallback,
   },
   generation,
 );

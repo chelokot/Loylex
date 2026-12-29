@@ -31,14 +31,20 @@ const providerLabels: Record<AgentProvider, string> = {
   codex: "Codex",
   "codex-fallback": "Codex 2",
   antigravity: "Antigravity",
+  "antigravity-fallback": "Antigravity 2",
 };
 
 const fallbackChain: Record<AgentProvider, readonly AgentProvider[]> = {
-  claude: ["codex", "codex-fallback"],
-  codex: ["codex-fallback"],
-  "codex-fallback": [],
-  antigravity: [],
+  claude: ["codex", "codex-fallback", "antigravity", "antigravity-fallback"],
+  codex: ["codex-fallback", "antigravity", "antigravity-fallback"],
+  "codex-fallback": ["antigravity", "antigravity-fallback"],
+  antigravity: ["antigravity-fallback"],
+  "antigravity-fallback": [],
 };
+
+function isAntigravityProvider(provider: AgentProvider): boolean {
+  return provider === "antigravity" || provider === "antigravity-fallback";
+}
 
 export function providerLabel(provider: AgentProvider): string {
   return providerLabels[provider];
@@ -192,8 +198,13 @@ export async function executeJobWithFallback(
 
   const guest = job.guestQueryId !== undefined;
   const startProvider =
-    guest && initialThread.provider === "antigravity" ? "codex" : initialThread.provider;
-  const candidates: AgentProvider[] = [startProvider, ...fallbackChain[startProvider]];
+    guest && isAntigravityProvider(initialThread.provider) ? "codex" : initialThread.provider;
+  const candidates: AgentProvider[] = [
+    startProvider,
+    ...fallbackChain[startProvider].filter(
+      (provider) => !guest || !isAntigravityProvider(provider),
+    ),
+  ];
   let accumulatedUsage: AgentTokenUsage | null = null;
   let fallbackPrepared: { fallbackJob: AgentJob; priorThread: string } | null = null;
   const interruptedActivities: string[] = [];

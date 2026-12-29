@@ -107,6 +107,12 @@ elif "limit fail" in content:
         status="ERROR",
         error="API error 429 RESOURCE_EXHAUSTED: quota exceeded",
     )))
+elif "auth fail" in content:
+    emit(dict(event="result", result=dict(
+        conversation_id=conversation_id,
+        status="ERROR",
+        error="OAuth session expired or revoked",
+    )))
 elif "plain fail" in content:
     emit(dict(event="result", result=dict(
         conversation_id=conversation_id,
@@ -119,6 +125,8 @@ elif "environment" in content:
         status="SUCCESS",
         response=json.dumps(dict(
             proxy=os.environ.get("HTTPS_PROXY"),
+            home=os.environ.get("HOME"),
+            force_file_token_storage=os.environ.get("AGY_CLI_FORCE_FILE_TOKEN_STORAGE"),
             effort=option("--effort"),
             model=option("--model"),
             conversation=option("--conversation"),

@@ -74,6 +74,9 @@ test("falls back from Claude Code through Codex to Codex 2, skips both on cooldo
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
       },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
+      },
     };
     const config = testAgentConfig(home, { provider: "claude" });
 
@@ -174,6 +177,9 @@ test("resumed Codex thread falls back to Codex 2 with prior context when Codex i
       },
       antigravity: async () => {
         throw new Error("unexpected antigravity call");
+      },
+      "antigravity-fallback": async () => {
+        throw new Error("unexpected antigravity-fallback call");
       },
     };
     const result = await executeJobWithFallback({

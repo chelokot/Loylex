@@ -1,7 +1,12 @@
 import type { AgentEvent } from "../shared/types.ts";
 import type { AgentTokenUsage } from "../shared/usage.ts";
 
-export type AgentProvider = "codex" | "codex-fallback" | "claude" | "antigravity";
+export type AgentProvider =
+  | "codex"
+  | "codex-fallback"
+  | "claude"
+  | "antigravity"
+  | "antigravity-fallback";
 
 export type SteerControl = {
   threadId: string;

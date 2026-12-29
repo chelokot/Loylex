@@ -7,7 +7,11 @@ import {
   type AgentRun,
   AgentUnavailableError,
 } from "../src/agent/agent-run.ts";
-import { isAntigravityLimitMessage, runAntigravity } from "../src/agent/antigravity.ts";
+import {
+  isAntigravityUnavailableMessage,
+  runAntigravity,
+  runAntigravityFallback,
+} from "../src/agent/antigravity.ts";
 import type { AgentConfig } from "../src/agent/config.ts";
 import type { AgentEvent } from "../src/shared/types.ts";
 import type { AgentTokenUsage } from "../src/shared/usage.ts";
@@ -85,7 +89,7 @@ test("streams commands, deduped tools, per-step usage, and live steering", async
   });
 });
 
-test("forwards proxy, effort, model, and omits instructions on resumed conversation", async () => {
+test("forwards proxy, isolated home, effort, model, and omits instructions on resumed conversation", async () => {
   await withConfig(
     {
       antigravityProxy: "http://127.0.0.1:3128",
@@ -96,6 +100,19 @@ test("forwards proxy, effort, model, and omits instructions on resumed conversat
       const fresh = await runAntigravity(config, run({ prompt: "environment" }));
       expect(JSON.parse(fresh.answer)).toEqual({
         proxy: "http://127.0.0.1:3128",
+        home: config.antigravityHome,
+        force_file_token_storage: "1",
+        effort: "high",
+        model: "gemini-4-neon-high",
+        conversation: null,
+        has_instructions: true,
+      });
+
+      const fallback = await runAntigravityFallback(config, run({ prompt: "environment" }));
+      expect(JSON.parse(fallback.answer)).toEqual({
+        proxy: "http://127.0.0.1:3128",
+        home: config.antigravityFallbackHome,
+        force_file_token_storage: "1",
         effort: "high",
         model: "gemini-4-neon-high",
         conversation: null,
@@ -109,6 +126,8 @@ test("forwards proxy, effort, model, and omits instructions on resumed conversat
       expect(resumed.threadId).toBe("agy-conv-existing");
       expect(JSON.parse(resumed.answer)).toEqual({
         proxy: "http://127.0.0.1:3128",
+        home: config.antigravityHome,
+        force_file_token_storage: "1",
         effort: "high",
         model: "gemini-4-neon-high",
         conversation: "agy-conv-existing",
@@ -137,13 +156,19 @@ test("terminates active Antigravity subprocess on cancellation", async () => {
   });
 });
 
-test("classifies Antigravity rate/quota errors as AgentUnavailableError and leaves others plain", async () => {
+test("classifies Antigravity rate/quota and auth errors as AgentUnavailableError and leaves others plain", async () => {
   await withConfig({}, async (config) => {
     const limitErr = await runAntigravity(config, run({ prompt: "limit fail" })).catch(
       (err: unknown) => err,
     );
     expect(limitErr).toBeInstanceOf(AgentUnavailableError);
     expect((limitErr as AgentUnavailableError).provider).toBe("antigravity");
+
+    const authErr = await runAntigravityFallback(config, run({ prompt: "auth fail" })).catch(
+      (err: unknown) => err,
+    );
+    expect(authErr).toBeInstanceOf(AgentUnavailableError);
+    expect((authErr as AgentUnavailableError).provider).toBe("antigravity-fallback");
 
     const plainErr = await runAntigravity(config, run({ prompt: "plain fail" })).catch(
       (err: unknown) => err,
@@ -153,9 +178,10 @@ test("classifies Antigravity rate/quota errors as AgentUnavailableError and leav
     expect((plainErr as Error).message).toBe("invalid argument: bad schema");
   });
 
-  expect(isAntigravityLimitMessage("429 RESOURCE_EXHAUSTED")).toBe(true);
-  expect(isAntigravityLimitMessage("Quota exceeded for model")).toBe(true);
-  expect(isAntigravityLimitMessage("You've hit your usage limit")).toBe(true);
-  expect(isAntigravityLimitMessage("invalid argument")).toBe(false);
-  expect(isAntigravityLimitMessage("authentication required")).toBe(false);
+  expect(isAntigravityUnavailableMessage("429 RESOURCE_EXHAUSTED")).toBe(true);
+  expect(isAntigravityUnavailableMessage("Quota exceeded for model")).toBe(true);
+  expect(isAntigravityUnavailableMessage("You've hit your usage limit")).toBe(true);
+  expect(isAntigravityUnavailableMessage("OAuth session expired or revoked")).toBe(true);
+  expect(isAntigravityUnavailableMessage("authentication required")).toBe(true);
+  expect(isAntigravityUnavailableMessage("invalid argument")).toBe(false);
 });
