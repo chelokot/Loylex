@@ -24,6 +24,7 @@ const noSessions: SessionRegistry = {
   jobForToken: () => null,
   approvalTarget: () => ({ chatId: 0, replyTo: 0, messageThreadId: null }),
   recordSent() {},
+  async reportT3() {},
   markSilent() {},
 };
 
@@ -71,6 +72,7 @@ beforeEach(() => {
       approvalTarget: (jobId) => ({ chatId: -100, replyTo: jobId * 10, messageThreadId: null }),
       recordSent: (jobId, message, text) =>
         recorded.push({ jobId, messageId: message.message_id, text }),
+      async reportT3() {},
       markSilent: (jobId) => silenced.push(jobId),
     },
   });

@@ -33,6 +33,7 @@ beforeEach(() => {
       jobForToken: () => null,
       approvalTarget: () => ({ chatId: 0, replyTo: 0, messageThreadId: null }),
       recordSent: () => {},
+      async reportT3() {},
       markSilent: () => {},
     },
   });

@@ -34,6 +34,7 @@ export type JobRunnerOptions = {
 
 export class JobRunner {
   readonly #leaseOwner = randomInt(1, 2 ** 48);
+  readonly #live = new Map<number, LiveStatus>();
   readonly #sessions = new Map<string, number>();
   readonly #active = new Set<Promise<void>>();
   readonly #cooldown = new ProviderLimitCooldown();
@@ -46,6 +47,23 @@ export class JobRunner {
       options.config.operatorStandardsUrl,
       options.config.privateContextPath,
     );
+  }
+
+  async reportT3(jobId: number, status: string): Promise<void> {
+    const label = new Map([
+      ["queued", "В очереди"],
+      ["preparing", "Подготовка"],
+      ["starting", "Запуск"],
+      ["running", "Выполняется"],
+      ["waiting", "Ожидает ввода"],
+      ["completed", "Завершено"],
+      ["failed", "Ошибка"],
+      ["cancelled", "Отменено"],
+      ["interrupted", "Прервано"],
+      ["rolled_back", "Изменения отменены"],
+      ["idle", "Нет активной задачи"],
+    ]).get(status);
+    if (label) await this.#live.get(jobId)?.report({ kind: "tool", text: `T3 · ${label}` });
   }
 
   jobForToken(token: string): number | null {
@@ -120,6 +138,7 @@ export class JobRunner {
     const record = (kind: SessionLogKind, text: string, raw: unknown): void =>
       state.appendSessionLog({ jobId: job.id, threadId, provider, kind, text, raw });
     const status = new LiveStatus(bridge, state, job);
+    this.#live.set(job.id, status);
     const observe = async (event: AgentEvent): Promise<void> => {
       if (event.kind !== "reasoning") {
         record(
@@ -203,6 +222,7 @@ export class JobRunner {
       state.fail(job.id, this.#leaseOwner, message, usage, threadId);
       await status.finish();
     } finally {
+      this.#live.delete(job.id);
       this.#sessions.delete(token);
       cancellation.abort();
       await monitor;
