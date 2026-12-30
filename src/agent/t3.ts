@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { open, unlink } from "node:fs/promises";
-import type { ApprovalRequest, ApprovalStatus } from "../shared/protocol.ts";
+import type { ApprovalRequest, ApprovalStatus, T3ThreadStatus } from "../shared/protocol.ts";
+import { retryTransient } from "./retry.ts";
 
 export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   device-connect MACHINE EXACT_T3_COMPUTER_NAME
@@ -17,6 +18,7 @@ export const t3Usage = `Usage: loylex t3 COMMAND MACHINE ...
   MODEL_JSON: {"instanceId":"…","model":"…","options":{"optionId":"value"}}
   Use exact IDs and values from capabilities. Omit MODEL_JSON on model to inspect.
   send MACHINE PROJECT_ID THREAD_ID MESSAGE
+  run/send on artem wait for the run and include its audited read in the JSON result.
   sessions MACHINE PROJECT_ID [CURSOR]
   status MACHINE THREAD_ID
   read MACHINE THREAD_ID [AFTER_POSITION]
@@ -259,16 +261,89 @@ export async function runT3(arguments_: string[], requestJson: T3BridgeRequest):
     }
     return;
   }
-  console.log(
-    JSON.stringify(
-      await requestJson("/v1/approvals", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(t3Request(arguments_)),
-      }),
-      null,
-      2,
-    ),
-  );
-  return;
+  const operation = t3Request(arguments_);
+  const submitted = await submit(requestJson, operation);
+  if (
+    operation.kind === "t3" &&
+    operation.machine === "artem" &&
+    (operation.action === "launch" || operation.action === "send")
+  ) {
+    console.log(JSON.stringify(await followRun(submitted, requestJson), null, 2));
+    return;
+  }
+  console.log(JSON.stringify(submitted, null, 2));
+}
+
+function submit<T = ApprovalStatus>(request: T3BridgeRequest, operation: ApprovalRequest) {
+  return request<T>("/v1/approvals", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(operation),
+  });
+}
+
+export async function followRun(
+  initial: ApprovalStatus,
+  request: T3BridgeRequest,
+  sleep: (ms: number) => Promise<void> = Bun.sleep,
+) {
+  const wait = async (value: ApprovalStatus) => {
+    for (let i = 0; i < 60 && (value.state === "executing" || value.state === "approved"); i++) {
+      await sleep(1000);
+      value = await request<ApprovalStatus>(`/v1/approvals/${value.id}`, undefined, true);
+    }
+    return value;
+  };
+  const launch = await wait(initial);
+  if (launch.state !== "done" || !launch.result) return launch;
+  const receipt: Partial<T3ThreadStatus> = JSON.parse(launch.result.output);
+  const { threadId, runId } = receipt;
+  if (!threadId || !runId) return { ...launch, followError: "Missing T3 run identity" };
+  const status = () =>
+    retryTransient(() => submit<T3ThreadStatus>(request, t3Request(["status", "artem", threadId])));
+  let seen = false;
+  for (let poll = 0; poll < 360; poll++) {
+    if (poll) await sleep(5000);
+    const current = await status();
+    if (current.runId !== runId) {
+      if (!seen && receipt.status === "queued" && current.status !== "idle") continue;
+      return { ...launch, followError: "T3 run changed" };
+    }
+    seen = true;
+    if (["queued", "preparing", "starting", "running"].includes(current.status)) continue;
+    if (current.status !== "completed") return { ...launch, current };
+    const read = await wait(
+      await retryTransient(() =>
+        submit(
+          request,
+          t3Request(["read", "artem", threadId, "--purpose", "Получить итог задачи T3"]),
+        ),
+      ),
+    );
+    if (read.state !== "done" || !read.result) return { ...launch, current, read };
+    const page: {
+      items: {
+        runId: string;
+        text: string;
+        type: string;
+        status: string;
+        textTruncated: boolean;
+        itemId: string;
+      }[];
+      hasMore: boolean;
+      nextPosition: number;
+    } = JSON.parse(read.result.output);
+    const items = page.items.filter(
+      (item) => item.runId === runId && item.type === "assistant_message",
+    );
+    return {
+      ...launch,
+      current,
+      readId: read.id,
+      items,
+      hasMore: page.hasMore,
+      nextPosition: page.nextPosition,
+    };
+  }
+  return { ...launch, followError: "T3 still running or queued after 360 checks" };
 }

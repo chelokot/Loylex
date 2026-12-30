@@ -42,6 +42,24 @@ export function loylexActivity(args: string[]): Candidate {
   const values = positional(args, new Set(["--reply-to", "--thread", "--limit", "--max-rows"]));
   const [subcommand, ...rest] = values;
   switch (subcommand) {
+    case "t3": {
+      const action = positional(args.slice(1), new Set(["--purpose"]))[0];
+      const label = new Map([
+        ["run", "Запускаю задачу T3"],
+        ["send", "Продолжаю тред T3"],
+        ["read", "Читаю ответ T3"],
+        ["result", "Получаю результат T3"],
+        ["status", "Проверяю статус T3"],
+        ["projects", "Ищу проект T3"],
+        ["sessions", "Ищу тред T3"],
+        ["stop", "Останавливаю задачу T3"],
+      ]).get(action ?? "");
+      return candidate(
+        label ?? "T3",
+        preview(optionValue(args, ["--purpose"]) ?? undefined),
+        execution,
+      );
+    }
     case "send":
       return candidate("Sent message", preview(rest[1]), delivery);
     case "upload":

@@ -3,7 +3,15 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportBytes, runT3, saveExport, t3Request } from "../src/agent/t3.ts";
+import { workDocument } from "../src/agent/router/presentation.ts";
+import {
+  exportBytes,
+  followRun,
+  runT3,
+  saveExport,
+  type T3BridgeRequest,
+  t3Request,
+} from "../src/agent/t3.ts";
 import type { ApprovalStatus } from "../src/shared/protocol.ts";
 
 function readApproval(items: { text: string; textTruncated?: boolean }[]): ApprovalStatus {
@@ -197,4 +205,67 @@ describe("approved file export", () => {
       await rm(directory, { recursive: true });
     }
   });
+});
+
+test("T3 shows the public purpose without the task or thread identifiers", () => {
+  const view = workDocument(
+    "command: loylex t3 send artem project private-thread secret --purpose 'Проверить чеки'",
+    true,
+  );
+  expect(view).toContain("Продолжаю тред T3");
+  expect(view).toContain("Проверить чеки");
+  expect(view).not.toContain("secret");
+  expect(view).not.toContain("private-thread");
+});
+
+function runReceipt(status: string) {
+  return {
+    ...readApproval([]),
+    result: { exitCode: null, output: JSON.stringify({ threadId: "t", runId: "ours", status }) },
+  };
+}
+
+test("T3 waits through the previous run and reads only this run's answer", async () => {
+  const launch = runReceipt("queued");
+  const responses = [
+    launch,
+    { runId: "old", status: "completed" },
+    { runId: "ours", status: "running" },
+    { runId: "ours", status: "completed" },
+    {
+      ...readApproval([]),
+      result: {
+        exitCode: null,
+        output: JSON.stringify({
+          items: [
+            { runId: "old", type: "assistant_message", text: "private" },
+            { runId: "ours", type: "assistant_message", text: "answer" },
+          ],
+        }),
+      },
+    },
+  ];
+  const actions: string[] = [];
+  const request: T3BridgeRequest = async <T>(path: string, init?: RequestInit) => {
+    actions.push(init ? (JSON.parse(String(init.body)).action ?? "status") : path);
+    return responses.shift() as T;
+  };
+  const result = await followRun(
+    { ...launch, state: "executing", result: null },
+    request,
+    async () => {},
+  );
+  expect(actions).toEqual([`/v1/approvals/${launch.id}`, "status", "status", "status", "read"]);
+  expect(result).toMatchObject({
+    items: [{ runId: "ours", type: "assistant_message", text: "answer" }],
+  });
+  expect(JSON.stringify(result)).not.toContain("private");
+});
+
+test("T3 stops on a replaced run without reading the next task", async () => {
+  const result = await followRun(
+    runReceipt("running"),
+    async <T>() => ({ runId: "other", status: "completed" }) as T,
+  );
+  expect(result).toMatchObject({ followError: "T3 run changed" });
 });

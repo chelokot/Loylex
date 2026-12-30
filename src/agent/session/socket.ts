@@ -13,6 +13,7 @@ export type SessionRegistry = {
   jobForToken(token: string): number | null;
   approvalTarget(jobId: number): ApprovalTarget;
   recordSent(jobId: number, message: TelegramMessage, text: string): void;
+  reportT3(jobId: number, status: string): Promise<void>;
   markSilent(jobId: number): void;
 };
 
@@ -142,9 +143,19 @@ export function startSessionSocket(options: {
           { status: 400 },
         );
       }
-      return forward(
+      const response = await forward(
         JSON.stringify({ ...sessions.approvalTarget(jobId), request: approvalRequest }),
       );
+      if (
+        response.ok &&
+        approvalRequest.kind === "t3-status" &&
+        approvalRequest.machine === "artem"
+      ) {
+        const value: unknown = await response.clone().json();
+        if (isJsonObject(value) && typeof value.status === "string")
+          await sessions.reportT3(jobId, value.status);
+      }
+      return response;
     }
     const body =
       request.method === "GET" || request.method === "HEAD" ? null : await request.arrayBuffer();
