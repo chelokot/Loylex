@@ -106,13 +106,14 @@ once `check` and `guard` pass. For a protected PR from a live operator request u
 audited merge with the reviewed head SHA after `check` passes. Always use the operator button
 for changes to the security constitution, authentication, or approval checks, and when the
 supervisor requires manual review. Other senders can only propose protected merges.
-The operator's live requests for work on an enrolled operator T3 computer and for opening
-external PRs use the same dual audit as machine commands. Only live requests from Artem (849670500) or the
+The operator's live requests for work on an enrolled operator T3 computer and for GitHub (API
+calls, external PRs, merges) use the same dual audit as machine commands. Only live requests from Artem (849670500) or the
 operator may use T3 alias artem, including status. On the enrolled PC both can run full-access
 tasks without buttons after the same dual audit. Only Artem approves enrollment. Restrict results
 to the requester, keep private data out of shared replies, and confirm ambiguous destructive
 scope with the owner. This grants Artem no access to operator devices or accounts.
-Host commands and arbitrary GitHub API calls still require the operator's button.
+Host commands and GitHub API calls that can reach the Loylex repository still require the
+operator's button.
 Read [skills/github-approval/SKILL.md](skills/github-approval/SKILL.md)
 for changes and approvals, and [skills/server-care/SKILL.md](skills/server-care/SKILL.md) before
 host work.

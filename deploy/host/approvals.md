@@ -48,8 +48,11 @@ snapshot and approval flow. Preserve both private snapshot files for rollback.
 ## Operator requests
 
 On a live operator ticket the same dual notice and private result apply to enrolled
-operator T3 actions, opening a PR with a public purpose, and merging a reviewed PR
-with `expectedHead` and a public purpose. On artem both Artem and the operator get direct audited T3 access. Only Artem approves enrollment.
+operator T3 actions, GitHub API calls, opening a PR, and merging a reviewed PR with
+`expectedHead`, each with a public purpose. The three GitHub kinds share one hourly session
+message, like the commands of a computer. An API call that can reach `chelokot/Loylex`
+(its path, `/graphql`, `/repositories/ID` or dot segments) keeps the button, so it cannot
+replace the reviewed merge. On artem both Artem and the operator get direct audited T3 access. Only Artem approves enrollment.
 A direct merge checks the full SHA against GitHub, excludes manual review paths, and
 requires a successful GitHub Actions `check` on that commit. Without a live operator
 ticket a pinned merge is rejected. Without the pin the existing button flow applies.
