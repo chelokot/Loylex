@@ -37,7 +37,11 @@ Only the operator may decide a protected request.
   `loylex approve '{"kind":"command","command":"systemctl --user status pm3","cwd":null,"timeoutSeconds":60}'`.
   The result has the exit code and the last 64 KiB of output.
 - GitHub call with the operator's account (POST, PUT, PATCH or DELETE on api.github.com):
-  `loylex approve '{"kind":"github","method":"POST","path":"/repos/OWNER/NAME/issues","body":{"title":"..."}}'`.
+  `loylex approve '{"kind":"github","method":"POST","path":"/repos/OWNER/NAME/issues","body":{"title":"..."},"purpose":"PUBLIC_REASON"}'`.
+  A live operator request runs at once, without a button. Calls, merges and pull requests share one
+  hourly GitHub message in both chats; it shows the method, path and purpose, never the body.
+  Calls on chelokot/Loylex itself, `/graphql` and `/repositories/ID` still ask for the button:
+  use the bridge GitHub proxy or `merge` for Loylex.
 - Pull request to another repository (one you cannot push to): commit in a clone, then send
   `{"kind":"pull-request","repository":"OWNER/NAME","base":"main","title":"...","body":"...","patch":"..."}`
   with `patch` = `git format-patch --stdout BASE..HEAD` against the current tip of `base`.

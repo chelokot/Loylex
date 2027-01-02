@@ -37,6 +37,36 @@ class DirectAccessTest(MachineTestCase):
         self.assertNotIn("reply_markup", str(sent))
         self.assertIn(head[:12], str(sent))
 
+    def test_github_actions_share_one_session_without_buttons_or_bodies(self):
+        head = "a" * 40
+        self.github.pull(7, head)
+        create = {"kind": "github", "method": "POST", "path": "/user/repos?token=hidden", "body": {"name": "confidential"}}
+        for operation in (create, {"kind": "merge", "pr": 7, "expectedHead": head}):
+            identifier = self.send(operation, OPERATOR_ID)["id"]
+            self.assertEqual(self.wait_execution(identifier)["state"], "done")
+        self.assertEqual([item["chat_id"] for item in self.telegram.sent("sendRichMessage")], [-100, OPERATOR_ID])
+        for edit in self.telegram.sent("editMessageText")[-2:]:
+            text = edit["rich_message"]["markdown"]
+            self.assertTrue(text.startswith("**GitHub** · ID"))
+            self.assertEqual(text.count("✅"), 2)
+            self.assertIn("POST /user/repos — Проверка", text)
+            self.assertIn("/pull/7", text)
+        self.assertNotIn("reply_markup", str(self.telegram.calls))
+        self.assertNotIn("confidential", str(self.telegram.calls))
+        self.assertNotIn("hidden", str(self.telegram.calls))
+
+    def test_github_calls_keep_the_button_for_loylex_and_for_other_senders(self):
+        call = {"kind": "github", "method": "PUT", "path": "/repos/chelokot/hush/topics", "body": None}
+        self.assertEqual(self.send(call)["state"], "pending")
+        for number, path in enumerate(("/repos/chelokot/Loylex/pulls/9/merge", "/repos/Chelokot/%6Coylex/merges", "/graphql",
+                                       "/repos/chelokot/loylex.git/merges", "/repositories/1/merges",
+                                       "/repos/chelokot/hush/../Loylex/merges")):
+            with self.subTest(path=path):
+                payload = {"chatId": -200 - number, "replyId": 10, "threadId": None, "actor": OPERATOR_ID,
+                           "purpose": "Проверка", "operation": {**call, "path": path}}
+                self.assertEqual(self.approvals.submit_live(payload)["state"], "pending")
+        self.assertEqual(self.github.requests, [])
+
     def test_access_policy_cannot_be_merged_directly(self):
         head = "a" * 40
         self.github.pull(9, head, changes={"deploy/scripts/loylex_approvals.py": "changed"})

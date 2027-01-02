@@ -3,6 +3,7 @@ import sqlite3
 import time
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from loylex_approval_host import ApprovalError
 from loylex_github import REPOSITORY
@@ -14,6 +15,7 @@ OPERATOR_ID = 426043802
 ARTEM_ID = 849670500
 CHAT_WARS = 9205915318
 DIRECT = {"machine", "telegram", "machine-status"}
+GITHUB = {"github", "merge", "pull-request"}
 DIRECT_T3 = {
     "projects": "Список проектов", "capabilities": "Возможности T3", "register": "Регистрация проекта",
     "model": "Настройки модели сессии", "launch": "Запуск задачи", "list": "Список сессий", "read": "Чтение сессии",
@@ -27,6 +29,18 @@ def check_t3_sender(operation: dict[str, Any], actor: int | None) -> None:
     if operation["kind"] in {"t3", "t3-status", "t3-connection"} and operation.get("machine") == "artem":
         if type(actor) is not int or actor not in (ARTEM_ID, OPERATOR_ID):
             raise ApprovalError("Expected Artem or operator")
+
+
+def reaches_loylex(path: str) -> bool:
+    segments = [part for part in unquote(urlsplit(path).path).casefold().split("/") if part]
+    return (segments[:1] in (["graphql"], ["repositories"]) or not {".", ".."}.isdisjoint(segments)
+            or "/".join(segments[:3]).removesuffix(".git") == f"repos/{REPOSITORY.casefold()}")
+
+
+def direct_github(operation: dict[str, Any]) -> bool:
+    if operation["kind"] == "merge":
+        return "expectedHead" in operation
+    return operation["kind"] == "pull-request" or not reaches_loylex(operation["path"])
 
 
 def permitted_call(actor: int, method: str, params: dict[str, Any]) -> bool:
@@ -71,9 +85,12 @@ def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
         raise ApprovalError("A live sender and a short public purpose are required")
     reason = " ".join(purpose.split())
     if snapshot["kind"] == "merge":
-        action = f"Слияние PR · {snapshot['head'][:12]} · https://github.com/{REPOSITORY}/pull/{snapshot['pr']}"
+        link = f"https://github.com/{REPOSITORY}/pull/{snapshot['pr']}"
+        return f"[Слияние PR #{snapshot['pr']}]({link}) · {snapshot['head'][:12]} — {escaped(reason)}"
     elif snapshot["kind"] == "pull-request":
-        action = "GitHub · создание PR"
+        return escaped(f"Новый PR в {snapshot['repository']} — {reason}")
+    elif snapshot["kind"] == "github":
+        return escaped(f"{snapshot['method']} {urlsplit(snapshot['path']).path} — {reason}")
     elif snapshot["kind"] == "t3":
         return escaped(_t3_audit_line(reason, snapshot))
     elif snapshot["kind"] == "telegram":
@@ -91,7 +108,6 @@ def audit_text(actor: int, purpose: str, snapshot: dict[str, Any]) -> str:
         if actor != OPERATOR_ID and (command not in COMMANDS or snapshot["cwd"] is not None):
             raise ApprovalError("Only delegated computer actions are available to this sender")
         return escaped(f"{command} — {reason}" if command in COMMANDS else reason)
-    return f"**{escaped(action)}** · ID {actor}\n\n{escaped(reason)}"
 
 
 class DirectAccess:
@@ -137,6 +153,8 @@ class DirectAccess:
     def _append_audit(self, identifier: str, payload: dict[str, Any], actor: int, snapshot: dict[str, Any]) -> None:
         if snapshot["kind"] == "telegram":
             target = "Telegram"
+        elif snapshot["kind"] in GITHUB:
+            target = "GitHub"
         elif snapshot["kind"] == "t3":
             target = f"T3 · {snapshot['machine']}"
         else:
@@ -172,14 +190,9 @@ class DirectAccess:
 
     def _finish_direct(self, row: sqlite3.Row) -> bool:
         with self.lock:
-            audit = self.database.execute("SELECT e.session FROM direct_access d LEFT JOIN audit_entries e USING(id) WHERE d.id=?", (row["id"],)).fetchone()
+            audit = self.database.execute("SELECT session FROM audit_entries WHERE id=?", (row["id"],)).fetchone()
         if not audit:
             return False
-        session = audit["session"]
-        if session:
-            with self.audit_lock:
-                self._edit_audit(session, self._audit_log(session), required=False)
-            return True
-        line = "✅ Выполнено" if row["state"] == "done" else "❌ Не выполнено"
-        self._edit_audit(row["id"], f"{row['text']}\n\n{line}", required=False)
+        with self.audit_lock:
+            self._edit_audit(audit["session"], self._audit_log(audit["session"]), required=False)
         return True
